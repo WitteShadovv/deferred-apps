@@ -52,23 +52,11 @@
 #    Test manually: Use the module in a real Home Manager configuration.
 #
 #
-{
-  pkgs,
-  lib,
-  self,
-  system,
-}:
+{ pkgs, lib, self, system, }:
 
 let
   # Import shared test helpers
-  helpers = import ./lib.nix {
-    inherit
-      pkgs
-      lib
-      self
-      system
-      ;
-  };
+  helpers = import ./lib.nix { inherit pkgs lib self system; };
 
   # Import all test modules
   internalTests = import ./internal.nix { inherit helpers; };
@@ -82,19 +70,11 @@ let
   errorTests = import ./error.nix { inherit helpers; };
   compatTests = import ./compat.nix { inherit pkgs; };
 
-in
-# Meta test for infrastructure validation
-{
+  # Meta test for infrastructure validation
+in {
   meta-test-infrastructure = helpers.mkCheckValidator "test-infrastructure";
 }
 # Combine all test modules
-// internalTests
-// libraryTests
-// packageModeTests
-// batchTests
-// collisionTests
-// moduleTests
-// homeManagerTests
-// nestedTests
-// errorTests
-// compatTests
+// internalTests // libraryTests // packageModeTests // batchTests
+// collisionTests // moduleTests // homeManagerTests // nestedTests
+// errorTests // compatTests

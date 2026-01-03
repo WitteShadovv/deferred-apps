@@ -187,6 +187,20 @@ let
           Set to `true` to force notifications even if globally disabled.
         '';
       };
+
+      cliOnly = lib.mkOption {
+        type = lib.types.nullOr lib.types.bool;
+        default = null;
+        description = ''
+          Whether this is a CLI-only application (no desktop file or icons).
+
+          If true, the deferred app will not create a desktop entry or icons,
+          which is useful for terminal tools like ripgrep, fd, jq, etc.
+
+          If null (default), inherits from global setting based on which list the
+          app is in (cliPackages/cliApps vs packages/apps).
+        '';
+      };
     };
   };
 
@@ -209,7 +223,7 @@ let
       lib.filterAttrs (_: opts: opts.package == null) cfg.extraApps;
 
     # Build config list for collision detection
-    # Includes: apps (pname), packages (direct), extraApps (both modes)
+    # Includes: apps (pname), packages (direct), cliPackages, cliApps, extraApps (both modes)
     allAppConfigs =
       # Standard apps (pname mode)
       (map (pname: {
@@ -221,6 +235,18 @@ let
         inherit package;
         createTerminalCommand = true;
       }) cfg.packages)
+      # CLI packages (package mode)
+      ++ (map (package: {
+        inherit package;
+        createTerminalCommand = true;
+        cliOnly = true;
+      }) cfg.cliPackages)
+      # CLI apps (pname mode)
+      ++ (map (pname: {
+        inherit pname;
+        createTerminalCommand = true;
+        cliOnly = true;
+      }) cfg.cliApps)
       # extraApps with pname mode
       ++ (lib.mapAttrsToList (pname: opts: {
         inherit pname;
@@ -249,12 +275,29 @@ let
         inherit (cfg) gcRoot;
       }) cfg.packages;
 
+    # Build CLI packages (package mode, CLI-only)
+    cliPackageApps = map (package:
+      deferredAppsLib.mkDeferredApp {
+        inherit package;
+        inherit (cfg) gcRoot;
+        cliOnly = true;
+      }) cfg.cliPackages;
+
+    # Build CLI apps (pname mode, CLI-only)
+    cliAppsList = map (pname:
+      deferredAppsLib.mkDeferredApp {
+        inherit pname;
+        inherit (cfg) flakeRef allowUnfree gcRoot;
+        cliOnly = true;
+      }) cfg.cliApps;
+
     # Build extra apps with pname mode (manual configuration)
     extraAppsListPname = lib.mapAttrsToList (pname: opts:
       deferredAppsLib.mkDeferredApp {
         inherit pname;
         inherit (opts)
-          exe desktopName description icon categories createTerminalCommand;
+          exe desktopName description icon categories createTerminalCommand
+          cliOnly;
         # Only pass notification values if specified (null means use default)
         notificationTitle = if opts.notificationTitle != null then
           opts.notificationTitle
@@ -277,13 +320,13 @@ let
     # Build extra apps with package mode (direct package reference)
     # Note: We pass the key name as pnameOverride so the desktop file uses
     # the user's chosen name (e.g., "spotify-unstable") instead of the
-    # package's pname (e.g., "spotify"). This prevents collisions when
-    # the same package is referenced with different keys.
+    # package's pname (e.g., "spotify"). This prevents collisions when the
+    # same package is referenced with different keys.
     extraAppsListPackage = lib.mapAttrsToList (name: opts:
       deferredAppsLib.mkDeferredApp {
         inherit (opts)
           package exe desktopName description icon categories
-          createTerminalCommand;
+          createTerminalCommand cliOnly;
         # Only pass notification values if specified (null means use default)
         notificationTitle = if opts.notificationTitle != null then
           opts.notificationTitle
@@ -306,8 +349,8 @@ let
 
     # Assert no terminal command collisions before building
   in assert lib.assertMsg (collision == null) collision;
-  standardApps ++ packageApps ++ extraAppsListPname ++ extraAppsListPackage
-  ++ iconThemePackages ++ [
+  standardApps ++ packageApps ++ cliPackageApps ++ cliAppsList
+  ++ extraAppsListPname ++ extraAppsListPackage ++ iconThemePackages ++ [
     pkgs.libnotify # Required for notifications
   ];
 
@@ -466,12 +509,56 @@ in {
         - **Overlays**: Your custom overlays are respected since you're passing
           the actual package.
 
-        At system build time, only the store paths are captured - the package
-        outputs are NOT built. On first launch, `nix-store -r` fetches the
-        package from binary caches (or builds it if not available).
+        At system build time, only store paths are captured - the package
+        outputs are NOT built. On first launch, `nix-store -r` fetches
+        the package from binary caches (or builds it if not available).
 
         Note: `allowUnfree` is not needed for packages passed here, as the
         license check happens when you reference the package in your flake.
+      '';
+    };
+
+    cliPackages = lib.mkOption {
+      type = lib.types.listOf lib.types.package;
+      default = [ ];
+      example = lib.literalExpression ''
+        [
+          pkgs.ripgrep
+          pkgs.fd
+          pkgs.jq
+        ]
+      '';
+      description = ''
+        List of CLI tools to create deferred launchers for.
+
+        CLI-only apps do NOT create desktop files or icons, which is useful
+        for terminal tools like ripgrep, fd, jq, etc. This reduces build time
+        and closure size by skipping icon resolution.
+
+        These are functionally equivalent to using `packages` with `cliOnly = true`,
+        but this option provides a more convenient interface for CLI tools.
+      '';
+    };
+
+    cliApps = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "hello" "cowsay" "tree" ];
+      description = ''
+        List of CLI tool names to create deferred launchers for.
+
+        CLI-only apps do NOT create desktop files or icons, which is useful
+        for terminal tools like ripgrep, fd, jq, etc. This reduces build time
+        and closure size by skipping icon resolution.
+
+        These are functionally equivalent to using `apps` with `cliOnly = true`,
+        but this option provides a more convenient interface for CLI tools.
+
+        Supports nested packages with dot notation:
+        - `haskellPackages.pandoc`
+        - `nodePackages.typescript`
+
+        Note: For unfree CLI tools, you must set `allowUnfree = true`.
       '';
     };
 
