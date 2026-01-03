@@ -627,18 +627,15 @@ let
       inherit iconName iconNameFallback;
       # Notification variables
       showNotificationStr = if showNotification != false then "1" else "0";
-      notificationTitleValue =
-        if notificationTitle != null then
-          notificationTitle
-        else
-          "Starting {app}...";
-      notificationBodyValue =
-        if notificationBody != null then
-          notificationBody
-        else
-          "Downloading application (first run only)...";
-    }
-
+      notificationTitleValue = if notificationTitle != null then
+        notificationTitle
+      else
+        "Starting {app}...";
+      notificationBodyValue = if notificationBody != null then
+        notificationBody
+      else
+        "Downloading application (first run only)...";
+    } ''
       mkdir -p "$out/libexec" "$out/share/applications" "$out/share/icons"
 
       # Resolve and copy icon
