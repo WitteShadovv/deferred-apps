@@ -311,12 +311,12 @@ in
           { echo "FAIL: PNAME should be full nested path"; exit 1; }
       '';
 
-  # Test: Real-world nested package - nodePackages
+  # Test: Real-world nested package - php83Packages
   nested-node =
-    mkBuildCheck "nested-node" (deferredAppsLib.mkDeferredApp { pname = "nodePackages.typescript"; })
+    mkBuildCheck "nested-node" (deferredAppsLib.mkDeferredApp { pname = "php83Packages.composer"; })
       ''
-        test -x "$drvPath/libexec/deferred-nodePackages.typescript" || \
-          { echo "FAIL: node package wrapper missing"; exit 1; }
+        test -x "$drvPath/libexec/deferred-php83Packages.composer" || \
+          { echo "FAIL: nested php package wrapper missing"; exit 1; }
       '';
 
   # Test: Real-world nested package - perlPackages
@@ -353,11 +353,15 @@ in
 
   # Test: Nonexistent nested package throws error
   error-nested-nonexistent = testShouldFail "error-nested-nonexistent" (
-    deferredAppsLib.mkDeferredApp { pname = "python313Packages.thisPackageDoesNotExist12345"; }
+    deferredAppsLib.mkDeferredApp {
+      pname = "python313Packages.thisPackageDoesNotExist12345";
+    }
   );
 
   # Test: Nonexistent parent in nested path
   error-nested-nonexistent-parent = testShouldFail "error-nested-nonexistent-parent" (
-    deferredAppsLib.mkDeferredApp { pname = "nonExistentPackageSet12345.somePackage"; }
+    deferredAppsLib.mkDeferredApp {
+      pname = "nonExistentPackageSet12345.somePackage";
+    }
   );
 }

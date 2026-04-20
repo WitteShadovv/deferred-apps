@@ -21,6 +21,7 @@ let
   minimalNixosConfig = {
     boot.loader.grub.enable = false;
     fileSystems."/".device = "none";
+    fileSystems."/".fsType = "tmpfs";
     system.stateVersion = "25.11";
   };
 
