@@ -348,8 +348,8 @@ The non-flake examples below are managed by the release process so the documente
 ```nix
 let
   deferred-apps = import (fetchTarball {
-    url = "https://github.com/WitteShadovv/deferred-apps/archive/refs/tags/v0.3.0.tar.gz";
-    sha256 = "17afqfj95bbpy55vgs20m27p6x0irkyn74l1qka1yc7hwkzc3y3i";
+    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.4.0/deferred-apps-v0.4.0.tar.gz";
+    sha256 = "06yxc9jdz5whr54yb3ccj303cdyfxg612vvrqni92rvmklbpmnxs";
   });
 in {
   imports = [ deferred-apps.nixosModules.default ];
@@ -365,8 +365,8 @@ in {
 ```nix
 let
   deferred-apps = import (fetchTarball {
-    url = "https://github.com/WitteShadovv/deferred-apps/archive/refs/tags/v0.3.0.tar.gz";
-    sha256 = "17afqfj95bbpy55vgs20m27p6x0irkyn74l1qka1yc7hwkzc3y3i";
+    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.4.0/deferred-apps-v0.4.0.tar.gz";
+    sha256 = "06yxc9jdz5whr54yb3ccj303cdyfxg612vvrqni92rvmklbpmnxs";
   });
 in {
   imports = [ deferred-apps.homeManagerModules.default ];
