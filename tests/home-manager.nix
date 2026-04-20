@@ -10,11 +10,7 @@
 }:
 
 let
-  inherit (helpers)
-    evalHomeModule
-    forceEvalHomePackages
-    mkCheck
-    ;
+  inherit (helpers) evalHomeModule forceEvalHomePackages mkCheck;
 in
 {
   # ===========================================================================
@@ -192,6 +188,28 @@ in
       };
     in
     mkCheck "hm-module-iconTheme-custom-name" (forceEvalHomePackages eval);
+
+  # Test: Custom iconTheme package in HM module
+  hm-module-iconTheme-custom-package =
+    let
+      eval = evalHomeModule {
+        programs.deferredApps = {
+          enable = true;
+          extraApps.hello.icon = "preferences-desktop-multitasking-symbolic";
+          iconTheme = {
+            enable = true;
+            package = pkgs.adwaita-icon-theme;
+            name = "Adwaita";
+          };
+        };
+      };
+      packageNames = map (pkg: pkg.name or "") eval.config.home.packages;
+      hasAdwaita = lib.any (name: lib.hasInfix "adwaita-icon-theme" name) packageNames;
+      hasPapirus = lib.any (name: lib.hasInfix "papirus" name) packageNames;
+    in
+    mkCheck "hm-module-iconTheme-custom-package" (
+      forceEvalHomePackages eval && hasAdwaita && !hasPapirus
+    );
 
   # ===========================================================================
   # SESSION VARIABLES TEST

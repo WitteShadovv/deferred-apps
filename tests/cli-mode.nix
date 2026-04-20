@@ -3,7 +3,7 @@
 # Tests for cliOnly parameter which creates wrappers without desktop files
 # or icons, perfect for CLI tools like ripgrep, fd, jq, etc.
 #
-{ helpers }:
+{ helpers, pkgs }:
 
 let
   inherit (helpers)
@@ -13,8 +13,6 @@ let
     evalModule
     mkClosureCheck
     ;
-
-  pkgs = helpers.pkgs;
 
 in
 {
@@ -28,7 +26,7 @@ in
         cliOnly = true;
       })
       ''
-        test -L "$out/bin/rg" || { echo "FAIL: missing bin symlink"; exit 1; }
+        test -L "$drvPath/bin/rg" || { echo "FAIL: missing bin symlink"; exit 1; }
         echo "PASS: bin symlink exists"
       '';
 
@@ -42,7 +40,7 @@ in
         cliOnly = true;
       })
       ''
-        if [ -d "$out/share/applications" ]; then
+        if [ -d "$drvPath/share/applications" ]; then
           echo "FAIL: cli-only should not have share/applications"
           exit 1
         fi
@@ -59,7 +57,7 @@ in
         cliOnly = true;
       })
       ''
-        if [ -d "$out/share/icons" ]; then
+        if [ -d "$drvPath/share/icons" ]; then
           echo "FAIL: cli-only should not have share/icons"
           exit 1
         fi
@@ -76,8 +74,8 @@ in
         cliOnly = true;
       })
       ''
-        test -L "$out/bin/fd" || { echo "FAIL: missing bin symlink"; exit 1; }
-        test ! -d "$out/share/applications" || { echo "FAIL: has desktop dir"; exit 1; }
+        test -L "$drvPath/bin/fd" || { echo "FAIL: missing bin symlink"; exit 1; }
+        test ! -d "$drvPath/share/applications" || { echo "FAIL: has desktop dir"; exit 1; }
         echo "PASS: pname cli-only works"
       '';
 
@@ -87,7 +85,7 @@ in
   cli-mode-default-false =
     mkBuildCheck "cli-mode-default-false" (deferredAppsLib.mkDeferredApp { package = pkgs.hello; })
       ''
-        test -d "$out/share/applications" || { echo "FAIL: default should have desktop"; exit 1; }
+        test -d "$drvPath/share/applications" || { echo "FAIL: default should have desktop"; exit 1; }
         echo "PASS: default has desktop file"
       '';
 

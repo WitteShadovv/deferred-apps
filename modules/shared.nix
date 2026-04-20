@@ -19,9 +19,17 @@
 #
 { target }:
 
-assert builtins.elem target [ "nixos" "home-manager" ];
+assert builtins.elem target [
+  "nixos"
+  "home-manager"
+];
 
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   cfg = config.programs.deferredApps;
@@ -92,7 +100,10 @@ let
       categories = lib.mkOption {
         type = lib.types.listOf lib.types.str;
         default = [ "Application" ];
-        example = [ "AudioVideo" "Audio" ];
+        example = [
+          "AudioVideo"
+          "Audio"
+        ];
         description = "Freedesktop.org desktop entry categories.";
       };
 
@@ -209,159 +220,176 @@ let
   # ===========================================================================
 
   # Build the list of deferred app packages (shared between NixOS and HM)
-  buildDeferredPackages = let
-    # Names configured in extraApps (these take precedence over apps list)
-    extraNames = lib.attrNames cfg.extraApps;
+  buildDeferredPackages =
+    let
+      # Names configured in extraApps (these take precedence over apps list)
+      extraNames = lib.attrNames cfg.extraApps;
 
-    # Filter out apps that have extraApps overrides
-    filteredApps = lib.filter (name: !(lib.elem name extraNames)) cfg.apps;
+      # Filter out apps that have extraApps overrides
+      filteredApps = lib.filter (name: !(lib.elem name extraNames)) cfg.apps;
 
-    # Separate extraApps into pname-mode and package-mode entries
-    extraAppsWithPackage =
-      lib.filterAttrs (_: opts: opts.package != null) cfg.extraApps;
-    extraAppsWithPname =
-      lib.filterAttrs (_: opts: opts.package == null) cfg.extraApps;
+      # Separate extraApps into pname-mode and package-mode entries
+      extraAppsWithPackage = lib.filterAttrs (_: opts: opts.package != null) cfg.extraApps;
+      extraAppsWithPname = lib.filterAttrs (_: opts: opts.package == null) cfg.extraApps;
 
-    # Build config list for collision detection
-    # Includes: apps (pname), packages (direct), cliPackages, cliApps, extraApps (both modes)
-    allAppConfigs =
-      # Standard apps (pname mode)
-      (map (pname: {
-        inherit pname;
-        createTerminalCommand = true;
-      }) filteredApps)
-      # Global packages list (package mode)
-      ++ (map (package: {
-        inherit package;
-        createTerminalCommand = true;
-      }) cfg.packages)
-      # CLI packages (package mode)
-      ++ (map (package: {
-        inherit package;
-        createTerminalCommand = true;
-        cliOnly = true;
-      }) cfg.cliPackages)
-      # CLI apps (pname mode)
-      ++ (map (pname: {
-        inherit pname;
-        createTerminalCommand = true;
-        cliOnly = true;
-      }) cfg.cliApps)
-      # extraApps with pname mode
-      ++ (lib.mapAttrsToList (pname: opts: {
-        inherit pname;
-        inherit (opts) exe createTerminalCommand;
-      }) extraAppsWithPname)
-      # extraApps with package mode - use key name as pnameOverride
-      ++ (lib.mapAttrsToList (name: opts: {
-        inherit (opts) package exe createTerminalCommand;
-        pnameOverride = name; # Use key name for collision detection
-      }) extraAppsWithPackage);
+      # Build config list for collision detection
+      # Includes: apps (pname), packages (direct), cliPackages, cliApps, extraApps (both modes)
+      allAppConfigs =
+        # Standard apps (pname mode)
+        (map (pname: {
+          inherit pname;
+          createTerminalCommand = true;
+        }) filteredApps)
+        # Global packages list (package mode)
+        ++ (map (package: {
+          inherit package;
+          createTerminalCommand = true;
+        }) cfg.packages)
+        # CLI packages (package mode)
+        ++ (map (package: {
+          inherit package;
+          createTerminalCommand = true;
+          cliOnly = true;
+        }) cfg.cliPackages)
+        # CLI apps (pname mode)
+        ++ (map (pname: {
+          inherit pname;
+          createTerminalCommand = true;
+          cliOnly = true;
+        }) cfg.cliApps)
+        # extraApps with pname mode
+        ++ (lib.mapAttrsToList (pname: opts: {
+          inherit pname;
+          inherit (opts) exe createTerminalCommand;
+        }) extraAppsWithPname)
+        # extraApps with package mode - use key name as pnameOverride
+        ++ (lib.mapAttrsToList (name: opts: {
+          inherit (opts) package exe createTerminalCommand;
+          pnameOverride = name; # Use key name for collision detection
+        }) extraAppsWithPackage);
 
-    # Check for terminal command collisions across ALL apps
-    collision = deferredAppsLib.detectTerminalCollisions allAppConfigs;
+      # Check for terminal command collisions across ALL apps
+      collision = deferredAppsLib.detectTerminalCollisions allAppConfigs;
 
-    # Build standard apps (pname mode, auto-detected metadata)
-    standardApps = map (pname:
-      deferredAppsLib.mkDeferredApp {
-        inherit pname;
-        inherit (cfg) flakeRef allowUnfree gcRoot;
-      }) filteredApps;
+      # Build standard apps (pname mode, auto-detected metadata)
+      standardApps = map (
+        pname:
+        deferredAppsLib.mkDeferredApp {
+          inherit pname;
+          inherit (cfg) flakeRef allowUnfree gcRoot;
+        }
+      ) filteredApps;
 
-    # Build global packages list (package mode)
-    packageApps = map (package:
-      deferredAppsLib.mkDeferredApp {
-        inherit package;
-        inherit (cfg) gcRoot;
-      }) cfg.packages;
+      # Build global packages list (package mode)
+      packageApps = map (
+        package:
+        deferredAppsLib.mkDeferredApp {
+          inherit package;
+          inherit (cfg) gcRoot;
+        }
+      ) cfg.packages;
 
-    # Build CLI packages (package mode, CLI-only)
-    cliPackageApps = map (package:
-      deferredAppsLib.mkDeferredApp {
-        inherit package;
-        inherit (cfg) gcRoot;
-        cliOnly = true;
-      }) cfg.cliPackages;
+      # Build CLI packages (package mode, CLI-only)
+      cliPackageApps = map (
+        package:
+        deferredAppsLib.mkDeferredApp {
+          inherit package;
+          inherit (cfg) gcRoot;
+          cliOnly = true;
+        }
+      ) cfg.cliPackages;
 
-    # Build CLI apps (pname mode, CLI-only)
-    cliAppsList = map (pname:
-      deferredAppsLib.mkDeferredApp {
-        inherit pname;
-        inherit (cfg) flakeRef allowUnfree gcRoot;
-        cliOnly = true;
-      }) cfg.cliApps;
+      # Build CLI apps (pname mode, CLI-only)
+      cliAppsList = map (
+        pname:
+        deferredAppsLib.mkDeferredApp {
+          inherit pname;
+          inherit (cfg) flakeRef allowUnfree gcRoot;
+          cliOnly = true;
+        }
+      ) cfg.cliApps;
 
-    # Build extra apps with pname mode (manual configuration)
-    extraAppsListPname = lib.mapAttrsToList (pname: opts:
-      deferredAppsLib.mkDeferredApp {
-        inherit pname;
-        inherit (opts)
-          exe desktopName description icon categories createTerminalCommand
-          cliOnly;
-        # Only pass notification values if specified (null means use default)
-        notificationTitle = if opts.notificationTitle != null then
-          opts.notificationTitle
-        else
-          null;
-        notificationBody =
-          if opts.notificationBody != null then opts.notificationBody else null;
-        showNotification =
-          if opts.showNotification != null then opts.showNotification else null;
-        # Use per-app settings if specified, otherwise fall back to global
-        flakeRef =
-          if opts.flakeRef != null then opts.flakeRef else cfg.flakeRef;
-        allowUnfree = if opts.allowUnfree != null then
-          opts.allowUnfree
-        else
-          cfg.allowUnfree;
-        gcRoot = if opts.gcRoot != null then opts.gcRoot else cfg.gcRoot;
-      }) extraAppsWithPname;
+      # Build extra apps with pname mode (manual configuration)
+      extraAppsListPname = lib.mapAttrsToList (
+        pname: opts:
+        deferredAppsLib.mkDeferredApp {
+          inherit pname;
+          inherit (opts)
+            exe
+            desktopName
+            description
+            icon
+            categories
+            createTerminalCommand
+            cliOnly
+            ;
+          # Only pass notification values if specified (null means use default)
+          notificationTitle = if opts.notificationTitle != null then opts.notificationTitle else null;
+          notificationBody = if opts.notificationBody != null then opts.notificationBody else null;
+          showNotification = if opts.showNotification != null then opts.showNotification else null;
+          # Use per-app settings if specified, otherwise fall back to global
+          flakeRef = if opts.flakeRef != null then opts.flakeRef else cfg.flakeRef;
+          allowUnfree = if opts.allowUnfree != null then opts.allowUnfree else cfg.allowUnfree;
+          gcRoot = if opts.gcRoot != null then opts.gcRoot else cfg.gcRoot;
+        }
+      ) extraAppsWithPname;
 
-    # Build extra apps with package mode (direct package reference)
-    # Note: We pass the key name as pnameOverride so the desktop file uses
-    # the user's chosen name (e.g., "spotify-unstable") instead of the
-    # package's pname (e.g., "spotify"). This prevents collisions when the
-    # same package is referenced with different keys.
-    extraAppsListPackage = lib.mapAttrsToList (name: opts:
-      deferredAppsLib.mkDeferredApp {
-        inherit (opts)
-          package exe desktopName description icon categories
-          createTerminalCommand cliOnly;
-        # Only pass notification values if specified (null means use default)
-        notificationTitle = if opts.notificationTitle != null then
-          opts.notificationTitle
-        else
-          null;
-        notificationBody =
-          if opts.notificationBody != null then opts.notificationBody else null;
-        showNotification =
-          if opts.showNotification != null then opts.showNotification else null;
-        # Use the key name as pname for desktop file naming
-        # This prevents collisions like apps=["spotify"] + extraApps.spotify-unstable.package
-        pnameOverride = name;
-        # gcRoot can still be overridden per-app
-        gcRoot = if opts.gcRoot != null then opts.gcRoot else cfg.gcRoot;
-        # Note: flakeRef and allowUnfree are ignored in package mode
-      }) extraAppsWithPackage;
+      # Build extra apps with package mode (direct package reference)
+      # Note: We pass the key name as pnameOverride so the desktop file uses
+      # the user's chosen name (e.g., "spotify-unstable") instead of the
+      # package's pname (e.g., "spotify"). This prevents collisions when the
+      # same package is referenced with different keys.
+      extraAppsListPackage = lib.mapAttrsToList (
+        name: opts:
+        deferredAppsLib.mkDeferredApp {
+          inherit (opts)
+            package
+            exe
+            desktopName
+            description
+            icon
+            categories
+            createTerminalCommand
+            cliOnly
+            ;
+          # Only pass notification values if specified (null means use default)
+          notificationTitle = if opts.notificationTitle != null then opts.notificationTitle else null;
+          notificationBody = if opts.notificationBody != null then opts.notificationBody else null;
+          showNotification = if opts.showNotification != null then opts.showNotification else null;
+          # Use the key name as pname for desktop file naming
+          # This prevents collisions like apps=["spotify"] + extraApps.spotify-unstable.package
+          pnameOverride = name;
+          # gcRoot can still be overridden per-app
+          gcRoot = if opts.gcRoot != null then opts.gcRoot else cfg.gcRoot;
+          # Note: flakeRef and allowUnfree are ignored in package mode
+        }
+      ) extraAppsWithPackage;
 
-    # Icon theme package (if enabled)
-    iconThemePackages = lib.optional cfg.iconTheme.enable cfg.iconTheme.package;
+      # Icon theme package (if enabled)
+      iconThemePackages = lib.optional cfg.iconTheme.enable cfg.iconTheme.package;
 
-    # Assert no terminal command collisions before building
-  in assert lib.assertMsg (collision == null) collision;
-  standardApps ++ packageApps ++ cliPackageApps ++ cliAppsList
-  ++ extraAppsListPname ++ extraAppsListPackage ++ iconThemePackages ++ [
-    pkgs.libnotify # Required for notifications
-  ];
+      # Assert no terminal command collisions before building
+    in
+    assert lib.assertMsg (collision == null) collision;
+    standardApps
+    ++ packageApps
+    ++ cliPackageApps
+    ++ cliAppsList
+    ++ extraAppsListPname
+    ++ extraAppsListPackage
+    ++ iconThemePackages
+    ++ [
+      pkgs.libnotify # Required for notifications
+    ];
 
-in {
+in
+{
   # ===========================================================================
   # Options (shared between NixOS and Home Manager)
   # ===========================================================================
 
   options.programs.deferredApps = {
-    enable =
-      lib.mkEnableOption "deferred applications that download on first launch";
+    enable = lib.mkEnableOption "deferred applications that download on first launch";
 
     apps = lib.mkOption {
       type = lib.types.listOf lib.types.str;
@@ -453,21 +481,13 @@ in {
           which includes icons for most popular applications like Spotify, Discord, OBS, etc.
 
           Disable this if you already have an icon theme configured${
-            if target == "home-manager" then
-              " via Home Manager's gtk.iconTheme"
-            else
-              " system-wide"
+            if target == "home-manager" then " via Home Manager's gtk.iconTheme" else " system-wide"
           }.
         '';
       };
 
-      package = lib.mkOption {
-        type = lib.types.package;
-        default = pkgs.papirus-icon-theme;
-        defaultText = lib.literalExpression "pkgs.papirus-icon-theme";
-        description = ''
-          The icon theme package to install.
-
+      package = lib.mkPackageOption pkgs "papirus-icon-theme" {
+        extraDescription = ''
           Must be a freedesktop.org-compliant icon theme that includes
           application icons in share/icons/*/apps/.
         '';
@@ -543,7 +563,11 @@ in {
     cliApps = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
-      example = [ "hello" "cowsay" "tree" ];
+      example = [
+        "hello"
+        "cowsay"
+        "tree"
+      ];
       description = ''
         List of CLI tool names to create deferred launchers for.
 
@@ -618,39 +642,45 @@ in {
   # Config (target-specific implementation)
   # ===========================================================================
 
-  config = lib.mkIf cfg.enable (if target == "nixos" then
-  # -------------------------------------------------------------------------
-  # NixOS Configuration
-  # -------------------------------------------------------------------------
-  {
-    environment = {
-      systemPackages = buildDeferredPackages;
+  config = lib.mkIf cfg.enable (
+    if target == "nixos" then
+      # -------------------------------------------------------------------------
+      # NixOS Configuration
+      # -------------------------------------------------------------------------
+      {
+        environment = {
+          systemPackages = buildDeferredPackages;
 
-      # Link desktop entries and icons into system profile
-      pathsToLink = [ "/share/applications" "/share/icons" ];
+          # Link desktop entries and icons into system profile
+          pathsToLink = [
+            "/share/applications"
+            "/share/icons"
+          ];
 
-      # Set the icon theme via environment variable as fallback
-      # Desktop environments typically have their own settings, but this helps
-      # applications that read XDG_CURRENT_DESKTOP or use gtk-icon-theme-name
-      variables = lib.mkIf cfg.iconTheme.enable {
-        # This is a hint for applications; DE settings take precedence
-        GTK_ICON_THEME = lib.mkDefault cfg.iconTheme.name;
-      };
-    };
-  } else
-  # -------------------------------------------------------------------------
-  # Home Manager Configuration
-  # -------------------------------------------------------------------------
-  {
-    home.packages = buildDeferredPackages;
+          # Set the icon theme via environment variable as fallback
+          # Desktop environments typically have their own settings, but this helps
+          # applications that read XDG_CURRENT_DESKTOP or use gtk-icon-theme-name
+          variables = lib.mkIf cfg.iconTheme.enable {
+            # This is a hint for applications; DE settings take precedence
+            GTK_ICON_THEME = lib.mkDefault cfg.iconTheme.name;
+          };
+        };
+      }
+    else
+      # -------------------------------------------------------------------------
+      # Home Manager Configuration
+      # -------------------------------------------------------------------------
+      {
+        home.packages = buildDeferredPackages;
 
-    # Home Manager automatically links share/applications and share/icons
-    # from packages in home.packages, so no pathsToLink equivalent needed.
+        # Home Manager automatically links share/applications and share/icons
+        # from packages in home.packages, so no pathsToLink equivalent needed.
 
-    # Set GTK icon theme via session variable
-    # Users may prefer to use gtk.iconTheme instead for better integration
-    home.sessionVariables = lib.mkIf cfg.iconTheme.enable {
-      GTK_ICON_THEME = lib.mkDefault cfg.iconTheme.name;
-    };
-  });
+        # Set GTK icon theme via session variable
+        # Users may prefer to use gtk.iconTheme instead for better integration
+        home.sessionVariables = lib.mkIf cfg.iconTheme.enable {
+          GTK_ICON_THEME = lib.mkDefault cfg.iconTheme.name;
+        };
+      }
+  );
 }
