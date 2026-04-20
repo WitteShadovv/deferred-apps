@@ -1,6 +1,7 @@
 # Nix build outputs
 result
 result-*
+dist/
 
 # Editor files
 *.swp

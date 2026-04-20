@@ -35,18 +35,12 @@ jobs:
             accept-flake-config = true
             experimental-features = nix-command flakes
 
-      - name: Validate flake
+      - name: Run canonical quality gates
         run: ./scripts/quality-gates.sh
 
-      - name: Build key checks
+      - name: Verify release README metadata
         run: |
-          # Run a representative subset of checks to validate the release
-          # Full test suite runs via 'nix flake check' above
-          nix build .#checks.x86_64-linux.lib-basic
-          nix build .#checks.x86_64-linux.lib-mkDeferredApps
-          nix build .#checks.x86_64-linux.module-apps-only
-          nix build .#checks.x86_64-linux.nested-basic
-          nix build .#checks.x86_64-linux.integration-full-build
+          ./scripts/prepare-release.sh --version "${GITHUB_REF#refs/tags/}" --ref "$GITHUB_SHA" --check
 
   # ===========================================================================
   # Create GitHub release
@@ -61,12 +55,19 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Extract version from tag
-        id: version
+      - name: Resolve release metadata
+        id: metadata
         run: |
-          VERSION=${GITHUB_REF#refs/tags/v}
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+          TAG=$(./scripts/release-metadata.sh --version "${GITHUB_REF#refs/tags/}" --field tag)
+          VERSION=$(./scripts/release-metadata.sh --version "$TAG" --field version)
+          ASSET_NAME=$(./scripts/release-metadata.sh --version "$TAG" --field asset-name)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "asset_name=$ASSET_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Create release source tarball
+        run: |
+          ./scripts/create-release-source-tarball.sh --version "${{ steps.metadata.outputs.tag }}" --ref "$GITHUB_SHA"
 
       - name: Generate release notes
         id: notes
@@ -85,29 +86,32 @@ jobs:
           # Write to file for multiline handling
           cat > release-notes.md << EOF
           ## Installation
-          
+           
           Add to your \`flake.nix\`:
           
           \`\`\`nix
           {
-            inputs.deferred-apps.url = "github:WitteShadovv/deferred-apps/${{ steps.version.outputs.tag }}";
+            inputs.deferred-apps.url = "github:WitteShadovv/deferred-apps/${{ steps.metadata.outputs.tag }}";
           }
           \`\`\`
-          
+
+          For non-flake installs, use the release source tarball asset published with this release.
+           
           ## Changes
           
           $CHANGELOG
           
           ## Full Documentation
-          
-          See [README.md](https://github.com/WitteShadovv/deferred-apps/blob/${{ steps.version.outputs.tag }}/README.md) for complete usage instructions.
+           
+          See [README.md](https://github.com/WitteShadovv/deferred-apps/blob/${{ steps.metadata.outputs.tag }}/README.md) for complete usage instructions.
           EOF
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: "v${{ steps.version.outputs.version }}"
+          name: "v${{ steps.metadata.outputs.version }}"
           body_path: release-notes.md
+          files: dist/${{ steps.metadata.outputs.asset_name }}
           draft: false
-          prerelease: ${{ contains(steps.version.outputs.version, '-') }}
+          prerelease: ${{ contains(steps.metadata.outputs.version, '-') }}
           generate_release_notes: false

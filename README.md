@@ -340,8 +340,11 @@ environment.systemPackages =
 
 ## Installation Without Flakes
 
+The non-flake examples below are managed by the release process so the documented version and hash can be updated automatically for future releases.
+
 ### NixOS
 
+<!-- BEGIN MANAGED RELEASE TARBALL EXAMPLE: nixos -->
 ```nix
 let
   deferred-apps = import (fetchTarball {
@@ -354,9 +357,11 @@ in {
   programs.deferredApps.packages = with pkgs; [ hello ];
 }
 ```
+<!-- END MANAGED RELEASE TARBALL EXAMPLE: nixos -->
 
 ### Home Manager
 
+<!-- BEGIN MANAGED RELEASE TARBALL EXAMPLE: home-manager -->
 ```nix
 let
   deferred-apps = import (fetchTarball {
@@ -369,6 +374,7 @@ in {
   programs.deferredApps.packages = with pkgs; [ hello ];
 }
 ```
+<!-- END MANAGED RELEASE TARBALL EXAMPLE: home-manager -->
 
 ## Module Options
 
