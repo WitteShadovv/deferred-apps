@@ -10,11 +10,7 @@
 }:
 
 let
-  inherit (helpers)
-    evalHomeModule
-    forceEvalHomePackages
-    mkCheck
-    ;
+  inherit (helpers) evalHomeModule forceEvalHomePackages mkCheck;
 in
 {
   # ===========================================================================
@@ -193,6 +189,28 @@ in
     in
     mkCheck "hm-module-iconTheme-custom-name" (forceEvalHomePackages eval);
 
+  # Test: Custom iconTheme package in HM module
+  hm-module-iconTheme-custom-package =
+    let
+      eval = evalHomeModule {
+        programs.deferredApps = {
+          enable = true;
+          extraApps.hello.icon = "preferences-desktop-multitasking-symbolic";
+          iconTheme = {
+            enable = true;
+            package = pkgs.adwaita-icon-theme;
+            name = "Adwaita";
+          };
+        };
+      };
+      packageNames = map (pkg: pkg.name or "") eval.config.home.packages;
+      hasAdwaita = lib.any (name: lib.hasInfix "adwaita-icon-theme" name) packageNames;
+      hasPapirus = lib.any (name: lib.hasInfix "papirus" name) packageNames;
+    in
+    mkCheck "hm-module-iconTheme-custom-package" (
+      forceEvalHomePackages eval && hasAdwaita && !hasPapirus
+    );
+
   # ===========================================================================
   # SESSION VARIABLES TEST
   # ===========================================================================
@@ -214,6 +232,40 @@ in
       iconThemeValue = eval.config.home.sessionVariables.GTK_ICON_THEME or "";
     in
     mkCheck "hm-module-session-variables" (hasIconThemeVar && iconThemeValue == "Papirus-Dark");
+
+  # Test: Pure CLI-only HM config should not set GTK_ICON_THEME
+  hm-module-no-session-variables-for-cli-only =
+    let
+      eval = evalHomeModule {
+        programs.deferredApps = {
+          enable = true;
+          cliPackages = [ pkgs.ripgrep ];
+          cliApps = [ "hello" ];
+          extraApps.cowsay.cliOnly = true;
+        };
+      };
+      hasIconThemeVar = eval.config.home.sessionVariables ? GTK_ICON_THEME;
+    in
+    mkCheck "hm-module-no-session-variables-for-cli-only" (!hasIconThemeVar);
+
+  # Test: Mixed GUI + CLI HM config should still set GTK_ICON_THEME
+  hm-module-session-variables-retained-for-mixed =
+    let
+      eval = evalHomeModule {
+        programs.deferredApps = {
+          enable = true;
+          packages = [ pkgs.hello ];
+          cliPackages = [ pkgs.ripgrep ];
+          extraApps.cowsay.cliOnly = true;
+          iconTheme.name = "Papirus-Dark";
+        };
+      };
+      hasIconThemeVar = eval.config.home.sessionVariables ? GTK_ICON_THEME;
+      iconThemeValue = eval.config.home.sessionVariables.GTK_ICON_THEME or "";
+    in
+    mkCheck "hm-module-session-variables-retained-for-mixed" (
+      hasIconThemeVar && iconThemeValue == "Papirus-Dark"
+    );
 
   # Test: No GTK_ICON_THEME when iconTheme disabled
   hm-module-no-session-variables =

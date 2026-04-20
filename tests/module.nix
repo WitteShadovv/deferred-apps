@@ -312,6 +312,40 @@ in
     in
     mkCheck "module-iconTheme-custom-package" (forceEvalPackages eval && hasAdwaita && !hasPapirus);
 
+  # Test: Pure CLI-only module config should not set GTK_ICON_THEME
+  module-no-environment-variables-for-cli-only =
+    let
+      eval = evalModule {
+        programs.deferredApps = {
+          enable = true;
+          cliPackages = [ pkgs.ripgrep ];
+          cliApps = [ "hello" ];
+          extraApps.cowsay.cliOnly = true;
+        };
+      };
+      hasIconThemeVar = eval.config.environment.variables ? GTK_ICON_THEME;
+    in
+    mkCheck "module-no-environment-variables-for-cli-only" (!hasIconThemeVar);
+
+  # Test: Mixed GUI + CLI module config should still set GTK_ICON_THEME
+  module-environment-variables-retained-for-mixed =
+    let
+      eval = evalModule {
+        programs.deferredApps = {
+          enable = true;
+          packages = [ pkgs.hello ];
+          cliPackages = [ pkgs.ripgrep ];
+          extraApps.cowsay.cliOnly = true;
+          iconTheme.name = "Papirus-Dark";
+        };
+      };
+      hasIconThemeVar = eval.config.environment.variables ? GTK_ICON_THEME;
+      iconThemeValue = eval.config.environment.variables.GTK_ICON_THEME or "";
+    in
+    mkCheck "module-environment-variables-retained-for-mixed" (
+      hasIconThemeVar && iconThemeValue == "Papirus-Dark"
+    );
+
   # ===========================================================================
   # MODULE ENABLE/DISABLE TESTS
   # ===========================================================================

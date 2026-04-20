@@ -34,6 +34,19 @@ assert builtins.elem target [
 let
   cfg = config.programs.deferredApps;
 
+  # Whether at least one deferred app will produce desktop integration.
+  # CLI-only entries do not need an icon theme package or GTK icon theme hint.
+  hasDesktopApps =
+    cfg.apps != [ ]
+    || cfg.packages != [ ]
+    || lib.any (
+      opts:
+      builtins.elem opts.cliOnly [
+        null
+        false
+      ]
+    ) (lib.attrValues cfg.extraApps);
+
   # Import the deferred apps library with icon theme configuration
   # Icon resolution happens at BUILD TIME (inside derivations) to:
   # 1. Avoid derivation references at evaluation time (CI/CD compatible)
@@ -162,6 +175,56 @@ let
           Note: This is ignored when `package` is provided.
         '';
       };
+
+      notificationTitle = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "Loading {app}";
+        description = ''
+          Custom notification title.
+
+          Use `{app}` as a placeholder for the application name.
+          Example: "Loading {app}" will show "Loading spotify" for Spotify.
+        '';
+      };
+
+      notificationBody = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "Please wait while {app} downloads...";
+        description = ''
+          Custom notification body text.
+
+          Use `{app}` as a placeholder for the application name.
+          Example: "Downloading {app}" will show "Downloading spotify" for Spotify.
+        '';
+      };
+
+      showNotification = lib.mkOption {
+        type = lib.types.nullOr lib.types.bool;
+        default = null;
+        description = ''
+          Whether to show download notifications for this specific app.
+
+          If null (default), uses the global setting.
+          Set to `false` to disable notifications entirely for this app.
+          Set to `true` to force notifications even if globally disabled.
+        '';
+      };
+
+      cliOnly = lib.mkOption {
+        type = lib.types.nullOr lib.types.bool;
+        default = null;
+        description = ''
+          Whether this is a CLI-only application (no desktop file or icons).
+
+          If true, the deferred app will not create a desktop entry or icons,
+          which is useful for terminal tools like ripgrep, fd, jq, etc.
+
+          If null (default), inherits from global setting based on which list the
+          app is in (cliPackages/cliApps vs packages/apps).
+        '';
+      };
     };
   };
 
@@ -183,7 +246,7 @@ let
       extraAppsWithPname = lib.filterAttrs (_: opts: opts.package == null) cfg.extraApps;
 
       # Build config list for collision detection
-      # Includes: apps (pname), packages (direct), extraApps (both modes)
+      # Includes: apps (pname), packages (direct), cliPackages, cliApps, extraApps (both modes)
       allAppConfigs =
         # Standard apps (pname mode)
         (map (pname: {
@@ -195,6 +258,18 @@ let
           inherit package;
           createTerminalCommand = true;
         }) cfg.packages)
+        # CLI packages (package mode)
+        ++ (map (package: {
+          inherit package;
+          createTerminalCommand = true;
+          cliOnly = true;
+        }) cfg.cliPackages)
+        # CLI apps (pname mode)
+        ++ (map (pname: {
+          inherit pname;
+          createTerminalCommand = true;
+          cliOnly = true;
+        }) cfg.cliApps)
         # extraApps with pname mode
         ++ (lib.mapAttrsToList (pname: opts: {
           inherit pname;
@@ -227,6 +302,26 @@ let
         }
       ) cfg.packages;
 
+      # Build CLI packages (package mode, CLI-only)
+      cliPackageApps = map (
+        package:
+        deferredAppsLib.mkDeferredApp {
+          inherit package;
+          inherit (cfg) gcRoot;
+          cliOnly = true;
+        }
+      ) cfg.cliPackages;
+
+      # Build CLI apps (pname mode, CLI-only)
+      cliAppsList = map (
+        pname:
+        deferredAppsLib.mkDeferredApp {
+          inherit pname;
+          inherit (cfg) flakeRef allowUnfree gcRoot;
+          cliOnly = true;
+        }
+      ) cfg.cliApps;
+
       # Build extra apps with pname mode (manual configuration)
       extraAppsListPname = lib.mapAttrsToList (
         pname: opts:
@@ -239,7 +334,12 @@ let
             icon
             categories
             createTerminalCommand
+            cliOnly
             ;
+          # Only pass notification values if specified (null means use default)
+          notificationTitle = if opts.notificationTitle != null then opts.notificationTitle else null;
+          notificationBody = if opts.notificationBody != null then opts.notificationBody else null;
+          showNotification = if opts.showNotification != null then opts.showNotification else null;
           # Use per-app settings if specified, otherwise fall back to global
           flakeRef = if opts.flakeRef != null then opts.flakeRef else cfg.flakeRef;
           allowUnfree = if opts.allowUnfree != null then opts.allowUnfree else cfg.allowUnfree;
@@ -250,8 +350,8 @@ let
       # Build extra apps with package mode (direct package reference)
       # Note: We pass the key name as pnameOverride so the desktop file uses
       # the user's chosen name (e.g., "spotify-unstable") instead of the
-      # package's pname (e.g., "spotify"). This prevents collisions when
-      # the same package is referenced with different keys.
+      # package's pname (e.g., "spotify"). This prevents collisions when the
+      # same package is referenced with different keys.
       extraAppsListPackage = lib.mapAttrsToList (
         name: opts:
         deferredAppsLib.mkDeferredApp {
@@ -263,7 +363,12 @@ let
             icon
             categories
             createTerminalCommand
+            cliOnly
             ;
+          # Only pass notification values if specified (null means use default)
+          notificationTitle = if opts.notificationTitle != null then opts.notificationTitle else null;
+          notificationBody = if opts.notificationBody != null then opts.notificationBody else null;
+          showNotification = if opts.showNotification != null then opts.showNotification else null;
           # Use the key name as pname for desktop file naming
           # This prevents collisions like apps=["spotify"] + extraApps.spotify-unstable.package
           pnameOverride = name;
@@ -273,14 +378,16 @@ let
         }
       ) extraAppsWithPackage;
 
-      # Icon theme package (if enabled)
-      iconThemePackages = lib.optional cfg.iconTheme.enable cfg.iconTheme.package;
+      # Icon theme package (only when desktop apps are present)
+      iconThemePackages = lib.optional (cfg.iconTheme.enable && hasDesktopApps) cfg.iconTheme.package;
 
+      # Assert no terminal command collisions before building
     in
-    # Assert no terminal command collisions before building
     assert lib.assertMsg (collision == null) collision;
     standardApps
     ++ packageApps
+    ++ cliPackageApps
+    ++ cliAppsList
     ++ extraAppsListPname
     ++ extraAppsListPackage
     ++ iconThemePackages
@@ -392,13 +499,8 @@ in
         '';
       };
 
-      package = lib.mkOption {
-        type = lib.types.package;
-        default = pkgs.papirus-icon-theme;
-        defaultText = lib.literalExpression "pkgs.papirus-icon-theme";
-        description = ''
-          The icon theme package to install.
-
+      package = lib.mkPackageOption pkgs "papirus-icon-theme" {
+        extraDescription = ''
           Must be a freedesktop.org-compliant icon theme that includes
           application icons in share/icons/*/apps/.
         '';
@@ -440,12 +542,60 @@ in
         - **Overlays**: Your custom overlays are respected since you're passing
           the actual package.
 
-        At system build time, only the store paths are captured - the package
-        outputs are NOT built. On first launch, `nix-store -r` fetches the
-        package from binary caches (or builds it if not available).
+        At system build time, only store paths are captured - the package
+        outputs are NOT built. On first launch, `nix-store -r` fetches
+        the package from binary caches (or builds it if not available).
 
         Note: `allowUnfree` is not needed for packages passed here, as the
         license check happens when you reference the package in your flake.
+      '';
+    };
+
+    cliPackages = lib.mkOption {
+      type = lib.types.listOf lib.types.package;
+      default = [ ];
+      example = lib.literalExpression ''
+        [
+          pkgs.ripgrep
+          pkgs.fd
+          pkgs.jq
+        ]
+      '';
+      description = ''
+        List of CLI tools to create deferred launchers for.
+
+        CLI-only apps do NOT create desktop files or icons, which is useful
+        for terminal tools like ripgrep, fd, jq, etc. This reduces build time
+        and closure size by skipping icon resolution.
+
+        These are functionally equivalent to using `packages` with `cliOnly = true`,
+        but this option provides a more convenient interface for CLI tools.
+      '';
+    };
+
+    cliApps = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [
+        "hello"
+        "cowsay"
+        "tree"
+      ];
+      description = ''
+        List of CLI tool names to create deferred launchers for.
+
+        CLI-only apps do NOT create desktop files or icons, which is useful
+        for terminal tools like ripgrep, fd, jq, etc. This reduces build time
+        and closure size by skipping icon resolution.
+
+        These are functionally equivalent to using `apps` with `cliOnly = true`,
+        but this option provides a more convenient interface for CLI tools.
+
+        Supports nested packages with dot notation:
+        - `haskellPackages.pandoc`
+        - `nodePackages.typescript`
+
+        Note: For unfree CLI tools, you must set `allowUnfree = true`.
       '';
     };
 
@@ -523,7 +673,7 @@ in
           # Set the icon theme via environment variable as fallback
           # Desktop environments typically have their own settings, but this helps
           # applications that read XDG_CURRENT_DESKTOP or use gtk-icon-theme-name
-          variables = lib.mkIf cfg.iconTheme.enable {
+          variables = lib.mkIf (cfg.iconTheme.enable && hasDesktopApps) {
             # This is a hint for applications; DE settings take precedence
             GTK_ICON_THEME = lib.mkDefault cfg.iconTheme.name;
           };
@@ -541,7 +691,7 @@ in
 
         # Set GTK icon theme via session variable
         # Users may prefer to use gtk.iconTheme instead for better integration
-        home.sessionVariables = lib.mkIf cfg.iconTheme.enable {
+        home.sessionVariables = lib.mkIf (cfg.iconTheme.enable && hasDesktopApps) {
           GTK_ICON_THEME = lib.mkDefault cfg.iconTheme.name;
         };
       }

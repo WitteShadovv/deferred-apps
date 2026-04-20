@@ -217,9 +217,9 @@ let
           || builtins.match "[0-9]+(rc|alpha|beta|pre|post)[0-9]*" p != null;
         nonVersionParts = takeWhile (p: !isVersionPart p) parts;
         result = lib.concatStringsSep "-" nonVersionParts;
+        # Fallback to full name if no non-version parts found
+        # This handles edge cases like a package named just "1.0" (unlikely but safe)
       in
-      # Fallback to full name if no non-version parts found
-      # This handles edge cases like a package named just "1.0" (unlikely but safe)
       if result == "" then name else result
     );
 
@@ -295,6 +295,7 @@ let
   #   createTerminalCommand - create terminal command symlink (defaults to true)
   #   allowUnfree           - allow unfree packages (enables --impure for pname mode, defaults to false)
   #   gcRoot                - create GC root to prevent garbage collection (defaults to false)
+  #   cliOnly               - skip desktop file and icon generation (defaults to false)
   #
   # Icon Resolution:
   #   Icons are resolved at BUILD TIME to absolute paths from the configured
@@ -316,8 +317,14 @@ let
       createTerminalCommand ? true,
       allowUnfree ? false,
       gcRoot ? false,
+      notificationTitle ? null,
+      notificationBody ? null,
+      showNotification ? true,
+      cliOnly ? null,
     }:
     let
+      cliOnlyBool = if cliOnly == null then false else cliOnly;
+      showNotificationBool = if showNotification == null then true else showNotification;
       # ===========================================================================
       # Mode Detection and Validation
       # ===========================================================================
@@ -423,61 +430,72 @@ let
 
       # Wrapper for PNAME mode (uses nix shell)
       wrapperScriptPname = writeText "deferred-${validatedPname}-wrapper-pname" ''
-        #!/usr/bin/env bash
-        set -euo pipefail
+            #!/usr/bin/env bash
+            set -euo pipefail
 
-        PNAME="@pname@"
-        FLAKE_REF="@flakeRef@"
+            PNAME="@pname@"
+            FLAKE_REF="@flakeRef@"
         EXE="@exe@"
         ICON="@icon@"
         NEEDS_IMPURE="@needsImpure@"
         GC_ROOT="@gcRoot@"
+        SHOW_NOTIFICATION="@showNotification@"
+        NOTIFICATION_TITLE="@notificationTitle@"
+        NOTIFICATION_BODY="@notificationBody@"
 
         # GC root directory for this user
         GC_ROOT_DIR="''${XDG_DATA_HOME:-$HOME/.local/share}/deferred-apps/gcroots"
 
-        # Show notification (only if not already cached)
-        maybe_notify() {
-          if [ "$GC_ROOT" = "1" ] && [ -L "$GC_ROOT_DIR/$PNAME" ]; then
-            return
-          fi
-          if command -v notify-send &>/dev/null; then
-            notify-send \
-              --app-name="Deferred Apps" \
-              --urgency=low \
-              --icon="$ICON" \
-              "Starting $PNAME..." \
-              "Downloading application (first run only)..." &
-          fi
-        }
+          # Show notification (only if not already cached)
+          maybe_notify() {
+            if [ "$SHOW_NOTIFICATION" != "1" ]; then
+              return
+            fi
+            if [ "$GC_ROOT" = "1" ] && [ -L "$GC_ROOT_DIR/$PNAME" ]; then
+              return
+            fi
+            if command -v notify-send &>/dev/null; then
+              local title="$NOTIFICATION_TITLE"
+              local body="$NOTIFICATION_BODY"
+              # Substitute {app} with actual app name
+              title="''${title//\{app\}/$PNAME}"
+              body="''${body//\{app\}/$PNAME}"
+              notify-send \
+                --app-name="Deferred Apps" \
+                --urgency=low \
+                --icon="$ICON" \
+                "$title" \
+                "$body" &
+            fi
+          }
 
-        # Ensure package is downloaded and create GC root
-        ensure_downloaded() {
-          local build_args=("$FLAKE_REF#$PNAME" "--no-link" "--print-out-paths")
+            # Ensure package is downloaded and create GC root
+            ensure_downloaded() {
+              local build_args=("$FLAKE_REF#$PNAME" "--no-link" "--print-out-paths")
 
-          if [ "$NEEDS_IMPURE" = "1" ]; then
-            export NIXPKGS_ALLOW_UNFREE=1
-            build_args=("--impure" "''${build_args[@]}")
-          fi
+              if [ "$NEEDS_IMPURE" = "1" ]; then
+                export NIXPKGS_ALLOW_UNFREE=1
+                build_args=("--impure" "''${build_args[@]}")
+              fi
 
-          local store_path
-          store_path=$(nix build "''${build_args[@]}" 2>/dev/null) || return 0
+              local store_path
+              store_path=$(nix build "''${build_args[@]}" 2>/dev/null) || return 0
 
-          if [ "$GC_ROOT" = "1" ] && [ -n "$store_path" ]; then
-            mkdir -p "$GC_ROOT_DIR"
-            nix-store --add-root "$GC_ROOT_DIR/$PNAME" --indirect -r "$store_path" &>/dev/null || true
-          fi
-        }
+              if [ "$GC_ROOT" = "1" ] && [ -n "$store_path" ]; then
+                mkdir -p "$GC_ROOT_DIR"
+                nix-store --add-root "$GC_ROOT_DIR/$PNAME" --indirect -r "$store_path" &>/dev/null || true
+              fi
+            }
 
-        maybe_notify
-        ensure_downloaded
+            maybe_notify
+            ensure_downloaded
 
-        if [ "$NEEDS_IMPURE" = "1" ]; then
-          export NIXPKGS_ALLOW_UNFREE=1
-          exec nix shell --impure "$FLAKE_REF#$PNAME" --command "$EXE" "$@"
-        else
-          exec nix shell "$FLAKE_REF#$PNAME" --command "$EXE" "$@"
-        fi
+            if [ "$NEEDS_IMPURE" = "1" ]; then
+              export NIXPKGS_ALLOW_UNFREE=1
+              exec nix shell --impure "$FLAKE_REF#$PNAME" --command "$EXE" "$@"
+            else
+              exec nix shell "$FLAKE_REF#$PNAME" --command "$EXE" "$@"
+            fi
       '';
 
       # Wrapper for PACKAGE mode (uses nix-store -r with output path)
@@ -495,8 +513,8 @@ let
       # where the binary is in a different output (rare), users can override with
       # the `exe` option providing a path relative to the package or use pname mode.
       wrapperScriptPackage = writeText "deferred-${validatedPname}-wrapper-package" ''
-        #!/usr/bin/env bash
-        set -euo pipefail
+          #!/usr/bin/env bash
+          set -euo pipefail
 
         PNAME="@pname@"
         DRV_PATH="@drvPath@"
@@ -504,86 +522,97 @@ let
         EXE="@exe@"
         ICON="@icon@"
         GC_ROOT="@gcRoot@"
+        SHOW_NOTIFICATION="@showNotification@"
+        NOTIFICATION_TITLE="@notificationTitle@"
+        NOTIFICATION_BODY="@notificationBody@"
 
         # GC root directory for this user
         GC_ROOT_DIR="''${XDG_DATA_HOME:-$HOME/.local/share}/deferred-apps/gcroots"
 
-        # Check if package is already available (cached or realized)
-        is_available() {
-          # If GC root is enabled and exists, package is available
-          if [ "$GC_ROOT" = "1" ] && [ -L "$GC_ROOT_DIR/$PNAME" ]; then
-            return 0
-          fi
-          # Otherwise check if output directory exists in store
-          [ -d "$OUT_PATH" ]
-        }
-
-        # Show notification (only if not already available)
-        maybe_notify() {
-          if is_available; then
-            return
-          fi
-          if command -v notify-send &>/dev/null; then
-            notify-send \
-              --app-name="Deferred Apps" \
-              --urgency=low \
-              --icon="$ICON" \
-              "Starting $PNAME..." \
-              "Downloading application (first run only)..." &
-          fi
-        }
-
-        # Ensure package is realized - tries multiple strategies
-        ensure_realized() {
-          if [ -d "$OUT_PATH" ]; then
-            return 0
-          fi
-
-          # Strategy 1: Try to fetch output directly from binary cache
-          # This works for all packages in cache.nixos.org (most nixpkgs packages)
-          if nix-store -r "$OUT_PATH" >/dev/null 2>&1; then
-            return 0
-          fi
-
-          # Strategy 2: If .drv exists locally (from evaluation), use it
-          # This works for packages built locally or with custom overlays
-          if [ -n "$DRV_PATH" ] && [ -f "$DRV_PATH" ]; then
-            if nix-store --realise "$DRV_PATH" >/dev/null; then
+          # Check if package is already available (cached or realized)
+          is_available() {
+            # If GC root is enabled and exists, package is available
+            if [ "$GC_ROOT" = "1" ] && [ -L "$GC_ROOT_DIR/$PNAME" ]; then
               return 0
             fi
+            # Otherwise check if output directory exists in store
+            [ -d "$OUT_PATH" ]
+          }
+
+          # Show notification (only if not already available)
+          maybe_notify() {
+            if [ "$SHOW_NOTIFICATION" != "1" ]; then
+              return
+            fi
+            if is_available; then
+              return
+            fi
+            if command -v notify-send &>/dev/null; then
+              local title="$NOTIFICATION_TITLE"
+              local body="$NOTIFICATION_BODY"
+              # Substitute {app} with actual app name
+              title="''${title//\{app\}/$PNAME}"
+              body="''${body//\{app\}/$PNAME}"
+              notify-send \
+                --app-name="Deferred Apps" \
+                --urgency=low \
+                --icon="$ICON" \
+                "$title" \
+                "$body" &
+            fi
+          }
+
+          # Ensure package is realized - tries multiple strategies
+          ensure_realized() {
+            if [ -d "$OUT_PATH" ]; then
+              return 0
+            fi
+
+            # Strategy 1: Try to fetch output directly from binary cache
+            # This works for all packages in cache.nixos.org (most nixpkgs packages)
+            if nix-store -r "$OUT_PATH" >/dev/null 2>&1; then
+              return 0
+            fi
+
+            # Strategy 2: If .drv exists locally (from evaluation), use it
+            # This works for packages built locally or with custom overlays
+            if [ -n "$DRV_PATH" ] && [ -f "$DRV_PATH" ]; then
+              if nix-store --realise "$DRV_PATH" >/dev/null; then
+                return 0
+              fi
+            fi
+
+            # Both strategies failed
+            echo "deferred-apps: Failed to fetch $PNAME" >&2
+            echo "" >&2
+            echo "The package output ($OUT_PATH) is not available from binary caches," >&2
+            echo "and the derivation file is not available locally." >&2
+            echo "" >&2
+            echo "This can happen with:" >&2
+            echo "  - Packages from custom overlays" >&2
+            echo "  - Packages modified locally" >&2
+            echo "  - Private packages not in public caches" >&2
+            echo "" >&2
+            echo "Solutions:" >&2
+            echo "  1. Build the package once: nix build nixpkgs#$PNAME" >&2
+            echo "  2. Use 'apps' option instead of 'packages' for this package" >&2
+            echo "  3. Set up your own binary cache" >&2
+            exit 1
+          }
+
+          maybe_notify
+          ensure_realized
+
+          # Create GC root if enabled and not already present
+          if [ "$GC_ROOT" = "1" ] && [ ! -L "$GC_ROOT_DIR/$PNAME" ]; then
+            mkdir -p "$GC_ROOT_DIR"
+            nix-store --add-root "$GC_ROOT_DIR/$PNAME" --indirect -r "$OUT_PATH" &>/dev/null || true
           fi
 
-          # Both strategies failed
-          echo "deferred-apps: Failed to fetch $PNAME" >&2
-          echo "" >&2
-          echo "The package output ($OUT_PATH) is not available from binary caches," >&2
-          echo "and the derivation file is not available locally." >&2
-          echo "" >&2
-          echo "This can happen with:" >&2
-          echo "  - Packages from custom overlays" >&2
-          echo "  - Packages modified locally" >&2
-          echo "  - Private packages not in public caches" >&2
-          echo "" >&2
-          echo "Solutions:" >&2
-          echo "  1. Build the package once: nix build nixpkgs#$PNAME" >&2
-          echo "  2. Use 'apps' option instead of 'packages' for this package" >&2
-          echo "  3. Set up your own binary cache" >&2
-          exit 1
-        }
-
-        maybe_notify
-        ensure_realized
-
-        # Create GC root if enabled and not already present
-        if [ "$GC_ROOT" = "1" ] && [ ! -L "$GC_ROOT_DIR/$PNAME" ]; then
-          mkdir -p "$GC_ROOT_DIR"
-          nix-store --add-root "$GC_ROOT_DIR/$PNAME" --indirect -r "$OUT_PATH" &>/dev/null || true
-        fi
-
-        # Run the application directly from the store path
-        # Note: Assumes binary is in $out/bin/. For multi-output packages where
-        # the binary is in a different output, use the exe option with a full path.
-        exec "$OUT_PATH/bin/$EXE" "$@"
+          # Run the application directly from the store path
+          # Note: Assumes binary is in $out/bin/. For multi-output packages where
+          # the binary is in a different output, use the exe option with a full path.
+          exec "$OUT_PATH/bin/$EXE" "$@"
       '';
 
       # Select the right wrapper based on mode
@@ -602,63 +631,80 @@ let
         startupWMClass = finalExe;
       };
 
+      # Validation: unfree check for pname mode
     in
-    # Validation: unfree check for pname mode
     assert lib.assertMsg (hasPackage || !packageIsUnfree || allowUnfree)
       "deferred-apps: Package '${validatedPname}' is unfree. Set 'allowUnfree = true' to enable it (uses --impure).";
     runCommand "deferred-${validatedPname}"
-      {
-        inherit
-          validatedPname
-          finalExe
-          wrapperScript
-          desktopItem
-          terminalCommand
-          mode # Force evaluation of mode (triggers validation assertions)
-          ;
-        # Mode-specific variables
-        isPackageMode = if hasPackage then "1" else "";
-        flakeRef = if hasPackage then "" else flakeRef;
-        drvPath = pkgDrvPath;
-        outPath = pkgOutPath;
-        # Common variables
-        iconThemePath = "${iconThemePackage}/share/icons/${iconThemeName}";
-        iconSizes = iconSizesList;
-        userIcon = if iconIsAbsolutePath then icon else "";
-        createTerminal = if createTerminalCommand then "1" else "";
-        needsImpureStr = if needsImpure then "1" else "0";
-        gcRootStr = if gcRoot then "1" else "0";
-        inherit iconName iconNameFallback;
-      }
+      (
+        (lib.optionalAttrs (!cliOnlyBool) { inherit desktopItem; })
+        // {
+          inherit
+            validatedPname
+            finalExe
+            wrapperScript
+            terminalCommand
+            mode # Force evaluation of mode (triggers validation assertions)
+            ;
+          # Mode-specific variables
+          isPackageMode = if hasPackage then "1" else "";
+          flakeRef = if hasPackage then "" else flakeRef;
+          drvPath = pkgDrvPath;
+          outPath = pkgOutPath;
+          # Common variables
+          iconThemePath = if cliOnlyBool then "" else "${iconThemePackage}/share/icons/${iconThemeName}";
+          iconSizes = iconSizesList;
+          userIcon = if iconIsAbsolutePath then icon else "";
+          createTerminal = if createTerminalCommand then "1" else "";
+          needsImpureStr = if needsImpure then "1" else "0";
+          gcRootStr = if gcRoot then "1" else "0";
+          inherit iconName iconNameFallback;
+          # Notification variables
+          showNotificationStr = if showNotificationBool then "1" else "0";
+          notificationTitleValue =
+            if notificationTitle != null then notificationTitle else "Starting {app}...";
+          notificationBodyValue =
+            if notificationBody != null then
+              notificationBody
+            else
+              "Downloading application (first run only)...";
+          cliOnlyStr = if cliOnlyBool then "1" else "";
+        }
+      )
       ''
-        # ===========================================================================
-        # Build-time icon resolution
-        # ===========================================================================
-        #
-        # IMPORTANT: We COPY the icon into $out to avoid pulling in the entire icon
-        # theme (~1GB) as a runtime dependency. The desktop file then references
-        # our local copy instead of the theme package.
-
         find_icon() {
-          local name="$1"
-          local theme_path="$iconThemePath"
+          local icon_name="$1"
+          local size ext icon_path found
 
           for size in $iconSizes; do
-            local icon_path="$theme_path/$size/apps/$name.svg"
-            if [ -e "$icon_path" ]; then
-              # Return the resolved path (follows symlinks)
-              readlink -f "$icon_path"
-              return 0
-            fi
+            for ext in svg png; do
+              icon_path="$iconThemePath/$size/apps/$icon_name.$ext"
+              if [ -f "$icon_path" ]; then
+                printf '%s\n' "$icon_path"
+                return 0
+              fi
+            done
           done
+
+          found=$(find "$iconThemePath" \( -name "$icon_name.svg" -o -name "$icon_name.png" \) -print -quit 2>/dev/null)
+          if [ -n "$found" ]; then
+            printf '%s\n' "$found"
+            return 0
+          fi
+
           return 1
         }
 
-        mkdir -p "$out/libexec" "$out/share/applications" "$out/share/icons"
+        mkdir -p "$out/libexec"
+        if [ -z "$cliOnlyStr" ]; then
+          mkdir -p "$out/share/applications" "$out/share/icons"
+        fi
 
         # Resolve and copy icon
         RESOLVED_ICON=""
-        if [ -n "$userIcon" ]; then
+        if [ -n "$cliOnlyStr" ]; then
+          :
+        elif [ -n "$userIcon" ]; then
           # User provided absolute path - use as-is (they control the dependency)
           RESOLVED_ICON="$userIcon"
         else
@@ -693,7 +739,10 @@ let
             --replace-fail '@drvPath@' "$drvPath" \
             --replace-fail '@outPath@' "$outPath" \
             --replace-fail '@exe@' "$finalExe" \
-            --replace-fail '@gcRoot@' "$gcRootStr"
+            --replace-fail '@gcRoot@' "$gcRootStr" \
+            --replace-fail '@showNotification@' "$showNotificationStr" \
+            --replace-fail '@notificationTitle@' "$notificationTitleValue" \
+            --replace-fail '@notificationBody@' "$notificationBodyValue"
         else
           # Pname mode: substitute flake-specific variables
           substitute "$wrapperScript" "$out/libexec/deferred-$validatedPname" \
@@ -702,7 +751,10 @@ let
             --replace-fail '@flakeRef@' "$flakeRef" \
             --replace-fail '@exe@' "$finalExe" \
             --replace-fail '@needsImpure@' "$needsImpureStr" \
-            --replace-fail '@gcRoot@' "$gcRootStr"
+            --replace-fail '@gcRoot@' "$gcRootStr" \
+            --replace-fail '@showNotification@' "$showNotificationStr" \
+            --replace-fail '@notificationTitle@' "$notificationTitleValue" \
+            --replace-fail '@notificationBody@' "$notificationBodyValue"
         fi
 
         chmod +x "$out/libexec/deferred-$validatedPname"
@@ -710,16 +762,18 @@ let
         # ===========================================================================
         # Create the .desktop file
         # ===========================================================================
-        cp "$desktopItem/share/applications/$validatedPname.desktop" \
-           "$out/share/applications/$validatedPname.desktop"
+        if [ -z "$cliOnlyStr" ]; then
+          cp "$desktopItem/share/applications/$validatedPname.desktop" \
+             "$out/share/applications/$validatedPname.desktop"
 
-        substitute "$out/share/applications/$validatedPname.desktop" \
-                   "$out/share/applications/$validatedPname.desktop.tmp" \
-          --replace-fail '@out@' "$out" \
-          --replace-fail '@icon@' "$RESOLVED_ICON"
+          substitute "$out/share/applications/$validatedPname.desktop" \
+                     "$out/share/applications/$validatedPname.desktop.tmp" \
+            --replace-fail '@out@' "$out" \
+            --replace-fail '@icon@' "$RESOLVED_ICON"
 
-        mv "$out/share/applications/$validatedPname.desktop.tmp" \
-           "$out/share/applications/$validatedPname.desktop"
+          mv "$out/share/applications/$validatedPname.desktop.tmp" \
+             "$out/share/applications/$validatedPname.desktop"
+        fi
 
         # ===========================================================================
         # Create terminal command symlink (optional)

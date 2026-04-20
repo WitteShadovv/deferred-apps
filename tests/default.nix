@@ -81,9 +81,10 @@ let
   nestedTests = import ./nested.nix { inherit pkgs lib helpers; };
   errorTests = import ./error.nix { inherit helpers; };
   compatTests = import ./compat.nix { inherit pkgs; };
+  cliModeTests = import ./cli-mode.nix { inherit helpers pkgs; };
 
+  # Meta test for infrastructure validation
 in
-# Meta test for infrastructure validation
 {
   meta-test-infrastructure = helpers.mkCheckValidator "test-infrastructure";
 }
@@ -98,3 +99,4 @@ in
 // nestedTests
 // errorTests
 // compatTests
+// cliModeTests

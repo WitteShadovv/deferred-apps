@@ -1,0 +1,34 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-added-large-files
+      - id: check-executables-have-shebangs
+      - id: check-merge-conflict
+      - id: check-shebang-scripts-are-executable
+      - id: check-yaml
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+      - id: trailing-whitespace
+
+  - repo: local
+    hooks:
+      - id: bash-syntax
+        name: bash -n
+        entry: bash -n
+        language: system
+        files: ^scripts/.*\.sh$
+
+      - id: nix-format-check
+        name: nix fmt -- --check
+        entry: bash -c 'nix fmt . -- --check'
+        language: system
+        files: \.nix$
+        pass_filenames: false
+
+      - id: quality-gates
+        name: canonical quality gates
+        entry: ./scripts/quality-gates.sh
+        language: system
+        pass_filenames: false
+        stages: [manual]
