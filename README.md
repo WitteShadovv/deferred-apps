@@ -382,7 +382,7 @@ in {
 | `flakeRef` | str | `"nixpkgs"` | Flake reference for `apps` option |
 | `allowUnfree` | bool | `false` | Allow unfree packages in `apps` (uses `--impure`) |
 | `gcRoot` | bool | `false` | Create GC roots to prevent cleanup |
-| `iconTheme.enable` | bool | `true` | Install Papirus icon theme |
+| `iconTheme.enable` | bool | `true` | Install/configure the icon theme when desktop apps are generated |
 | `iconTheme.package` | package | `pkgs.papirus-icon-theme` | Icon theme package |
 | `iconTheme.name` | str | `"Papirus-Dark"` | Icon theme name |
 | `extraApps` | attrs | `{}` | Apps with custom configuration |

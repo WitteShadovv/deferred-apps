@@ -34,6 +34,19 @@ assert builtins.elem target [
 let
   cfg = config.programs.deferredApps;
 
+  # Whether at least one deferred app will produce desktop integration.
+  # CLI-only entries do not need an icon theme package or GTK icon theme hint.
+  hasDesktopApps =
+    cfg.apps != [ ]
+    || cfg.packages != [ ]
+    || lib.any (
+      opts:
+      builtins.elem opts.cliOnly [
+        null
+        false
+      ]
+    ) (lib.attrValues cfg.extraApps);
+
   # Import the deferred apps library with icon theme configuration
   # Icon resolution happens at BUILD TIME (inside derivations) to:
   # 1. Avoid derivation references at evaluation time (CI/CD compatible)
@@ -365,8 +378,8 @@ let
         }
       ) extraAppsWithPackage;
 
-      # Icon theme package (if enabled)
-      iconThemePackages = lib.optional cfg.iconTheme.enable cfg.iconTheme.package;
+      # Icon theme package (only when desktop apps are present)
+      iconThemePackages = lib.optional (cfg.iconTheme.enable && hasDesktopApps) cfg.iconTheme.package;
 
       # Assert no terminal command collisions before building
     in
@@ -660,7 +673,7 @@ in
           # Set the icon theme via environment variable as fallback
           # Desktop environments typically have their own settings, but this helps
           # applications that read XDG_CURRENT_DESKTOP or use gtk-icon-theme-name
-          variables = lib.mkIf cfg.iconTheme.enable {
+          variables = lib.mkIf (cfg.iconTheme.enable && hasDesktopApps) {
             # This is a hint for applications; DE settings take precedence
             GTK_ICON_THEME = lib.mkDefault cfg.iconTheme.name;
           };
@@ -678,7 +691,7 @@ in
 
         # Set GTK icon theme via session variable
         # Users may prefer to use gtk.iconTheme instead for better integration
-        home.sessionVariables = lib.mkIf cfg.iconTheme.enable {
+        home.sessionVariables = lib.mkIf (cfg.iconTheme.enable && hasDesktopApps) {
           GTK_ICON_THEME = lib.mkDefault cfg.iconTheme.name;
         };
       }
