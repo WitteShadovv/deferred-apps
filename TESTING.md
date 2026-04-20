@@ -1,0 +1,195 @@
+# Testing
+
+This document explains how Deferred Apps is tested, which helpers to use, and which checks still require manual verification.
+
+## Quick Commands
+
+Run the full local test and quality suite:
+
+```bash
+nix flake check
+statix check .
+deadnix --fail -L .
+nix fmt . -- --check
+```
+
+Run a specific check:
+
+```bash
+nix build .#checks.x86_64-linux.<test-name>
+```
+
+Run a specific check with logs:
+
+```bash
+nix build .#checks.x86_64-linux.<test-name> -L
+```
+
+List available checks:
+
+```bash
+nix flake show --json | jq '.checks["x86_64-linux"] | keys'
+```
+
+## Test Categories
+
+The test suite is organized in `tests/`.
+
+| File | Focus |
+| --- | --- |
+| `internal.nix` | internal helper behavior |
+| `library.nix` | `mkDeferredApp` in pname mode |
+| `package-mode.nix` | `mkDeferredApp` in package mode |
+| `batch.nix` | batch helpers |
+| `collision.nix` | terminal command collision detection |
+| `module.nix` | NixOS module integration |
+| `home-manager.nix` | Home Manager module integration |
+| `nested.nix` | nested attribute paths like `python313Packages.numpy` |
+| `error.nix` | expected failures and validation errors |
+| `compat.nix` | `default.nix` compatibility checks |
+| `cli-mode.nix` | CLI-only wrappers, `cliPackages`, and `cliApps` |
+
+## Test Helpers
+
+Shared helpers live in `tests/lib.nix`.
+
+### `mkCheck`
+
+Use for pure evaluation assertions that do not require building a derivation.
+
+```nix
+mkCheck "name" (someCondition == true)
+```
+
+Best for:
+
+- option evaluation
+- list lengths
+- simple invariants
+
+### `mkBuildCheck`
+
+Use when you need to build a wrapper and inspect its output.
+
+```nix
+mkBuildCheck "name" derivation ''
+  test -f "$drvPath/libexec/deferred-foo" || exit 1
+''
+```
+
+Best for:
+
+- wrapper file layout
+- desktop file presence or absence
+- terminal command symlinks
+- generated script content
+
+### `mkClosureCheck`
+
+Use to protect closure-size-sensitive behavior.
+
+```nix
+mkClosureCheck "name" derivation {
+  maxPaths = 5;
+  forbiddenPatterns = [ "papirus" ".drv$" ];
+}
+```
+
+Best for:
+
+- preventing accidental theme/package references
+- ensuring `.drv` files do not leak into closures
+- keeping CLI-only outputs minimal
+
+### `testShouldFail` and `testListShouldFail`
+
+Use for validation behavior that should fail during evaluation.
+
+Best for:
+
+- invalid `pname` input
+- missing attributes
+- invalid combinations of options
+
+## Choosing the Right Coverage
+
+### If you change library behavior
+
+Usually update one or more of:
+
+- `library.nix`
+- `package-mode.nix`
+- `collision.nix`
+- `error.nix`
+- `cli-mode.nix`
+
+### If you change module options
+
+Usually update one or more of:
+
+- `module.nix`
+- `home-manager.nix`
+- docs in `README.md`
+
+### If you change closure-sensitive behavior
+
+Add or update `mkClosureCheck` coverage.
+
+This project is intentionally strict about:
+
+- not pulling large icon themes into runtime closures
+- not dragging `.drv` files into system closures
+- keeping CLI-only wrappers lightweight
+
+## Manual Checks Still Needed
+
+Some important behaviors are not fully covered by `nix flake check`.
+
+### Runtime wrapper behavior
+
+Manual verification may still be needed for:
+
+- first-launch download flow
+- `notify-send` behavior
+- GC root creation at runtime
+- real launcher integration in a desktop environment
+
+### NixOS and Home Manager integration
+
+Automated tests cover evaluation and package generation, but not full activation behavior.
+
+Useful manual checks:
+
+```bash
+# NixOS
+nixos-rebuild build
+
+# Home Manager
+home-manager build
+```
+
+Then verify desktop entries, icons, and launcher behavior in a real environment.
+
+### `default.nix` compatibility
+
+`default.nix` is a compatibility import path, so it is not fully exercised by standard flake checks.
+
+Example manual check:
+
+```bash
+nix eval --impure --expr 'let deferredApps = import ./default.nix; in (deferredApps.mkDeferredApp { pname = "hello"; }).name'
+```
+
+## Common Debugging Commands
+
+```bash
+nix eval .#checks.x86_64-linux.<test-name> --show-trace
+nix build .#checks.x86_64-linux.<test-name> -L --keep-failed
+nix path-info -rsSh .#checks.x86_64-linux.<test-name>
+```
+
+## When in Doubt
+
+Prefer adding a focused regression test over relying on reviewer memory.
+
+If a behavior is difficult to test automatically, document the manual verification steps in the PR.

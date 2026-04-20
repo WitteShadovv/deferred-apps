@@ -7,6 +7,8 @@
 
 Deferred Apps creates wrapper scripts that look like installed applications but only download the actual package on first use. Perfect for apps you rarely use but want available.
 
+**Contributing?** See [CONTRIBUTING.md](CONTRIBUTING.md) and [TESTING.md](TESTING.md).
+
 ## Features
 
 - **Instant availability** — Apps appear in your launcher immediately
@@ -52,7 +54,7 @@ Add to your `flake.nix`:
 }
 ```
 
-> **Note**: For unfree packages like `spotify` and `discord`, your nixpkgs must have `config.allowUnfree = true`. See [Unfree Packages](#unfree-packages).
+> **Note**: For unfree packages like `spotify` and `discord` in `packages` mode, the nixpkgs instance that produced `pkgs` must have `config.allowUnfree = true`. See [Unfree Packages](#unfree-packages).
 
 Run `nixos-rebuild switch` and the apps appear in your launcher.
 
@@ -125,13 +127,13 @@ Run `home-manager switch` (standalone) or `nixos-rebuild switch` (NixOS module) 
 2. **At first launch**: Downloads the package via `nix-store -r` (from binary cache) or builds it if needed.
 3. **Subsequent launches**: Uses the Nix store cache (near-instant).
 
-Packages are pinned to exact versions from your `flake.lock`, and custom overlays are respected since you're passing actual package references.
+When you pass package derivations from your own flake inputs, those versions stay pinned by that flake's lock file, and custom overlays are preserved.
 
 > **Note**: By default, downloaded packages may be removed by `nix-collect-garbage`. Enable `gcRoot = true` to prevent this (see [Garbage Collection](#garbage-collection)).
 
 ## Unfree Packages
 
-For unfree packages (spotify, discord, steam, etc.), your nixpkgs instance must have `config.allowUnfree = true`:
+When you use package derivations for unfree packages (spotify, discord, steam, etc.), the nixpkgs instance producing those derivations must have `config.allowUnfree = true`:
 
 ```nix
 # In your flake.nix
@@ -145,7 +147,7 @@ nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
 };
 ```
 
-The license check happens at flake evaluation time. If you reference an unfree package without enabling `allowUnfree`, you'll get an error during `nix flake check` or `nixos-rebuild`, not at runtime.
+That license check happens at evaluation time. If you reference an unfree package derivation without enabling `config.allowUnfree`, you'll get an error during `nix flake check` or `nixos-rebuild`, not at runtime. If you use `apps` instead, set `programs.deferredApps.allowUnfree = true` so the runtime `nix shell` invocation can opt in as well.
 
 ## Garbage Collection
 
@@ -221,6 +223,9 @@ programs.deferredApps = {
     my-spotify = {
       package = pkgs.spotify;
       createTerminalCommand = false;  # GUI only, no terminal command
+      showNotification = true;
+      notificationTitle = "Starting {app}...";
+      notificationBody = "Downloading application (first run only)...";
     };
     
     # Override auto-detected values
@@ -231,7 +236,28 @@ programs.deferredApps = {
       icon = "custom-icon";
       categories = [ "Development" ];
     };
+
+    # CLI-only wrapper via extraApps
+    ripgrep = {
+      package = pkgs.ripgrep;
+      cliOnly = true;
+    };
   };
+};
+```
+
+Notification placeholders support `{app}` and are resolved when the wrapper runs. Module users get `libnotify` automatically, and wrappers simply skip the notification step if `notify-send` is unavailable.
+
+### CLI-only tools
+
+Use `cliPackages` or `cliApps` for tools that should be available in the terminal but should not create desktop files or icons:
+
+```nix
+programs.deferredApps = {
+  enable = true;
+
+  cliPackages = with pkgs; [ ripgrep fd jq ];
+  cliApps = [ "hello" "cowsay" ];
 };
 ```
 
@@ -248,7 +274,7 @@ programs.deferredApps = {
 
 This uses `nix shell` at runtime to fetch packages from the flake registry. However, this approach:
 - Requires `allowUnfree = true` option for unfree packages (uses `--impure` mode)
-- Uses flake registry versions instead of your `flake.lock`
+- Uses flake registry versions instead of your package derivations
 - Doesn't support custom overlays
 
 **We recommend using `packages` instead** for better reproducibility and cleaner unfree handling.
@@ -351,6 +377,8 @@ in {
 | `enable` | bool | `false` | Enable deferred apps |
 | `packages` | list of package | `[]` | Package derivations to defer (recommended) |
 | `apps` | list of str | `[]` | Package names to defer (uses `nix shell` at runtime) |
+| `cliPackages` | list of package | `[]` | CLI-only package derivations; no desktop files or icons |
+| `cliApps` | list of str | `[]` | CLI-only package names; no desktop files or icons |
 | `flakeRef` | str | `"nixpkgs"` | Flake reference for `apps` option |
 | `allowUnfree` | bool | `false` | Allow unfree packages in `apps` (uses `--impure`) |
 | `gcRoot` | bool | `false` | Create GC roots to prevent cleanup |
@@ -360,7 +388,18 @@ in {
 | `extraApps` | attrs | `{}` | Apps with custom configuration |
 | `extraApps.<name>.package` | package | `null` | Direct package reference |
 | `extraApps.<name>.exe` | str | `null` | Override executable name |
+| `extraApps.<name>.desktopName` | str | `null` | Override launcher display name |
+| `extraApps.<name>.description` | str | `null` | Override desktop entry description |
+| `extraApps.<name>.icon` | str | `null` | Override icon name or absolute icon path |
+| `extraApps.<name>.categories` | list of str | `[ "Application" ]` | Override desktop entry categories |
 | `extraApps.<name>.createTerminalCommand` | bool | `true` | Create terminal command symlink |
+| `extraApps.<name>.flakeRef` | str | `null` | Per-app flake reference in pname mode |
+| `extraApps.<name>.allowUnfree` | bool | `null` | Per-app unfree override in pname mode |
+| `extraApps.<name>.gcRoot` | bool | `null` | Per-app GC root override |
+| `extraApps.<name>.showNotification` | bool | `null` | Per-app download notification override |
+| `extraApps.<name>.notificationTitle` | str | `null` | Custom notification title; supports `{app}` |
+| `extraApps.<name>.notificationBody` | str | `null` | Custom notification body; supports `{app}` |
+| `extraApps.<name>.cliOnly` | bool | `null` | Skip desktop file and icons for this app |
 
 ## Flake Outputs
 
@@ -405,7 +444,7 @@ This is expected by default. Enable `gcRoot = true` to protect downloaded packag
 **Q: Should I use `packages` or `apps`?**
 
 **Use `packages`** (recommended) for:
-- Exact version pinning from your `flake.lock`
+- Versions pinned by the flake inputs that produced the package derivations
 - Packages from custom nixpkgs instances or overlays
 - Cleaner unfree handling (checked at eval time, not runtime)
 
