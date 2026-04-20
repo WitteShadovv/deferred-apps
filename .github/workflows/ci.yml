@@ -30,28 +30,30 @@ jobs:
     permissions:
       pull-requests: read
     outputs:
-      nix: ${{ steps.filter.outputs.nix }}
-      docs: ${{ steps.filter.outputs.docs }}
+      quality: ${{ steps.filter.outputs.quality }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
         id: filter
         with:
           filters: |
-            nix:
+            quality:
               - '**/*.nix'
               - 'flake.lock'
-            docs:
               - '**/*.md'
               - 'LICENSE'
+              - '.github/ISSUE_TEMPLATE/**'
+              - '.github/workflows/**'
+              - 'scripts/**'
+              - '.pre-commit-config.yaml'
 
   # ===========================================================================
-  # Core Nix checks - runs flake check which includes module evaluation
+  # Canonical quality gates for local and CI validation
   # ===========================================================================
-  flake-check:
-    name: Flake check
+  quality-gates:
+    name: Quality gates
     needs: changes
-    if: ${{ needs.changes.outputs.nix == 'true' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ needs.changes.outputs.quality == 'true' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,187 +70,21 @@ jobs:
         with:
           fail-mode: true
 
-      - name: Run flake checks
-        run: nix flake check --print-build-logs
-
-  # ===========================================================================
-  # Code formatting - ensures consistent style
-  # ===========================================================================
-  formatting:
-    name: Check formatting
-    needs: changes
-    if: ${{ needs.changes.outputs.nix == 'true' || github.event_name == 'workflow_dispatch' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Nix
-        uses: cachix/install-nix-action@v31
-        with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-
-      - name: Check Nix formatting
-        run: |
-          echo "Checking Nix file formatting with nixfmt-rfc-style..."
-          # Find all .nix files and check formatting
-          find . -name '*.nix' -type f | xargs nix develop .#ci --command nixfmt --check
-
-  # ===========================================================================
-  # Static analysis - linting and dead code detection
-  # ===========================================================================
-  lint:
-    name: Lint
-    needs: changes
-    if: ${{ needs.changes.outputs.nix == 'true' || github.event_name == 'workflow_dispatch' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Nix
-        uses: cachix/install-nix-action@v31
-        with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-
-      - name: Run statix (Nix linter)
-        run: |
-          echo "Running statix for Nix lints and suggestions..."
-          nix develop .#ci --command statix check .
-
-      - name: Run deadnix (unused code detector)
-        run: |
-          echo "Checking for unused Nix code with deadnix..."
-          # -L: Don't check lambda attrset pattern names (nixpkgs callPackage compatibility)
-          nix develop .#ci --command deadnix --fail -L .
-
-  # ===========================================================================
-  # Test suite - comprehensive tests for library, module, and edge cases
-  # ===========================================================================
-  test-suite:
-    name: Test suite
-    needs: changes
-    if: ${{ needs.changes.outputs.nix == 'true' || github.event_name == 'workflow_dispatch' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Nix
-        uses: cachix/install-nix-action@v31
-        with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-
-      - name: List all test cases
-        run: |
-          echo "Available test cases in tests/ directory:"
-          nix eval .#checks.x86_64-linux --apply 'checks: builtins.attrNames checks' --json | jq -r '.[]' | sort
-
-      - name: Run internal function tests
-        run: |
-          echo "Running internal function tests..."
-          for check in $(nix eval .#checks.x86_64-linux --apply 'checks: builtins.attrNames checks' --json | jq -r '.[]' | grep '^internal-'); do
-            echo "  Building: $check"
-            nix build ".#checks.x86_64-linux.$check" --print-build-logs
-          done
-          echo "✓ All internal function tests passed"
-
-      - name: Run library tests
-        run: |
-          echo "Running library function tests..."
-          for check in $(nix eval .#checks.x86_64-linux --apply 'checks: builtins.attrNames checks' --json | jq -r '.[]' | grep '^lib-'); do
-            echo "  Building: $check"
-            nix build ".#checks.x86_64-linux.$check" --print-build-logs
-          done
-          echo "✓ All library tests passed"
-
-      - name: Run nested package tests
-        run: |
-          echo "Running nested package tests..."
-          for check in $(nix eval .#checks.x86_64-linux --apply 'checks: builtins.attrNames checks' --json | jq -r '.[]' | grep '^nested-'); do
-            echo "  Building: $check"
-            nix build ".#checks.x86_64-linux.$check" --print-build-logs
-          done
-          echo "✓ All nested package tests passed"
-
-      - name: Run collision detection tests
-        run: |
-          echo "Running collision detection tests..."
-          for check in $(nix eval .#checks.x86_64-linux --apply 'checks: builtins.attrNames checks' --json | jq -r '.[]' | grep '^collision-'); do
-            echo "  Building: $check"
-            nix build ".#checks.x86_64-linux.$check" --print-build-logs
-          done
-          echo "✓ All collision detection tests passed"
-
-      - name: Run module tests
-        run: |
-          echo "Running NixOS module tests..."
-          for check in $(nix eval .#checks.x86_64-linux --apply 'checks: builtins.attrNames checks' --json | jq -r '.[]' | grep '^module-'); do
-            echo "  Building: $check"
-            nix build ".#checks.x86_64-linux.$check" --print-build-logs
-          done
-          echo "✓ All module tests passed"
-
-      - name: Run Home Manager tests
-        run: |
-          echo "Running Home Manager module tests..."
-          for check in $(nix eval .#checks.x86_64-linux --apply 'checks: builtins.attrNames checks' --json | jq -r '.[]' | grep '^hm-'); do
-            echo "  Building: $check"
-            nix build ".#checks.x86_64-linux.$check" --print-build-logs
-          done
-          echo "✓ All Home Manager tests passed"
-
-      - name: Run error handling tests
-        run: |
-          echo "Running error handling tests..."
-          for check in $(nix eval .#checks.x86_64-linux --apply 'checks: builtins.attrNames checks' --json | jq -r '.[]' | grep '^error-'); do
-            echo "  Building: $check"
-            nix build ".#checks.x86_64-linux.$check" --print-build-logs
-          done
-          echo "✓ All error handling tests passed"
-
-      - name: Run compatibility tests
-        run: |
-          echo "Running compatibility tests..."
-          for check in $(nix eval .#checks.x86_64-linux --apply 'checks: builtins.attrNames checks' --json | jq -r '.[]' | grep '^compat-'); do
-            echo "  Building: $check"
-            nix build ".#checks.x86_64-linux.$check" --print-build-logs
-          done
-          echo "✓ All compatibility tests passed"
-
-      - name: Run meta and integration tests
-        run: |
-          echo "Running meta and integration tests..."
-          for check in $(nix eval .#checks.x86_64-linux --apply 'checks: builtins.attrNames checks' --json | jq -r '.[]' | grep -E '^(meta-|integration-)'); do
-            echo "  Building: $check"
-            nix build ".#checks.x86_64-linux.$check" --print-build-logs
-          done
-          echo "✓ All meta and integration tests passed"
-
-      - name: Run package mode tests
-        run: |
-          echo "Running package mode tests..."
-          for check in $(nix eval .#checks.x86_64-linux --apply 'checks: builtins.attrNames checks' --json | jq -r '.[]' | grep '^pkg-'); do
-            echo "  Building: $check"
-            nix build ".#checks.x86_64-linux.$check" --print-build-logs
-          done
-          echo "✓ All package mode tests passed"
+      - name: Run canonical quality gates
+        run: ./scripts/quality-gates.sh
 
   # ===========================================================================
   # Summary job - provides clear status
   # ===========================================================================
   ci-success:
     name: CI Success
-    needs: [flake-check, formatting, lint, test-suite]
+    needs: [quality-gates]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Check all jobs passed
         run: |
-          if [[ "${{ needs.flake-check.result }}" == "failure" ]] || \
-             [[ "${{ needs.formatting.result }}" == "failure" ]] || \
-             [[ "${{ needs.lint.result }}" == "failure" ]] || \
-             [[ "${{ needs.test-suite.result }}" == "failure" ]]; then
+          if [[ "${{ needs.quality-gates.result }}" == "failure" ]]; then
             echo "One or more CI jobs failed"
             exit 1
           fi

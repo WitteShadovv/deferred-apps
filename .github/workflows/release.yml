@@ -36,16 +36,7 @@ jobs:
             experimental-features = nix-command flakes
 
       - name: Validate flake
-        run: nix flake check --print-build-logs
-
-      - name: Check formatting
-        run: |
-          find . -name '*.nix' -type f | xargs nix develop .#ci --command nixfmt --check
-
-      - name: Run linters
-        run: |
-          nix develop .#ci --command statix check .
-          nix develop .#ci --command deadnix --fail -L .
+        run: ./scripts/quality-gates.sh
 
       - name: Build key checks
         run: |
