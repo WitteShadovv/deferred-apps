@@ -1,7 +1,7 @@
 # Deferred Apps
 
 [![CI](https://github.com/WitteShadovv/deferred-apps/actions/workflows/ci.yml/badge.svg)](https://github.com/WitteShadovv/deferred-apps/actions/workflows/ci.yml)
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 
 **Apps appear in your launcher but only download when first launched.**
 
@@ -484,4 +484,4 @@ Use comma for CLI tools; use Deferred Apps for GUI applications you want in your
 
 ## License
 
-[AGPL-3.0-or-later](LICENSE)
+Deferred Apps is licensed under the GNU General Public License, version 3 or any later version ([GPL-3.0-or-later](LICENSE)).
