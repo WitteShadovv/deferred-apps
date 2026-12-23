@@ -60,11 +60,20 @@ class Qmp:
             px, py = (
                 (x, y)
                 if start is None
-                else (start[0] + (x - start[0]) * part, start[1] + (y - start[1]) * part)
+                else (
+                    start[0] + (x - start[0]) * part,
+                    start[1] + (y - start[1]) * part,
+                )
             )
             events = [
-                {"type": "abs", "data": {"axis": "x", "value": int(px * 32767 / WIDTH)}},
-                {"type": "abs", "data": {"axis": "y", "value": int(py * 32767 / HEIGHT)}},
+                {
+                    "type": "abs",
+                    "data": {"axis": "x", "value": int(px * 32767 / WIDTH)},
+                },
+                {
+                    "type": "abs",
+                    "data": {"axis": "y", "value": int(py * 32767 / HEIGHT)},
+                },
             ]
             self("input-send-event", events=events)
             time.sleep(0.02)
@@ -133,18 +142,33 @@ def main():
     app, app_path = info["app"], info["appPath"]
     # The VM reads the store of this machine, so the app must be missing here.
     if os.path.lexists(app_path):
-        raise SystemExit(f"{app_path} is already on this machine, set DEMO_APP to another app")
+        raise SystemExit(
+            f"{app_path} is already on this machine, set DEMO_APP to another app"
+        )
 
     work = pathlib.Path(tempfile.mkdtemp(prefix="work-", dir=out))
     frames = work / "frames"
     frames.mkdir()
     log = open(out / "vm.log", "w")
     vm = subprocess.Popen(
-        [out / "vm/bin/run-demo-vm", "-display", "none", "-serial", "stdio",
-         "-qmp", f"unix:{work}/qmp,server=on,wait=off"],
-        env={**os.environ, "TMPDIR": str(work), "USE_TMPDIR": "1",
-             "NIX_DISK_IMAGE": str(work / "disk.qcow2")},
-        stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+        [
+            out / "vm/bin/run-demo-vm",
+            "-display",
+            "none",
+            "-serial",
+            "stdio",
+            "-qmp",
+            f"unix:{work}/qmp,server=on,wait=off",
+        ],
+        env={
+            **os.environ,
+            "TMPDIR": str(work),
+            "USE_TMPDIR": "1",
+            "NIX_DISK_IMAGE": str(work / "disk.qcow2"),
+        },
+        stdin=subprocess.DEVNULL,
+        stdout=log,
+        stderr=log,
     )
     try:
         record(out, work, frames, app, app_path)
@@ -178,7 +202,9 @@ def record(out, work, frames, app, app_path):
     # Preparation, not recorded: open a terminal and type the command.
     qmp.move(700, 500)
     qmp.key("ctrl", "alt", "t")
-    wait_for("the terminal", lambda: [w for w in windows() if "terminal" in w.lower()], 30)
+    wait_for(
+        "the terminal", lambda: [w for w in windows() if "terminal" in w.lower()], 30
+    )
     time.sleep(2)
     qmp.text("clear\n")
     time.sleep(1)
@@ -242,23 +268,71 @@ def encode(out, work, frames, marks):
     # The concat list gives every frame the time that really passed.
     lines = []
     for index, (path, taken) in enumerate(frames):
-        following = frames[index + 1][1] if index + 1 < len(frames) else marks["end"] + 1
+        following = (
+            frames[index + 1][1] if index + 1 < len(frames) else marks["end"] + 1
+        )
         lines += [f"file '{path}'", f"duration {following - taken:.4f}"]
     (work / "frames.txt").write_text("\n".join(lines) + "\n")
 
     def ffmpeg(*arguments):
-        subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, arguments)], check=True)
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", *map(str, arguments)], check=True
+        )
 
-    source = ["-f", "concat", "-safe", "0", "-i", work / "frames.txt", "-map_metadata", "-1"]
-    ffmpeg(*source, "-vf", f"fps={FPS}", "-c:v", "libx264", "-preset", "slow", "-crf", "20",
-           "-pix_fmt", "yuv420p", "-movflags", "+faststart", out / "demo.mp4")
-    ffmpeg(*source, "-vf", f"fps={FPS}", "-c:v", "libwebp_anim",
-           "-quality", "80", "-compression_level", "6", "-loop", "0", out / "demo.webp")
-    for name, moment in {"launcher": "menu-first", "notification": "notification",
-                         "app": "app-open"}.items():
+    source = [
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        work / "frames.txt",
+        "-map_metadata",
+        "-1",
+    ]
+    ffmpeg(
+        *source,
+        "-vf",
+        f"fps={FPS}",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "slow",
+        "-crf",
+        "20",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+        out / "demo.mp4",
+    )
+    ffmpeg(
+        *source,
+        "-vf",
+        f"fps={FPS}",
+        "-c:v",
+        "libwebp_anim",
+        "-quality",
+        "80",
+        "-compression_level",
+        "6",
+        "-loop",
+        "0",
+        out / "demo.webp",
+    )
+    for name, moment in {
+        "launcher": "menu-first",
+        "notification": "notification",
+        "app": "app-open",
+    }.items():
         path = [path for path, taken in frames if taken <= marks[moment]][-1]
         ffmpeg("-i", path, "-map_metadata", "-1", out / f"{name}.png")
-    for name in ("demo.mp4", "demo.webp", "launcher.png", "notification.png", "app.png"):
+    for name in (
+        "demo.mp4",
+        "demo.webp",
+        "launcher.png",
+        "notification.png",
+        "app.png",
+    ):
         print(f"{(out / name).stat().st_size:9} bytes  {out / name}")
 
 

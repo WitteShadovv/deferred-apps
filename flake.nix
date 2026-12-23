@@ -107,47 +107,42 @@
       # =======================================================================
       # Development
       # =======================================================================
-      formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt-rfc-style);
+      # `nix fmt` formats every Nix file in the repository.
+      formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt-tree);
 
       # Development shells for local development and CI
       devShells = forAllSystems (
         system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
+          # What the recipes in the justfile need
+          tools = with pkgs; [
+            actionlint
+            deadnix
+            jq
+            just
+            nixfmt
+            python3
+            ruff
+            shellcheck
+            statix
+            zizmor
+          ];
         in
         {
-          # Default shell for development
           default = pkgs.mkShell {
             name = "deferred-apps-dev";
-            packages = with pkgs; [
-              # Formatting
-              nixfmt-rfc-style
-              # Linting
-              statix
-              deadnix
-              # Nix tools
-              nix-diff
-            ];
+            packages = tools ++ [ pkgs.nix-diff ];
             shellHook = ''
               echo "deferred-apps development shell"
-              echo ""
-              echo "Available commands:"
-              echo "  nix flake check    - Run all checks"
-              echo "  nix fmt            - Format all Nix files"
-              echo "  statix check .     - Run Nix linter"
-              echo "  deadnix -L .       - Check for unused code"
-              echo ""
+              just --list
             '';
           };
 
-          # Minimal shell for CI (only tools needed for checks)
+          # For scripts and CI: the same tools, no greeting
           ci = pkgs.mkShell {
             name = "deferred-apps-ci";
-            packages = with pkgs; [
-              nixfmt-rfc-style
-              statix
-              deadnix
-            ];
+            packages = tools;
           };
         }
       );

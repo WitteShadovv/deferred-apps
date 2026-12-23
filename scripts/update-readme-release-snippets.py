@@ -7,7 +7,6 @@ import pathlib
 import subprocess
 import sys
 
-
 START_MARKER_TEMPLATE = "<!-- BEGIN MANAGED RELEASE TARBALL EXAMPLE: {name} -->"
 END_MARKER_TEMPLATE = "<!-- END MANAGED RELEASE TARBALL EXAMPLE: {name} -->"
 

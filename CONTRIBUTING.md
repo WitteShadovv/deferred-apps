@@ -8,6 +8,7 @@ Deferred Apps is a small project with a strict bar for correctness: wrappers mus
 
 - Read the [README](README.md) for user-facing behavior and examples.
 - Read [TESTING.md](TESTING.md) before changing code or tests.
+- If you are changing core behavior, read the comments at the top of `package.nix`, `modules/shared.nix` and `wrappers/`.
 - Keep changes focused. Small, reviewable patches are preferred.
 
 ## Development Setup
@@ -24,11 +25,11 @@ Deferred Apps is a small project with a strict bar for correctness: wrappers mus
 nix develop
 ```
 
-This provides the tools used by local checks and CI.
+This provides the tools used by local checks and CI. `just` lists the available tasks.
 
 ## Recommended Workflow
 
-1. Start from a clean branch.
+1. Start a branch from `development`. Pull requests go there; `main` only receives finished work from `development`.
 2. Understand the requirement before editing code.
 3. Add or update tests first when behavior changes.
 4. Implement the smallest change that satisfies the requirement.
@@ -37,16 +38,15 @@ This provides the tools used by local checks and CI.
 
 ## Required Quality Gates
 
-Run these before submitting a pull request:
+Run this before submitting a pull request:
 
 ```bash
-nix flake check
-statix check .
-deadnix --fail -L .
-nix fmt . -- --check
+./scripts/quality-gates.sh
 ```
 
-If any check fails, fix it before requesting review.
+It runs the linters (`just lint`), evaluates `default.nix`, rehearses a release and runs `nix flake check`. `just fmt` or `nix fmt` fixes the formatting. If any check fails, fix it before requesting review.
+
+CI also runs the checks on aarch64 and on the current stable NixOS release, and the VM test. The `CI Success` job sums them all up.
 
 ## Testing Expectations
 
@@ -82,6 +82,10 @@ If your change affects user-visible behavior, also update the relevant docs in t
 - inline code comments where they explain non-obvious design constraints
 
 Examples in documentation should be realistic and consistent with the current module surface.
+
+## Changelog
+
+A change that users notice adds a file to `changelog.d/`, for example `changelog.d/my-branch.fixed.md`. [Its README](changelog.d/README.md) describes the format. Do not edit `CHANGELOG.md` by hand.
 
 ## Commit Messages
 
@@ -122,6 +126,24 @@ Before opening a PR, confirm:
 - tests and checks are green locally
 - docs were updated for any user-facing change
 - no unrelated cleanup was bundled in
+
+## Maintenance
+
+- **Updates:** Dependabot opens monthly pull requests against `development` for nixpkgs, the GitHub Actions and the pre-commit hooks. Review and merge them by hand once CI is green.
+- **Early warning:** the `Newest nixpkgs` workflow runs all checks weekly on the newest unstable and stable nixpkgs. A failure does not affect users or pull requests; it shows what the next update will need.
+- **New NixOS release:** twice a year, change the branch in `.github/nixpkgs-stable/flake.nix`, then run `nix flake update --flake ./.github/nixpkgs-stable` and `just check-stable`.
+
+GitHub reads `dependabot.yml` and the schedules from `main`, so changes to them take effect after a merge to `main`. It also disables scheduled workflows after 60 days without activity in the repository; the Actions tab has a button to enable them again.
+
+## Releases
+
+1. Run the `Prepare release` workflow with the version, for example `0.4.0`. It opens a pull request against `development` that updates the tarball hash in `README.md` and moves the changelog fragments into `CHANGELOG.md`.
+2. Approve its CI run, review it, and merge it. Merge `development` into `main`.
+3. Tag that commit on `main` and push the tag: `git tag v0.4.0 && git push origin v0.4.0`. The `Release` workflow runs all of CI, checks the hash and the changelog, and publishes the release.
+
+The hash covers every file except `README.md`, `CHANGELOG.md` and `changelog.d/`. If any other file changes between steps 1 and 3, the `Release` workflow stops; prepare the release again.
+
+A release candidate works the same way, with a version such as `0.4.0-rc.1`; it is published as a prerelease. Preparing `0.4.0` later merges the changelog sections of its candidates into one.
 
 ## Issue Reports and Feature Requests
 

@@ -1,92 +1,90 @@
-# Continuous Integration for deferred-apps
-#
-# Runs on every push and pull request to ensure code quality:
-# - Nix flake checks (module evaluation, library tests)
-# - Code formatting (nixfmt-rfc-style)
-# - Static analysis (statix lints, deadnix unused code detection)
-# - Flake health checks (nixpkgs freshness, supported refs)
+# Every input is pinned: nixpkgs in flake.lock and .github/nixpkgs-stable, the
+# actions by commit. A result can therefore only change with a commit, not with
+# time; Dependabot proposes the updates. channels.yml looks at what is coming.
 
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, development]
   pull_request:
-  # Allow manual triggering
+  # The release workflow runs all of this on the tag
+  workflow_call:
   workflow_dispatch:
+  # Notices when GitHub's runners or a download changes
+  schedule:
+    - cron: "23 5 * * 1"
 
-# Cancel in-progress runs for the same branch
+permissions:
+  contents: read
+
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # ===========================================================================
-  # Detect which files changed to skip unnecessary jobs
-  # ===========================================================================
-  changes:
-    name: Detect changes
-    runs-on: ubuntu-latest
-    permissions:
-      pull-requests: read
-    outputs:
-      quality: ${{ steps.filter.outputs.quality }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@v3
-        id: filter
-        with:
-          filters: |
-            quality:
-              - '**/*.nix'
-              - 'flake.lock'
-              - '**/*.md'
-              - 'LICENSE'
-              - '.github/ISSUE_TEMPLATE/**'
-              - '.github/workflows/**'
-              - 'scripts/**'
-              - 'wrappers/**'
-              - '.pre-commit-config.yaml'
-
-  # ===========================================================================
-  # Canonical quality gates for local and CI validation
-  # ===========================================================================
   quality-gates:
     name: Quality gates
-    needs: changes
-    if: ${{ needs.changes.outputs.quality == 'true' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Nix
-        uses: cachix/install-nix-action@v31
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          extra_nix_config: |
-            accept-flake-config = true
-            experimental-features = nix-command flakes
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: ./scripts/quality-gates.sh
 
-      - name: Check flake.lock health
-        uses: DeterminateSystems/flake-checker-action@v9
+  # x86_64 with the locked nixpkgs is part of the quality gates
+  checks:
+    name: Checks (${{ matrix.arch }}, ${{ matrix.nixpkgs }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, nixpkgs: stable, runner: ubuntu-latest }
+          - { arch: aarch64, nixpkgs: unstable, runner: ubuntu-24.04-arm }
+          - { arch: aarch64, nixpkgs: stable, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fail-mode: true
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - if: matrix.nixpkgs == 'unstable'
+        run: nix flake check --print-build-logs
+      - if: matrix.nixpkgs == 'stable'
+        run: ./scripts/check-stable.sh
 
-      - name: Run canonical quality gates
-        run: ./scripts/quality-gates.sh
+  # x86_64 only: GitHub does not document KVM on its arm64 Linux runners
+  vm-test:
+    name: VM test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: nix build --print-build-logs --no-link .#vmTests.first-launch
 
-  # ===========================================================================
-  # Summary job - provides clear status
-  # ===========================================================================
+  # The one check to require in the branch rules. A skipped or cancelled job
+  # counts as a failure.
   ci-success:
     name: CI Success
-    needs: [quality-gates]
     if: always()
+    needs: [quality-gates, checks, vm-test]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
     steps:
-      - name: Check all jobs passed
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          if [[ "${{ needs.quality-gates.result }}" == "failure" ]]; then
-            echo "One or more CI jobs failed"
-            exit 1
-          fi
-          echo "All CI checks passed!"
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "::error::A CI job did not succeed: $result"
+              exit 1
+            fi
+          done

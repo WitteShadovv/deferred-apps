@@ -7,10 +7,17 @@ This document explains how Deferred Apps is tested, which helpers to use, and wh
 Run the full local test and quality suite:
 
 ```bash
-nix flake check
-statix check .
-deadnix --fail -L .
-nix fmt . -- --check
+./scripts/quality-gates.sh
+```
+
+Inside the development shell (`nix develop`), `just` lists the single steps:
+
+```bash
+just lint              # formatting, statix, deadnix, shellcheck, ruff, actionlint, zizmor
+just test <test-name>  # one check
+just vm                # the VM test
+just check-stable      # all checks on the current stable NixOS release
+just release-smoke     # rehearse a release
 ```
 
 Run a specific check:
@@ -48,10 +55,11 @@ The test suite is organized in `tests/`.
 | `error.nix` | expected failures and validation errors |
 | `compat.nix` | `default.nix` compatibility checks |
 | `cli-mode.nix` | CLI-only wrappers, `cliPackages`, and `cliApps` |
+| `wrapper.nix` | wrapper scripts run against fake `nix` commands, and shellcheck |
 
 ## VM Tests
 
-`tests/vm/` boots a real NixOS machine and launches real wrappers. These tests are slow and need KVM, so `nix flake check` does not build them. Run them explicitly:
+`tests/vm/` boots a real NixOS machine and launches real wrappers. These tests are slow and need KVM, so `nix flake check` does not build them. CI runs them on x86_64. Run them explicitly:
 
 ```bash
 nix build .#vmTests.first-launch -L
@@ -181,13 +189,7 @@ Then verify desktop entries, icons, and launcher behavior in a real environment.
 
 ### `default.nix` compatibility
 
-`default.nix` is a compatibility import path, so it is not fully exercised by standard flake checks.
-
-Example manual check:
-
-```bash
-nix eval --impure --expr 'let deferredApps = import ./default.nix; in (deferredApps.mkDeferredApp { pname = "hello"; }).name'
-```
+`nix flake check` cannot evaluate `default.nix`, because it needs impure evaluation. `./scripts/check-default-nix.sh` does, and is part of the quality gates. It also fails on evaluation warnings.
 
 ## Common Debugging Commands
 

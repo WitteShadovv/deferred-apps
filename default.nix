@@ -4,8 +4,8 @@
 #
 #   let
 #     deferred-apps = import (fetchTarball {
-#       url = "https://github.com/WitteShadovv/deferred-apps/archive/v0.1.0.tar.gz";
-#       sha256 = "...";
+#       url = "https://github.com/WitteShadovv/deferred-apps/releases/download/<tag>/deferred-apps-<tag>.tar.gz";
+#       sha256 = "...";  # README.md has both for the latest release
 #     });
 #   in
 #   # Use as NixOS module:
@@ -15,7 +15,7 @@
 #   imports = [ deferred-apps.homeManagerModules.default ];
 #
 #   # Or use the library directly:
-#   deferred-apps.lib.${system}.mkDeferredApp { pname = "spotify"; }
+#   deferred-apps.lib.x86_64-linux.mkDeferredApp { pname = "spotify"; }
 #
 (import (
   let
@@ -66,7 +66,7 @@
 
       # Library functions for direct use
       lib = {
-        ${pkgs.system} = deferredAppsLib;
+        ${pkgs.stdenv.hostPlatform.system} = deferredAppsLib;
       };
 
       # Re-export the raw library for convenience
