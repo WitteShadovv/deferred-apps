@@ -143,6 +143,8 @@ GitHub reads `dependabot.yml` and the schedules from `main`, so changes to them 
 
 The hash covers every file except `README.md`, `CHANGELOG.md` and `changelog.d/`. If any other file changes between steps 1 and 3, the `Release` workflow stops; prepare the release again.
 
+A release candidate works the same way, with a version such as `0.4.0-rc.1`; it is published as a prerelease. Preparing `0.4.0` later merges the changelog sections of its candidates into one.
+
 ## Issue Reports and Feature Requests
 
 Please use the GitHub issue templates.

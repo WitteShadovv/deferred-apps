@@ -3,7 +3,9 @@
 
 changelog.py check               validate changelog.d/
 changelog.py release <version>   move every fragment into the section of
-                                 <version> in CHANGELOG.md, and delete it
+                                 <version> in CHANGELOG.md, and delete it. A
+                                 final version also takes over the sections
+                                 of its candidates (<version>-*).
 changelog.py released <version>  fail unless <version> has a section and no
                                  fragment is left
 changelog.py notes <version>     print the section of <version>
@@ -57,17 +59,27 @@ def split(version: str) -> tuple[str, str, str]:
     return text[:at], "", text[at:]
 
 
+def candidates(version: str) -> list[str]:
+    """The candidates of a final version in CHANGELOG.md, oldest first."""
+    if "-" in version:
+        return []
+    text = CHANGELOG.read_text(encoding="utf-8")
+    return re.findall(rf"^## ({re.escape(version)}-\S+) ", text, re.MULTILINE)[::-1]
+
+
 def release(version: str) -> None:
     check()
     before, section, after = split(version)
     today = datetime.datetime.now(datetime.UTC).date()
-    heading = section.partition("\n")[0] or f"## {version} - {today}"
+    heading = f"## {version} - {today}"
 
-    # A section exists already when a release is prepared a second time.
+    # The section exists already when a release is prepared a second time.
+    sections = [split(candidate)[1] for candidate in candidates(version)] + [section]
     items: dict[str, str] = {}
-    for part in re.split(r"^### ", section, flags=re.MULTILINE)[1:]:
+    for part in re.split(r"^### ", "\n".join(sections), flags=re.MULTILINE)[1:]:
         title, _, body = part.partition("\n")
-        items[title.lower()] = body.strip("\n") + "\n"
+        kind = title.lower()
+        items[kind] = items.get(kind, "") + body.strip("\n") + "\n"
     paths = fragments()
     for path in paths:
         kind = path.name.split(".")[1]
@@ -83,6 +95,9 @@ def release(version: str) -> None:
     CHANGELOG.write_text(
         before + new + ("\n" if after else "") + after, encoding="utf-8"
     )
+    for candidate in candidates(version):
+        before, _, after = split(candidate)
+        CHANGELOG.write_text(before + after, encoding="utf-8")
     for path in paths:
         path.unlink()
 
