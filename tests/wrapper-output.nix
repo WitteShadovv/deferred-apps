@@ -175,7 +175,7 @@ in
         drvPath = null;
         flakeRef = "github:example/repo";
         attr = "python313Packages.numpy";
-        exe = pkgs.python313Packages.numpy.meta.mainProgram or "python313Packages.numpy";
+        exe = pkgs.python313Packages.numpy.meta.mainProgram or "numpy";
         desktopId = null;
         cliOnly = true;
         gcRoot = false;
