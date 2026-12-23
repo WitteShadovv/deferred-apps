@@ -1,0 +1,20 @@
+name: Question
+description: How something works, or whether Deferred Apps fits your case
+title: "question: "
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [README](https://github.com/WitteShadovv/deferred-apps#readme) has a FAQ, and [Limits](https://github.com/WitteShadovv/deferred-apps/blob/main/docs/limits.md) says what Deferred Apps does not do. If the answer is there but hard to find, that is worth an issue too.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: What do you have so far?
+      description: Your settings, and whether you use NixOS or Home Manager, if it matters for the question.

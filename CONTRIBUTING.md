@@ -4,6 +4,16 @@ Thanks for contributing.
 
 Deferred Apps is a small project with a strict bar for correctness: wrappers must stay lightweight, documentation must match behavior, and contributor changes should be easy to review.
 
+## Your First Contribution
+
+Issues labelled [good first issue](https://github.com/WitteShadovv/deferred-apps/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) say which function to change, which test to write and when the work is done. Leave a comment before you start, so that two people do not do the same work. You do not need permission.
+
+Reports from a real desktop help as much as code, because the automated tests do not cover GNOME or KDE.
+
+If you get stuck, open a draft pull request with what you have and ask there. If you cannot run all checks, say which ones you left out. A half-finished pull request is fine as long as it says so.
+
+One person reviews everything in spare time, so an answer can take a while. A friendly reminder after two weeks is welcome.
+
 ## Before You Start
 
 - Read the [README](README.md) for user-facing behavior and examples.
@@ -147,7 +157,7 @@ A release candidate works the same way, with a version such as `0.4.0-rc.1`; it 
 
 ## Issue Reports and Feature Requests
 
-Please use the GitHub issue templates.
+Please use the [issue forms](https://github.com/WitteShadovv/deferred-apps/issues/new/choose).
 
 For bugs, include:
 
@@ -168,4 +178,4 @@ The fastest-reviewed contributions tend to:
 
 ## Need Help?
 
-If you are unsure whether a change belongs in this project, open an issue or draft PR with the proposed approach before doing a large implementation pass.
+See [SUPPORT.md](SUPPORT.md) for questions. If you plan a larger change, open an issue with the idea first, so that you do not spend time on something that does not fit the project.
