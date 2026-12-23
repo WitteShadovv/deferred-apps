@@ -13,3 +13,7 @@ dist/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Compiled Python files
+__pycache__/
+*.pyc
