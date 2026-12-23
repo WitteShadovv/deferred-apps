@@ -1,7 +1,7 @@
 # Deferred Apps - Package Builder
 #
 # Creates lightweight wrappers that appear as installed apps but only
-# download the actual package on first launch via `nix shell` or `nix-store --realise`.
+# download the actual package on first launch via `nix build` or `nix-store --realise`.
 #
 # Key feature: Automatically detects executable names from nixpkgs metadata.
 # Example: obs-studio -> "obs", discord -> "discord", vscode -> "code"
@@ -37,9 +37,9 @@
 #   The desktop file gets an absolute path to the copied icon in the output.
 #
 # Security:
-#   - Free packages: Use pure `nix shell` (no environment variable influence)
+#   - Free packages: Evaluated in pure mode (no environment variable influence)
 #   - Unfree packages: Require explicit opt-in via `allowUnfree = true`
-#   - GC roots: Created automatically to prevent unexpected re-downloads
+#   - GC roots: Only created with `gcRoot = true`
 #
 # Note for overlay/library users:
 #   The wrapper script uses `notify-send` for download notifications.
@@ -421,8 +421,15 @@ let
         ]
       ) (lib.attrNames attrs);
       isPlainCopy =
-        lib.getName iconThemePackage == "papirus-icon-theme"
+        # It can also be the path of a package
+        lib.isDerivation iconThemePackage
+        && lib.getName iconThemePackage == "papirus-icon-theme"
         && lib.isDerivation (iconThemePackage.src or null)
+        # A directory, not an archive that has to be unpacked
+        && lib.elem (iconThemePackage.src.outputHashMode or "flat") [
+          "recursive"
+          "nar"
+        ]
         && steps == [ "installPhase" ]
         && builtins.match ".*\n *mv [^\n]*Papirus\\* \\$out/share/icons\n.*" attrs.installPhase != null
         && !lib.hasInfix "papirus-folders -" attrs.installPhase;
@@ -447,7 +454,7 @@ let
   # Two modes of operation:
   #
   # MODE 1: By package name (pname)
-  #   Looks up the package in the module's nixpkgs and uses `nix shell` at runtime.
+  #   Looks up the package in the module's nixpkgs and uses `nix build` at runtime.
   #   Best for: Simple cases where you want packages from the default nixpkgs.
   #
   #   Required:
@@ -475,7 +482,7 @@ let
   #   actions               - right-click actions: { <id> = { name = "..."; args = [ "..." ]; }; }
   #   startupWMClass        - window class of the app, to group its windows (defaults to exe)
   #   desktopId             - name of the .desktop file (defaults to pname)
-  #   flakeRef              - flake reference for nix shell (only used with pname, defaults to "nixpkgs")
+  #   flakeRef              - flake reference for nix build (only used with pname, defaults to "nixpkgs")
   #   createTerminalCommand - create terminal command symlink (defaults to true)
   #   allowUnfree           - allow unfree packages (enables --impure for pname mode, defaults to false)
   #   gcRoot                - create GC root to prevent garbage collection (defaults to false)
@@ -739,8 +746,9 @@ let
 
       # What other programs can know about this app without running its wrapper,
       # also installed as share/deferred-apps/apps.d/<name>.json. Changing or
-      # removing a field needs a new schema number. Fields that do not apply are null. No string carries context, so neither
-      # the package nor its .drv file enters the closure of a user of this.
+      # removing a field needs a new schema number. Fields that do not apply are
+      # null. No string carries context, so neither the package nor its .drv file
+      # enters the closure of a user of this.
       manifest =
         lib.mapAttrs
           (_: value: if lib.isString value then builtins.unsafeDiscardStringContext value else value)

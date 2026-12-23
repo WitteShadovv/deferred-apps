@@ -451,6 +451,10 @@ in
     assert isBuilt (theme.override { color = "red"; });
     assert isBuilt (theme.overrideAttrs { postPatch = "true"; });
     assert isBuilt (theme.overrideAttrs { patches = [ "some.patch" ]; });
+    # This source has to be unpacked first
+    assert isBuilt (theme.overrideAttrs { src = pkgs.runCommand "papirus.tar.gz" { } ""; });
+    # Not a package, but the path of one
+    assert isBuilt "${theme}";
     pkgs.runCommand "check-output-icon-source" { } ''
       for theme in ${theme}/share/icons/Papirus*; do
         diff -r --no-dereference --exclude=icon-theme.cache \
