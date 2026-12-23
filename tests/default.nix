@@ -16,6 +16,7 @@
 #   nested       - Nested package support (python313Packages.numpy, etc.)
 #   error        - Error case validation
 #   compat       - default.nix compatibility tests (structure only, see limitations)
+#   wrapper      - Wrapper scripts run against fake nix commands, and shellcheck
 #
 # =============================================================================
 # TESTING LIMITATIONS
@@ -24,11 +25,10 @@
 # The following behaviors are NOT tested by `nix flake check` and require
 # manual testing or NixOS VM tests:
 #
-# 1. WRAPPER SCRIPT RUNTIME BEHAVIOR
-#    - maybe_notify() notification display
-#    - ensure_downloaded() GC root creation
-#    - Actual `nix shell` invocation
-#    - Error handling during download
+# 1. WRAPPER SCRIPTS WITH A REAL NIX
+#    tests/wrapper.nix runs the wrappers against fake `nix`, `nix-store` and
+#    `notify-send` commands. Real downloads, GC root registration and the
+#    notification display are not covered.
 #    Test manually: Run a deferred app and observe behavior
 #
 # 2. PATHS_TO_LINK INTEGRATION
@@ -82,6 +82,7 @@ let
   errorTests = import ./error.nix { inherit helpers; };
   compatTests = import ./compat.nix { inherit pkgs; };
   cliModeTests = import ./cli-mode.nix { inherit helpers pkgs; };
+  wrapperTests = import ./wrapper.nix { inherit pkgs lib helpers; };
 
   # Meta test for infrastructure validation
 in
@@ -100,3 +101,4 @@ in
 // errorTests
 // compatTests
 // cliModeTests
+// wrapperTests
