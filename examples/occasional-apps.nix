@@ -8,13 +8,13 @@
     enable = true;
     iconTheme.enable = false;
 
-    # Enough for most apps. Their entries land in a general section of the menu.
+    # Enough for most apps. Their entries usually land in a general section of the menu.
     packages = with pkgs; [
       gimp
       libreoffice
     ];
 
-    # For apps with their own settings. Do not repeat them in `packages`.
+    # For apps with their own settings. With v0.3.0, do not repeat them in `packages`.
     extraApps = {
       blender = {
         package = pkgs.blender;

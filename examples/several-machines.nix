@@ -20,8 +20,9 @@
 #   };
 #
 # Tell the people who use these machines: the first launch waits for the whole
-# download and shows at most one notification. They must also be allowed to use
-# the Nix daemon (`nix.settings.allowed-users`, by default everyone).
+# download. v0.3.0 shows at most one notification meanwhile, v0.4.0 (not released
+# yet) also the size and the progress. They must also be allowed to use the Nix
+# daemon (`nix.settings.allowed-users`, by default everyone).
 installed:
 { lib, pkgs, ... }:
 let

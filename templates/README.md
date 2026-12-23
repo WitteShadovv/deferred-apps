@@ -1,6 +1,8 @@
 # Templates
 
-Starting points for `nix flake init`. They pin release v0.3.0.
+Starting points for `nix flake init`. They pin v0.3.0, the latest release.
+
+The templates themselves are newer than v0.3.0. Until v0.4.0 is [released](../README.md#v030-and-v040), they are only in the development branch, so the commands below name it. After that, leave `/development` out.
 
 Each one defers Blender, OBS Studio and GIMP. Edit the list in `deferred-apps.nix` before you switch.
 
@@ -25,7 +27,7 @@ To keep them on, set `nix.settings.experimental-features = [ "nix-command" "flak
 In the directory of your configuration:
 
 ```bash
-nix flake init -t github:WitteShadovv/deferred-apps
+nix flake init -t github:WitteShadovv/deferred-apps/development
 ```
 
 This adds one file, `deferred-apps.nix`. Then change your `flake.nix` in three places:
@@ -51,7 +53,7 @@ If you use Home Manager as a NixOS module, you can import both lines from 3 in `
 
 ```bash
 mkdir ~/nixos && cd ~/nixos
-nix flake init -t github:WitteShadovv/deferred-apps#nixos
+nix flake init -t github:WitteShadovv/deferred-apps/development#nixos
 cp /etc/nixos/configuration.nix /etc/nixos/hardware-configuration.nix .
 ```
 
@@ -71,7 +73,7 @@ The `configuration.nix` in the template is a placeholder: until you replace it, 
 
 ```bash
 mkdir ~/home && cd ~/home
-nix flake init -t github:WitteShadovv/deferred-apps#home-manager
+nix flake init -t github:WitteShadovv/deferred-apps/development#home-manager
 ```
 
 **On a stable release, change both inputs in `flake.nix` now**, for example to `github:NixOS/nixpkgs/nixos-26.11` and `github:nix-community/home-manager/release-26.11`. The template follows nixos-unstable and the matching Home Manager branch.
@@ -83,6 +85,10 @@ nix run github:nix-community/home-manager -- switch --flake .#myuser
 ```
 
 Outside NixOS, read the comment in `home.nix` about menu entries. We have not tested other distributions.
+
+## Options that need v0.4.0
+
+The [options page](../docs/options.md) marks options that v0.3.0 does not have. To try them before the release, write `github:WitteShadovv/deferred-apps/development` in the `deferred-apps` input. That branch can change at any time; `flake.lock` keeps the revision you got.
 
 ## Undo
 

@@ -19,7 +19,8 @@
       adb = {
         package = pkgs.android-tools;
         exe = "adb";
-        # Without this, both get a menu entry too, without an icon. Newer than v0.3.0.
+        # Without this, both get a menu entry too, without an icon. Needs v0.4.0,
+        # which is not released yet.
         # cliOnly = true;
       };
       fastboot = {
