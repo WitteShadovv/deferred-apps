@@ -49,6 +49,16 @@ The test suite is organized in `tests/`.
 | `compat.nix` | `default.nix` compatibility checks |
 | `cli-mode.nix` | CLI-only wrappers, `cliPackages`, and `cliApps` |
 
+## VM Tests
+
+`tests/vm/` boots a real NixOS machine and launches real wrappers. These tests are slow and need KVM, so `nix flake check` does not build them. Run them explicitly:
+
+```bash
+nix build .#vmTests.first-launch -L
+```
+
+`first-launch` covers package mode: the app is absent from the store and the system closure at boot, is fetched from a local binary cache on first launch by an unprivileged user, runs again with the cache off, fails with a clear error when the cache is unreachable, and survives `nix-collect-garbage` when `gcRoot = true`.
+
 ## Test Helpers
 
 Shared helpers live in `tests/lib.nix`.
@@ -147,11 +157,10 @@ Some important behaviors are not fully covered by `nix flake check`.
 
 ### Runtime wrapper behavior
 
-`tests/wrapper.nix` runs the wrapper scripts against fake `nix`, `nix-store` and `notify-send` commands, and lints them with shellcheck. Manual verification may still be needed for:
+`tests/wrapper.nix` runs the wrapper scripts against fake `nix`, `nix-store` and `notify-send` commands, and lints them with shellcheck. The VM tests cover real package mode downloads and GC roots. Manual verification may still be needed for:
 
-- first-launch downloads with a real Nix
+- first-launch download flow in pname mode (`nix shell`)
 - how notifications look
-- GC root registration with a real Nix
 - real launcher integration in a desktop environment
 
 ### NixOS and Home Manager integration

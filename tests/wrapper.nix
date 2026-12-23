@@ -86,6 +86,7 @@ let
 
     cat > fakes/notify-send <<'FAKE'
     echo "notify-send $*" >> "$CALLS"
+    echo "fake notify-send noise" >&2
     FAKE
 
     cat > fakes/nix-store <<'FAKE'
@@ -269,6 +270,7 @@ in
     grep -q "fake download failure" stderr || fail "error of nix-store is hidden"
     [ ! -s stdout ] || fail "stdout should stay clean"
     [ "$(count notify-send)" = 2 ] || fail "expected a start and a failure notification"
+    ! grep -q "notify-send noise" stderr || fail "notify-send should be silent"
     called "Failed to start fake" || fail "no failure notification"
   '';
 

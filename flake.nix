@@ -162,5 +162,15 @@
           inherit lib self system;
         }
       );
+
+      # NixOS VM tests: slow and need KVM, so they are not in `checks`.
+      # `nix flake check` does not build legacyPackages.
+      # Run with: nix build .#vmTests.first-launch -L
+      legacyPackages = forAllSystems (system: {
+        vmTests = import ./tests/vm {
+          pkgs = nixpkgs.legacyPackages.${system};
+          inherit self;
+        };
+      });
     };
 }

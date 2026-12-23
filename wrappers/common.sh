@@ -11,6 +11,9 @@ notifications_enabled() {
   [ "$SHOW_NOTIFICATION" = "1" ] && command -v notify-send >/dev/null 2>&1
 }
 
+# Silent: without a desktop session (SSH, a console) notify-send only prints
+# errors, which would bury the ones that matter.
+#
 # Usage: notify <urgency> <title> <body>
 notify() {
   notify-send \
@@ -18,7 +21,7 @@ notify() {
     --urgency="$1" \
     --icon="$ICON" \
     "$2" \
-    "$3" >&2
+    "$3" >/dev/null 2>&1
 }
 
 # Tell the user that a download starts
