@@ -6,13 +6,13 @@
 
 set -euo pipefail
 
-repo_root=$(git rev-parse --show-toplevel)
+cd "$(git rev-parse --show-toplevel)"
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 
 if ! nix-instantiate --eval --strict --expr "
   let
-    deferredApps = import $repo_root/default.nix;
+    deferredApps = import ./default.nix;
   in
   [
     (deferredApps.mkDeferredApp { pname = \"hello\"; }).drvPath
