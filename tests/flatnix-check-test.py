@@ -40,7 +40,10 @@ class Case(unittest.TestCase):
             f.write(text)
 
     def desktop(self, name, command, extra="", exec_line=None):
-        line = exec_line or f"{RUN} --profile {self.profile} --file-forwarding -- {command}"
+        line = (
+            exec_line
+            or f"{RUN} --profile {self.profile} --file-forwarding -- {command}"
+        )
         self.write(
             self.out,
             f"share/applications/{name}",
@@ -64,6 +67,7 @@ class Case(unittest.TestCase):
             },
             capture_output=True,
             text=True,
+            check=False,
         )
         files = {}
         if os.path.isdir(result):
@@ -144,8 +148,6 @@ class Sandboxed(Case):
 
 
 class Desktop(Case):
-    PREFIX = ["=" + RUN, "=--profile"]
-
     def test_keeps_flatnix_command(self):
         self.desktop("app.desktop", "/nix/store/x-app/bin/app @@u %U @@")
         self.assertEqual(
@@ -211,7 +213,9 @@ class Desktop(Case):
         self.desktop("c-start.desktop", "env A=1 app @@u %U @@")
         self.desktop("d-hidden.desktop", "app", "NoDisplay=true")
         self.assertIn("=--writer", self.words())  # shortest visible: one word less
-        self.assertIn("=/nix/store/x-app/bin/other", self.words(desktop_id="a-other.desktop"))
+        self.assertIn(
+            "=/nix/store/x-app/bin/other", self.words(desktop_id="a-other.desktop")
+        )
         self.refused("no desktop entry nope.desktop", desktop_id="nope.desktop")
         self.desktop(f"{APP}.desktop", "app --main --with --options")
         self.assertIn("=--main", self.words())

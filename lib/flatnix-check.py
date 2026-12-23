@@ -1,10 +1,14 @@
 """Builder: check a flatnix wrapper and write down how to start the app.
 
 Runs in the Nix build sandbox (see flatnix-launch.nix). The build fails unless
-flatnix really sandboxes the program, by the same rules as `flatnix run`
+flatnix really sandboxes the program. The rules are those of `flatnix run`
 (launcher/src/imperative.rs, sandboxed_app_id and find_program): the manifest
 says "wrapped", a group that is not passed through holds the program and has an
 app ID, and bin/<program> resolves inside the wrapper.
+
+One difference: `flatnix run` looks for bin/<program> only in the output with the
+manifest. This also accepts it in another output of the same wrapper, for
+packages with a separate `bin` output.
 
 Output:
   terminal  the program for terminal launches: flatnix's bin/<program>
@@ -23,7 +27,9 @@ import os
 import re
 import sys
 
-APP_ID = re.compile(r"[A-Za-z_-][A-Za-z0-9_-]*(\.[A-Za-z_-][A-Za-z0-9_-]*)+\Z", re.ASCII)
+APP_ID = re.compile(
+    r"[A-Za-z_-][A-Za-z0-9_-]*(\.[A-Za-z_-][A-Za-z0-9_-]*)+\Z", re.ASCII
+)
 MANIFEST = "nix-support/flatnix-manifest.json"
 
 
@@ -33,12 +39,16 @@ class Refused(Exception):
 
 def sandboxed_group(manifest, program):
     if manifest.get("decision") != "wrapped":
-        raise Refused(f"flatnix does not sandbox this package ({manifest.get('reason')})")
+        raise Refused(
+            f"flatnix does not sandbox this package ({manifest.get('reason')})"
+        )
     for group in manifest.get("groups") or []:
         if program not in (group.get("bins") or []):
             continue
         if group.get("passthrough") is not None:
-            raise Refused(f"flatnix leaves {program} unsandboxed ({group['passthrough']})")
+            raise Refused(
+                f"flatnix leaves {program} unsandboxed ({group['passthrough']})"
+            )
         app_id = group.get("appId")
         if not isinstance(app_id, str) or len(app_id) > 255 or not APP_ID.match(app_id):
             raise Refused(f"the sandbox of {program} has no app ID")
@@ -62,7 +72,9 @@ def find_program(outputs, program):
         except ValueError as e:
             raise Refused(f"unreadable manifest: {e}") from e
         if not inside(os.path.join(out, MANIFEST), outputs):
-            raise Refused("the manifest is not flatnix's: flatnix passed the package through")
+            raise Refused(
+                "the manifest is not flatnix's: flatnix passed the package through"
+            )
         group = sandboxed_group(manifest, program)
         # The program can be in another output than the manifest
         for o in [out, *outputs]:
@@ -84,7 +96,9 @@ def desktop_entry(path):
             line = line.rstrip("\n")
             if line.startswith("["):
                 group = line.strip()
-            elif group == "[Desktop Entry]" and "=" in line and not line.startswith("#"):
+            elif (
+                group == "[Desktop Entry]" and "=" in line and not line.startswith("#")
+            ):
                 key, value = line.split("=", 1)
                 keys.setdefault(key.strip(), value.strip())
     return keys
