@@ -149,7 +149,9 @@ let
 
   # Extract mainProgram from package meta (e.g., obs-studio -> "obs")
   # This is evaluated lazily - no package build is triggered
-  getMainProgram = pname: (requirePackage pname).meta.mainProgram or pname;
+  # Without mainProgram, the last part of a nested name is the better guess:
+  # kdePackages.kate -> "kate"
+  getMainProgram = pname: (requirePackage pname).meta.mainProgram or (lib.last (parsePname pname));
 
   # Extract description from package meta
   getDescription =
