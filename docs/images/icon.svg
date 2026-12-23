@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="t">
+  <title id="t">Deferred Apps: an app tile looking out of a small box with its lid ajar</title>
+  <path fill="#f4b62c" d="M58.6 66L53.7 50A10 10 0 0 1 60.3 37.5L87.1 29.3A10 10 0 0 1 99.6 35.9L108.8 66z"/>
+  <path fill="#23897f" d="M19 60H109A3 3 0 0 1 112 63V100A20 20 0 0 1 92 120H36A20 20 0 0 1 16 100V63A3 3 0 0 1 19 60z"/>
+  <path fill="#23897f" d="M19.5 51L18.6 48.1A20 20 0 0 1 31.9 23.2L85.5 6.8A20 20 0 0 1 110.4 20.1L111.3 22.9z"/>
+</svg>

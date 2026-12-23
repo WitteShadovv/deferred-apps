@@ -162,6 +162,11 @@ pkgs.testers.runNixOSTest {
         )[1]
 
 
+    def said_ok(answer: str) -> bool:
+        """Whether the service said ok. An error message can contain these letters too, as "Broken pipe" does."""
+        return "ok" in answer.splitlines()
+
+
     def connect_idle() -> None:
         """Have alice open a connection and send nothing."""
         machine.succeed(
@@ -261,10 +266,10 @@ pkgs.testers.runNixOSTest {
         }.items():
             refused("alice", fetch(name), reason)
         out = send("alice", f"vm-unlisted\\n{UNLISTED}\\n")
-        assert "ok" not in out, out
+        assert not said_ok(out), out
         # Bash drops NUL bytes, what is left is still only a name
         out = send("alice", f"--add-root\\0/tmp/x\\n{UNLISTED}\\n")
-        assert "ok" not in out, out
+        assert not said_ok(out), out
         for path in [DEMO, UNLISTED]:
             assert not valid(path), path
 
@@ -321,7 +326,10 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds("test $(pgrep -u deferred-apps-fetch -c -f system-fetch) = 4")
         # The fifth connection is closed without an answer
         out = send("alice", "vm-demo\\n")
-        assert "ok" not in out, f"a fifth request of one user was served: {out}"
+        assert not said_ok(out), f"a fifth request of one user was served: {out}"
+        # Another user still gets an answer, and the check above would notice one
+        out = send("bob", "vm-demo\\n")
+        assert said_ok(out), out
         machine.succeed(as_user("bob", fetch("vm-demo")))
         # alice's client tries again until her idle requests have timed out
         machine.succeed(as_user("alice", fetch("vm-demo")))
