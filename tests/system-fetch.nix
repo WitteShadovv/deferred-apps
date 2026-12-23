@@ -189,7 +189,15 @@ in
       warned = selinux: apps: confinedWarnings (onSelinux selinux apps) != [ ];
       package.packages = [ pkgs.hello ];
       fetch.systemFetch.enable = true;
-      text = lib.head (confinedWarnings (onSelinux { } package));
+      textFor = selinux: lib.head (confinedWarnings (onSelinux selinux package));
+      text = textFor { };
+      mixed = textFor {
+        logins = {
+          bob = "user_u";
+          eve = "guest_u";
+        };
+      };
+      guestOnly = textFor { logins.eve = "guest_u"; };
     in
     mkCheck "confined-logins-warning" (
       warned { } package
@@ -197,6 +205,15 @@ in
       && warned { logins.__default__ = "staff_u"; } package
       # The fetch service covers packages, but not names
       && !warned { } (package // fetch)
+      # and only the logins that its policy lets connect
+      && lib.all (user: warned { logins.bob = user; } (package // fetch)) [
+        "guest_u"
+        "xguest_u"
+        "sysadm_u"
+      ]
+      && lib.hasInfix "not these logins: eve." mixed
+      && lib.hasInfix "2. For bob: list" mixed
+      && !lib.hasInfix "2. " guestOnly
       && warned { } (package // fetch // { apps = [ "cowsay" ]; })
       # No reason to warn
       && !warned { } { }
@@ -217,15 +234,21 @@ in
           ${../wrappers/system-fetch.sh} ${../wrappers/system-fetch-client.sh}
 
         # The generated script, with its state moved here and a fake nix-store
-        mkdir -p fake state
+        mkdir -p fake state/locks
+        chmod 0755 state/locks
         cat > fake/nix-store <<'FAKE'
         #!${pkgs.runtimeShell}
         echo "$*" >> calls
+        [ "''${3-}" != --add-root ] || ln -sfn "$2" "$4"
         exit "$(cat status)"
         FAKE
         chmod +x fake/nix-store
         sed -e "s|^STATE_DIR=.*|STATE_DIR=$PWD/state|" \
+            -e "s|^CURRENT_REGISTRY=.*|CURRENT_REGISTRY=$PWD/current|" \
             -e "s|^PATH=|PATH=$PWD/fake:|" ${exec} > serve
+        grep -q "^CURRENT_REGISTRY=$PWD/current" serve
+        cp ${basic.environment.etc."deferred-apps/registry".source} current
+        chmod +w current
         grep -q "^PATH=$PWD/fake:" serve
         grep -q "^STATE_DIR=$PWD/state" serve
 
@@ -239,6 +262,19 @@ in
         [ "$(cat calls)" = "--realise ${builtins.unsafeDiscardStringContext pkgs.hello.outPath}" ]
         answer=$(request 'my-tree\n'); expect ok
         grep -q -- "--add-root $PWD/state/gcroots/my-tree\$" calls
+        [ -L state/gcroots/my-tree ]
+        # Also when an earlier version left the directory open
+        [ "$(stat -c %a state/locks)" = 700 ]
+
+        # Taken off the list, or updated, while the download was running
+        cp current saved
+        grep -v '^my-tree' saved > current
+        answer=$(request 'my-tree\n'); expect ok
+        [ -z "$(ls state/gcroots)" ]
+        sed 's|^\(my-tree\t\)[^\t]*|\1/nix/store/new|' saved > current
+        answer=$(request 'my-tree\n'); expect ok
+        [ -z "$(ls state/gcroots)" ]
+        cp saved current
 
         for name in cowsay ../hello /hello hell 'hello ' ' hello' 'hello\t' -r --help . .. '*' 'h*' \
           'hello;id' '$(id)' "$(printf 'a%.0s' {1..129})" "$(printf 'a%.0s' {1..5000})"; do

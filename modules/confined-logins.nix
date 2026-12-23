@@ -26,6 +26,16 @@ let
     lib.filterAttrs (_: selinuxUser: selinuxUser != "unconfined_u") config.security.selinux.logins
   );
 
+  # The policy in ./system-fetch.nix lets only these connect to the service
+  served = lib.filter (
+    login:
+    lib.elem config.security.selinux.logins.${login} [
+      "user_u"
+      "staff_u"
+    ]
+  ) confined;
+  notServed = lib.subtractLists served confined;
+
   # Preloaded apps need no download
   notPreloaded = lib.subtractLists (cfg.preload or [ ]);
   byPackage = notPreloaded (lib.attrNames cfg.systemFetch.registry);
@@ -36,7 +46,9 @@ let
   );
 
   # Apps that a confined login has no way to download
-  uncovered = byName != [ ] || (byPackage != [ ] && !cfg.systemFetch.enable);
+  uncovered = byName != [ ] || (byPackage != [ ] && (!cfg.systemFetch.enable || notServed != [ ]));
+
+  list = lib.concatStringsSep ", ";
 
   preload =
     if options ? programs.deferredApps.preload then
@@ -66,14 +78,28 @@ in
           && uncovered
         )
         [
-          ''
-            deferred-apps: These logins are confined by SELinux (security.selinux.logins) and may not use the Nix daemon, so they cannot download deferred apps: ${lib.concatStringsSep ", " confined}.
-            ${lib.optionalString cfg.systemFetch.enable "The fetch service does not cover apps given by name (apps, cliApps): ${lib.concatStringsSep ", " byName}.\n"}Remedies, the first is the simplest:
-              1. Preload what these users need, so that it is installed with the system: ${preload}.
-              2. List the apps as packages (packages, cliPackages or extraApps.<name>.package) and set programs.deferredApps.systemFetch.enable = true.
-            security.selinux.nixForConfinedLogins = true would also work, but it undoes much of the confinement.
-            If these users do not need the apps, set programs.deferredApps.silenceConfinedLoginWarning = true.
-          ''
+          (lib.concatStringsSep "\n" (
+            [
+              "deferred-apps: These logins are confined by SELinux (security.selinux.logins) and may not use the Nix daemon, so they cannot download deferred apps: ${list confined}."
+            ]
+            ++ lib.optional (
+              cfg.systemFetch.enable && byName != [ ]
+            ) "The fetch service does not cover apps given by name (apps, cliApps): ${list byName}."
+            ++
+              lib.optional (notServed != [ ])
+                "The fetch service (systemFetch) only serves user_u and staff_u, not these logins: ${list notServed}."
+            ++ [
+              "Remedies, the first is the simplest:"
+              "  1. Preload what these users need, so that it is installed with the system: ${preload}."
+            ]
+            ++ lib.optionals (served != [ ]) [
+              "  2. For ${list served}: list the apps as packages (packages, cliPackages or extraApps.<name>.package) and set programs.deferredApps.systemFetch.enable = true."
+              "security.selinux.nixForConfinedLogins = true would also work for them, but it undoes much of the confinement."
+            ]
+            ++ [
+              "If these users do not need the apps, set programs.deferredApps.silenceConfinedLoginWarning = true."
+            ]
+          ))
         ];
   };
 }
