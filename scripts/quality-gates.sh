@@ -1,22 +1,19 @@
 #!/usr/bin/env bash
 
+# The gates of a pull request, as CI runs them on x86_64-linux.
+
 set -euo pipefail
 
-repo_root=$(git rev-parse --show-toplevel)
+cd "$(git rev-parse --show-toplevel)"
 
-cd "$repo_root"
+printf '==> just lint\n'
+nix develop .#ci --command just lint
+
+printf '==> default.nix\n'
+./scripts/check-default-nix.sh
+
+printf '==> release tooling smoke test\n'
+nix develop .#ci --command ./scripts/smoke-test-release-tooling.sh
 
 printf '==> nix flake check\n'
 nix flake check --print-build-logs
-
-printf '==> statix check .\n'
-nix develop .#ci --command statix check .
-
-printf '==> deadnix --fail -L .\n'
-nix develop .#ci --command deadnix --fail -L .
-
-printf '==> release tooling smoke test\n'
-./scripts/smoke-test-release-tooling.sh
-
-printf '==> nix fmt . -- --check\n'
-nix fmt . -- --check

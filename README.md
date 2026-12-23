@@ -3,49 +3,66 @@
 [![CI](https://github.com/WitteShadovv/deferred-apps/actions/workflows/ci.yml/badge.svg)](https://github.com/WitteShadovv/deferred-apps/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 
-**Apps appear in your launcher but only download when first launched.**
+**For large Nix apps you rarely open but still want in your menu.**
 
-Deferred Apps creates wrapper scripts that look like installed applications but only download the actual package on first use. Perfect for apps you rarely use but want available.
+A module for NixOS and Home Manager. Each package you list gets a menu entry, usually with an icon, and a terminal command. The app itself downloads when you first open it.
 
-**Contributing?** See [CONTRIBUTING.md](CONTRIBUTING.md) and [TESTING.md](TESTING.md).
+Next to a GNOME-like set of packages, installing Blender adds a 709 MB download. Deferred, the rebuild downloads 67 MB with v0.3.0, the latest release, and 32 MB with v0.4.0, which is [not released yet](#v030-and-v040). Updates skip Blender until you open it, but may download the icons and build tools again.
 
-## Features
+**The first launch waits for the whole download and needs a network.** v0.3.0 shows no progress meanwhile, v0.4.0 does. After an update to the app or a garbage collection, you wait again. Install the apps you use every week the normal way.
 
-- **Instant availability** — Apps appear in your launcher immediately
-- **Deferred downloads** — Package outputs download on first launch, not at build time
-- **Flake.lock pinning** — Packages pinned to exact versions from your flake
-- **Overlay support** — Use packages from custom nixpkgs instances with your overlays
-- **Proper icons** — Automatically resolves icons from Papirus theme
-- **Auto-detection** — Detects executable names from package metadata
-- **NixOS & Home Manager** — Works with both system-wide and per-user configurations
+<img src="docs/media/demo.webp" width="880" alt="Screen recording of an Xfce desktop. A terminal shows that the store path of Pinta does not exist. Pinta is started from the application menu, a notification shows the download size of 38.1 MiB and the progress in percent, and its window opens after 12 seconds. Pinta is closed and started again, and the window opens after 1 second.">
 
-## Quick Start
+*Real speed, uncut, recorded in a virtual machine with the code that becomes v0.4.0. The first launch of Pinta took 12 seconds including the download, the second one 1 second without a download. Only 40 MB (38.1 MiB) had to be downloaded, because the desktop already had most of the libraries; from an empty Nix store it would be about 304 MB. This is the fastest of seven recordings, the slowest first launch took 44 seconds. v0.3.0 shows neither size nor progress. [About the recording](docs/media/README.md#about-the-current-recording)*
 
-### NixOS
+What a rebuild downloads, for three apps:
 
-Add to your `flake.nix`:
+| | With a GNOME-like desktop | From an empty Nix store |
+|---|--:|--:|
+| Blender, installed normally | 709 MB | 994 MB |
+| OBS Studio, installed normally | 292 MB | 549 MB |
+| GIMP, installed normally | 107 MB | 306 MB |
+| All three, installed normally (they share dependencies) | 1,069 MB | 1,442 MB |
+| **All three, deferred** (v0.3.0) | **67 MB** | **226 MB** |
+| **All three, deferred** (v0.4.0, [not released yet](#v030-and-v040)) | **32 MB** | **54 MB** |
+
+**The download is postponed, not avoided.** You pay it for each app you open.
+
+The deferred rows are what Nix needs to build the menu entries: build tools and icons. They cost the same for one app as for three, so deferring a single small app saves little.
+
+Measured on 2026-12-23 with that day's nixos-unstable (Blender 5.3.1, OBS Studio 33.0.3, GIMP 3.2.8) on x86_64-linux. Four packages stand in for the desktop; a full one shares more, so you may save less. [Method and more numbers](docs/measurements.md).
+
+## Quick start
+
+You need Linux (x86_64 or aarch64) and a flake-based NixOS configuration. There are also instructions for [Home Manager](#home-manager) and for use [without flakes](#without-flakes).
+
+Already have a flake? Add the four marked parts.
 
 ```nix
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    deferred-apps.url = "github:WitteShadovv/deferred-apps";
+    # 1. The input, pinned to the latest release.
+    deferred-apps = {
+      url = "github:WitteShadovv/deferred-apps/v0.3.0";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
+  # 2. `deferred-apps` in the arguments.
   outputs = { nixpkgs, deferred-apps, ... }: {
     nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
       modules = [
+        ./configuration.nix
+        # 3. The module.
         deferred-apps.nixosModules.default
+        # 4. Your apps.
         ({ pkgs, ... }: {
           programs.deferredApps = {
             enable = true;
-            packages = with pkgs; [
-              spotify
-              discord
-              obs-studio
-              blender
-              gimp
-            ];
+            packages = with pkgs; [ blender obs-studio gimp ];
+            # v0.3.0 also installs the whole icon theme unless you turn that off.
+            iconTheme.enable = false;
           };
         })
       ];
@@ -54,298 +71,162 @@ Add to your `flake.nix`:
 }
 ```
 
-> **Note**: For unfree packages like `spotify` and `discord` in `packages` mode, the nixpkgs instance that produced `pkgs` must have `config.allowUnfree = true`. See [Unfree Packages](#unfree-packages).
+If your flake uses `outputs = inputs:` or `outputs = { ... }@inputs:`, skip step 2 and write `inputs.deferred-apps.nixosModules.default` in step 3.
 
-Run `nixos-rebuild switch` and the apps appear in your launcher.
+Run `sudo nixos-rebuild switch --flake .#myhost`, then open GIMP from your launcher or type `gimp` in a terminal. It is the smallest of the three: the window opens after a download of 107 to 306 MB.
+
+> [!IMPORTANT]
+> - **The first launch waits for the whole download.** v0.3.0 only sends one notification, without size or progress, and a terminal shows nothing; v0.4.0 shows both. The notification has low priority. According to their source code, KDE Plasma shows it as a popup by default, but GNOME only puts it in the notification list, so it can look as if nothing happens ([not tested on either](docs/options.md#notifications)).
+> - **If your caches do not have the package yet, Nix builds it on your machine instead**, which can take long for a large app.
+> - **Spotify, Discord, Steam and VS Code are unfree** and not in the public binary cache. They need extra settings and are built on your machine at first launch: read [Unfree apps](#unfree-apps) first.
+
+### Start from a template
+
+The templates come with v0.4.0. Until it is released, they are only in the development branch, so the commands name it; after that, leave `/development` out. They pin v0.3.0 like the example above.
+
+```bash
+# You have a flake for NixOS or Home Manager: adds one file and prints the changes to make
+nix flake init -t github:WitteShadovv/deferred-apps/development
+
+# NixOS without a flake
+nix flake init -t github:WitteShadovv/deferred-apps/development#nixos
+
+# Home Manager on its own
+nix flake init -t github:WitteShadovv/deferred-apps/development#home-manager
+```
+
+Existing files are not overwritten. **The last two follow nixos-unstable: on a stable release, change the inputs first.** The next steps, and how to turn flakes on, are in [templates](templates/README.md). For several machines, unfree apps, one app from unstable or `adb` and `fastboot`, see [examples](examples/README.md).
+
+### v0.3.0 and v0.4.0
+
+The latest release is v0.3.0, and the examples on this page use it. **v0.4.0 is not released yet.** This page and the reference pages describe both and say so where something needs v0.4.0:
+
+| | v0.3.0 | v0.4.0 (not released yet) |
+|---|---|---|
+| During a download | one notification | size and progress, in the notification and in a terminal |
+| When a launch fails | message in the terminal only; for a failed download without the reason | notification with the reason, details in the terminal or a log file |
+| Whole icon theme in your system | yes, unless `iconTheme.enable = false` | no, unless `iconTheme.enable = true` |
+| Files and links open with a deferred app | no | [for some packages, or for the types you list](docs/options.md#desktop-entries) |
+| Apps without a launcher entry | no | [`cliPackages`, `cliApps`](#command-line-tools) |
+| Download together with the rebuild | no | [`preload`](#apps-that-must-work-offline) |
+| Rules for downloads | no | [offline mode, confirmation with the size, your own check, minimum free space](docs/options.md#when-an-app-may-be-downloaded) |
+| Build unfree apps after a garbage collection | only if their build recipe is still there | [`keepDrv`](docs/options.md#packages-that-no-cache-has) |
+| `gcRoot` after an update, with `packages` | protects the old version | protects the new version |
+| See, fetch and clean up apps | no | [`deferred-apps` command](docs/cli.md) |
+
+To try v0.4.0 before its release, use the development branch: `github:WitteShadovv/deferred-apps/development` instead of `github:WitteShadovv/deferred-apps/v0.3.0`. It can change at any time. `flake.lock` keeps the revision you got until you update it. With v0.3.0, an option that needs v0.4.0 stops the rebuild with "The option ... does not exist".
+
+To look at a launcher script first, [build one for a small package](docs/faq-and-trust.md#what-runs-on-your-machine).
+
+## Is it for you?
+
+**A good fit:**
+
+- You want large, rarely used apps to be findable in the launcher.
+- You want rebuilds and updates not to download apps you have not opened.
+- You set up several machines from one configuration and use different apps on each.
+
+**Not a good fit, install normally instead:**
+
+- **You use the app every week.** After the first launch it takes the same disk space as an installed one.
+- **You need it offline.** An app you have not opened yet will not start without a network. An update or a garbage collection means downloading again. With v0.4.0, [`preload`](#apps-that-must-work-offline) makes exceptions for single apps.
+- **You need several programs from one package.** Each package gets one command. `android-tools`, for example, does not give you `adb` unless you [name it yourself](docs/options.md#terminal-commands).
+- **You mostly open files from the file manager.** With v0.3.0, "Open with" does not list the app. With v0.4.0 it does for packages such as Firefox and VS Code, but for others, including Blender, OBS Studio and GIMP, you have to [list the file types yourself](docs/options.md#desktop-entries).
+- **The app needs system integration.** Man pages, shell completions, D-Bus services, udev rules and systemd units are not installed. Apps with their own NixOS module, such as `programs.steam`, are not replaced by this.
+- **You want a rebuild to prove that everything works.** A package that fails to download or build now fails when you open it. With v0.3.0, you see no error message when you start it from a launcher.
+
+This is a small project with one maintainer. The automated tests check evaluation and the generated files on x86_64 and aarch64. On x86_64, a virtual machine also downloads and launches small test programs. No test launches a real desktop app. The full list is in [Limits](docs/limits.md). [FAQ and trust](docs/faq-and-trust.md) says what runs on your machine, what is verified and how to remove everything.
+
+## How it works
+
+<img src="docs/images/flow.svg" width="880" alt="Diagram. 1. Rebuild: installs a small wrapper with launcher entry, icon and terminal command; the app is not downloaded. 2. First launch: Nix downloads or builds the app, then it starts; this needs a network. 3. Later launches: the app starts from the Nix store without a download. After garbage collection or an update, the next launch downloads again.">
+
+1. **Rebuild.** Nix evaluates your packages as usual, but only builds a small wrapper for each: 41 to 48 KB for the three apps above with v0.4.0, 8 to 15 KB with v0.3.0. The wrapper stores the package's exact store path as plain text, so the package does not become a dependency of your system. Evaluation takes as much work as installing the apps normally.
+2. **First launch.** The wrapper runs `nix-store -r` on that path, which fetches it from your binary caches. If no cache has it, Nix builds it locally.
+3. **Later launches.** The wrapper checks that the path exists and starts the app. This added roughly 10 to 20 ms per launch on a busy machine, with v0.3.0 5 to 10 ms.
+
+The version is the one in your `flake.lock`, and overlays apply, because the wrapper is made from your own package. The app runs with your full user rights, like any installed app; deferring adds no sandbox. On NixOS or Home Manager with [flatnix](https://github.com/WitteShadovv/flatnix), an experimental option of v0.4.0 [starts deferred apps in its sandbox](docs/flatnix.md).
+
+This describes the `packages` option. The `apps` option takes names instead and [works differently](docs/options.md#packages-or-apps).
+
+## Compared with the alternatives
+
+Other tools fit better for some jobs:
+
+- **Normal installation:** apps you use every week, need offline or open files with.
+- **[comma](https://github.com/nix-community/comma), `nix run` or `nix shell`:** commands in a terminal, without a list. They give you no menu entry.
+- **Flatpak:** a sandbox by default, and app updates independent of your system.
+- **[Lazy Apps](https://git.sr.ht/~rycee/lazy-apps):** older, and does the same core job with much less code. You write the menu entries yourself. Its README calls it experimental.
+
+Deferred Apps takes a list of packages from your own nixpkgs and generates the menu entries with icons. It stops the rebuild when two apps want the same command, builds packages that no cache has, and can protect downloads from garbage collection. [Full comparison](docs/comparison.md).
+
+## Configuration
 
 ### Home Manager
 
-#### Standalone Home Manager
+Import `deferred-apps.homeManagerModules.default` instead of the NixOS module; the options are the same, except [two for restricted users](docs/selinux.md) that only NixOS has. Complete flakes: [standalone](docs/home-manager.md#standalone), [as a NixOS module](docs/home-manager.md#as-a-nixos-module).
+
+### Unfree apps
+
+Allow them in nixpkgs, as you would for a normal install. Without this, evaluation stops with an error.
 
 ```nix
-{
-  inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    home-manager.url = "github:nix-community/home-manager";
-    deferred-apps.url = "github:WitteShadovv/deferred-apps";
-  };
+{ pkgs, ... }:
 
-  outputs = { nixpkgs, home-manager, deferred-apps, ... }: {
-    homeConfigurations.myuser = home-manager.lib.homeManagerConfiguration {
-      pkgs = import nixpkgs {
-        system = "x86_64-linux";
-        config.allowUnfree = true;
-      };
-      modules = [
-        deferred-apps.homeManagerModules.default
-        ({ pkgs, ... }: {
-          programs.deferredApps = {
-            enable = true;
-            packages = with pkgs; [ spotify discord obs-studio ];
-          };
-        })
-      ];
-    };
+{
+  nixpkgs.config.allowUnfree = true;
+  programs.deferredApps = {
+    enable = true;
+    packages = with pkgs; [ spotify discord ];
+    iconTheme.enable = false;
   };
 }
 ```
 
-#### Home Manager as NixOS Module
+With standalone Home Manager, pass `pkgs = import nixpkgs { system = "x86_64-linux"; config.allowUnfree = true; };` instead. With Home Manager as a NixOS module, put `nixpkgs.config.allowUnfree = true;` and `home-manager.useGlobalPkgs = true;` in the NixOS configuration, not in `home-manager.users.<name>`. Only `programs.deferredApps` goes there.
+
+cache.nixos.org has no builds of Spotify, Discord, Steam or VS Code. Unless you use another cache that does, the first launch downloads the vendor's files and builds the package on your machine. That needs the package's build recipe (its `.drv` file), which **garbage collection may delete and which is missing on a machine that got its system from another one**. The launch then fails. With v0.4.0, `keepDrv = true` [keeps the recipe](docs/options.md#packages-that-no-cache-has). [How to recover](docs/limits.md#unfree-and-custom-packages-can-lose-their-build-recipe).
+
+### Command-line tools
+
+Needs v0.4.0. `cliPackages` creates the terminal command only, without launcher entry or icon:
 
 ```nix
-{
-  inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    home-manager.url = "github:nix-community/home-manager";
-    deferred-apps.url = "github:WitteShadovv/deferred-apps";
-  };
-
-  outputs = { nixpkgs, home-manager, deferred-apps, ... }: {
-    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
-      modules = [
-        home-manager.nixosModules.home-manager
-        {
-          home-manager.users.myuser = { pkgs, ... }: {
-            imports = [ deferred-apps.homeManagerModules.default ];
-            programs.deferredApps = {
-              enable = true;
-              packages = with pkgs; [ spotify discord obs-studio ];
-            };
-          };
-        }
-      ];
-    };
-  };
-}
+programs.deferredApps.cliPackages = with pkgs; [ ripgrep fd jq ];
 ```
 
-Run `home-manager switch` (standalone) or `nixos-rebuild switch` (NixOS module) and the apps appear in your launcher.
+### Apps that must work offline
 
-## How It Works
-
-1. **At build time**: Creates wrapper scripts (~5KB each) with `.desktop` files. Icons are copied from the theme to avoid large dependencies.
-2. **At first launch**: Downloads the package via `nix-store -r` (from binary cache) or builds it if needed.
-3. **Subsequent launches**: Uses the Nix store cache (near-instant).
-
-When you pass package derivations from your own flake inputs, those versions stay pinned by that flake's lock file, and custom overlays are preserved.
-
-> **Note**: By default, downloaded packages may be removed by `nix-collect-garbage`. Enable `gcRoot = true` to prevent this (see [Garbage Collection](#garbage-collection)).
-
-## Unfree Packages
-
-When you use package derivations for unfree packages (spotify, discord, steam, etc.), the nixpkgs instance producing those derivations must have `config.allowUnfree = true`:
+Needs v0.4.0. `preload` names apps that are downloaded with the rebuild. They stay in your system like installed apps:
 
 ```nix
-# In your flake.nix
-nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
-  modules = [
-    {
-      nixpkgs.config.allowUnfree = true;
-    }
-    # ... your other modules
-  ];
+programs.deferredApps = {
+  packages = with pkgs; [ blender obs-studio gimp ];
+  preload = [ "gimp" ];
 };
 ```
 
-That license check happens at evaluation time. If you reference an unfree package derivation without enabling `config.allowUnfree`, you'll get an error during `nix flake check` or `nixos-rebuild`, not at runtime. If you use `apps` instead, set `programs.deferredApps.allowUnfree = true` so the runtime `nix shell` invocation can opt in as well.
+### Keeping downloaded apps
 
-## Garbage Collection
+Garbage collection removes downloaded apps by default. If yours runs automatically (`nix.gc.automatic`), expect to download an app again after each run. To keep them:
 
-By default, downloaded packages are **not** protected from garbage collection. This means after `nix-collect-garbage`, apps may need to re-download on next launch.
-
-To enable GC protection:
 ```nix
 programs.deferredApps.gcRoot = true;
 ```
 
-When enabled, GC roots are stored in `~/.local/share/deferred-apps/gcroots/`.
+Nothing removes the protection when you remove an app from your configuration, and v0.3.0 keeps protecting the old version after an update: see [Garbage collection](docs/options.md#garbage-collection).
 
-To clean up protected packages:
-```bash
-rm -rf ~/.local/share/deferred-apps/gcroots/
-nix-collect-garbage
-```
+### Without flakes
 
-## Configuration
-
-### Basic
-
-```nix
-programs.deferredApps = {
-  enable = true;
-  packages = with pkgs; [ obs-studio blender gimp ];
-};
-```
-
-### With Custom nixpkgs
-
-Use packages from a different nixpkgs channel or with overlays:
-
-```nix
-{ inputs, pkgs, ... }:
-
-let
-  # Example: unstable nixpkgs with your overlays
-  pkgs-unstable = import inputs.nixpkgs-unstable {
-    inherit (pkgs) system;
-    config.allowUnfree = true;
-    overlays = [ myOverlay ];
-  };
-in {
-  programs.deferredApps = {
-    enable = true;
-    packages = [
-      pkgs-unstable.spotify
-      pkgs-unstable.discord
-      inputs.some-flake.packages.${pkgs.system}.custom-app
-    ];
-  };
-}
-```
-
-### Advanced with extraApps
-
-Use `extraApps` for packages needing custom configuration:
-
-```nix
-programs.deferredApps = {
-  enable = true;
-  packages = with pkgs; [ blender gimp ];
-  
-  # Custom icon theme (optional)
-  iconTheme = {
-    package = pkgs.papirus-icon-theme;
-    name = "Papirus-Light";
-  };
-  
-  extraApps = {
-    # Package with custom options
-    my-spotify = {
-      package = pkgs.spotify;
-      createTerminalCommand = false;  # GUI only, no terminal command
-      showNotification = true;
-      notificationTitle = "Starting {app}...";
-      notificationBody = "Downloading application (first run only)...";
-    };
-    
-    # Override auto-detected values
-    some-package = {
-      package = pkgs.some-package;
-      exe = "custom-binary-name";
-      desktopName = "My Custom Name";
-      icon = "custom-icon";
-      categories = [ "Development" ];
-    };
-
-    # CLI-only wrapper via extraApps
-    ripgrep = {
-      package = pkgs.ripgrep;
-      cliOnly = true;
-    };
-  };
-};
-```
-
-Notification placeholders support `{app}` and are resolved when the wrapper runs. Module users get `libnotify` automatically, and wrappers simply skip the notification step if `notify-send` is unavailable.
-
-### CLI-only tools
-
-Use `cliPackages` or `cliApps` for tools that should be available in the terminal but should not create desktop files or icons:
-
-```nix
-programs.deferredApps = {
-  enable = true;
-
-  cliPackages = with pkgs; [ ripgrep fd jq ];
-  cliApps = [ "hello" "cowsay" ];
-};
-```
-
-### Alternative: Package Names (apps option)
-
-For simpler setups, you can use package names instead of direct references:
-
-```nix
-programs.deferredApps = {
-  enable = true;
-  apps = [ "obs-studio" "blender" "gimp" ];
-};
-```
-
-This uses `nix shell` at runtime to fetch packages from the flake registry. However, this approach:
-- Requires `allowUnfree = true` option for unfree packages (uses `--impure` mode)
-- Uses flake registry versions instead of your package derivations
-- Doesn't support custom overlays
-
-**We recommend using `packages` instead** for better reproducibility and cleaner unfree handling.
+These examples pin v0.3.0, so options that [need v0.4.0](#v030-and-v040) do not work in them. The import also downloads the nixpkgs revision from this project's lock file, in addition to your own.
 
 <details>
-<summary>Apps mode configuration examples</summary>
-
-#### With Unfree Packages
-
-```nix
-programs.deferredApps = {
-  enable = true;
-  apps = [ "spotify" "discord" "obs-studio" ];
-  allowUnfree = true;  # Required for spotify, discord (uses --impure)
-};
-```
-
-#### Pin to Specific nixpkgs
-
-```nix
-programs.deferredApps = {
-  enable = true;
-  apps = [ "obs-studio" "blender" ];
-  flakeRef = "github:NixOS/nixpkgs/nixos-24.11";
-};
-```
-
-#### With extraApps (pname mode)
-
-```nix
-programs.deferredApps = {
-  enable = true;
-  apps = [ "obs-studio" ];
-  extraApps = {
-    some-package = {
-      exe = "custom-binary-name";
-      desktopName = "My Custom Name";
-    };
-  };
-};
-```
-
-</details>
-
-### Using the Library Directly
-
-```nix
-{
-  nixpkgs.overlays = [ deferred-apps.overlays.default ];
-  
-  environment.systemPackages = 
-    pkgs.deferredApps.mkDeferredPackages [ pkgs.spotify pkgs.discord ];
-}
-```
-
-For package names via library:
-```nix
-environment.systemPackages = 
-  pkgs.deferredApps.mkDeferredApps [ "hello" "cowsay" ];
-```
-
-> **Note**: Library/overlay users should ensure `libnotify` is available for download notifications.
-
-## Installation Without Flakes
-
-The non-flake examples below are managed by the release process so the documented version and hash can be updated automatically for future releases.
-
-### NixOS
+<summary>NixOS</summary>
 
 <!-- BEGIN MANAGED RELEASE TARBALL EXAMPLE: nixos -->
 ```nix
+{ pkgs, ... }:
+
 let
   deferred-apps = import (fetchTarball {
     url = "https://github.com/WitteShadovv/deferred-apps/archive/refs/tags/v0.3.0.tar.gz";
@@ -353,16 +234,24 @@ let
   });
 in {
   imports = [ deferred-apps.nixosModules.default ];
-  programs.deferredApps.enable = true;
-  programs.deferredApps.packages = with pkgs; [ hello ];
+  programs.deferredApps = {
+    enable = true;
+    packages = with pkgs; [ blender obs-studio gimp ];
+    iconTheme.enable = false;
+  };
 }
 ```
 <!-- END MANAGED RELEASE TARBALL EXAMPLE: nixos -->
 
-### Home Manager
+</details>
+
+<details>
+<summary>Home Manager</summary>
 
 <!-- BEGIN MANAGED RELEASE TARBALL EXAMPLE: home-manager -->
 ```nix
+{ pkgs, ... }:
+
 let
   deferred-apps = import (fetchTarball {
     url = "https://github.com/WitteShadovv/deferred-apps/archive/refs/tags/v0.3.0.tar.gz";
@@ -370,122 +259,60 @@ let
   });
 in {
   imports = [ deferred-apps.homeManagerModules.default ];
-  programs.deferredApps.enable = true;
-  programs.deferredApps.packages = with pkgs; [ hello ];
+  programs.deferredApps = {
+    enable = true;
+    packages = with pkgs; [ blender obs-studio gimp ];
+    iconTheme.enable = false;
+  };
 }
 ```
 <!-- END MANAGED RELEASE TARBALL EXAMPLE: home-manager -->
 
-## Module Options
+</details>
 
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `enable` | bool | `false` | Enable deferred apps |
-| `packages` | list of package | `[]` | Package derivations to defer (recommended) |
-| `apps` | list of str | `[]` | Package names to defer (uses `nix shell` at runtime) |
-| `cliPackages` | list of package | `[]` | CLI-only package derivations; no desktop files or icons |
-| `cliApps` | list of str | `[]` | CLI-only package names; no desktop files or icons |
-| `flakeRef` | str | `"nixpkgs"` | Flake reference for `apps` option |
-| `allowUnfree` | bool | `false` | Allow unfree packages in `apps` (uses `--impure`) |
-| `gcRoot` | bool | `false` | Create GC roots to prevent cleanup |
-| `iconTheme.enable` | bool | `true` | Install/configure the icon theme when desktop apps are generated |
-| `iconTheme.package` | package | `pkgs.papirus-icon-theme` | Icon theme package |
-| `iconTheme.name` | str | `"Papirus-Dark"` | Icon theme name |
-| `extraApps` | attrs | `{}` | Apps with custom configuration |
-| `extraApps.<name>.package` | package | `null` | Direct package reference |
-| `extraApps.<name>.exe` | str | `null` | Override executable name |
-| `extraApps.<name>.desktopName` | str | `null` | Override launcher display name |
-| `extraApps.<name>.description` | str | `null` | Override desktop entry description |
-| `extraApps.<name>.icon` | str | `null` | Override icon name or absolute icon path |
-| `extraApps.<name>.categories` | list of str | `[ "Application" ]` | Override desktop entry categories |
-| `extraApps.<name>.createTerminalCommand` | bool | `true` | Create terminal command symlink |
-| `extraApps.<name>.flakeRef` | str | `null` | Per-app flake reference in pname mode |
-| `extraApps.<name>.allowUnfree` | bool | `null` | Per-app unfree override in pname mode |
-| `extraApps.<name>.gcRoot` | bool | `null` | Per-app GC root override |
-| `extraApps.<name>.showNotification` | bool | `null` | Per-app download notification override |
-| `extraApps.<name>.notificationTitle` | str | `null` | Custom notification title; supports `{app}` |
-| `extraApps.<name>.notificationBody` | str | `null` | Custom notification body; supports `{app}` |
-| `extraApps.<name>.cliOnly` | bool | `null` | Skip desktop file and icons for this app |
+## Reference
 
-## Flake Outputs
-
-| Output | Description |
-|--------|-------------|
-| `nixosModules.default` | NixOS module for `programs.deferredApps` |
-| `homeManagerModules.default` | Home Manager module for `programs.deferredApps` |
-| `overlays.default` | Adds `pkgs.deferredApps` library |
-| `lib.<system>` | Direct library access |
-
-### Library Functions
-
-| Function | Description |
-|----------|-------------|
-| `mkDeferredApp { package }` | Create a single deferred app from a package derivation |
-| `mkDeferredApp { pname }` | Create a single deferred app by package name |
-| `mkDeferredPackages [ pkg1 pkg2 ]` | Create multiple deferred apps from derivations |
-| `mkDeferredApps [ "pkg1" "pkg2" ]` | Create multiple deferred apps by names |
-| `mkDeferredAppsAdvanced [ { ... } ]` | Create multiple apps with full configuration |
+- [Options](docs/options.md): all options except the experimental ones, `packages` or `apps`, per-app settings, file associations, rules for downloads, another nixpkgs, icons, notifications, garbage collection
+- [Home Manager](docs/home-manager.md): complete flakes
+- [The `deferred-apps` command](docs/cli.md) (v0.4.0): see, fetch and clean up deferred apps
+- [Library and flake outputs](docs/library.md): build wrappers without the module
+- [Limits](docs/limits.md): what it does not do, and what to do when a launch fails
+- [Comparison](docs/comparison.md): normal installation, `nix run`, comma, Flatpak, Lazy Apps
+- [FAQ and trust](docs/faq-and-trust.md): what runs, what is downloaded and verified, how to remove it
+- [Templates](templates/README.md) and [examples](examples/README.md): files to start from
+- Experimental, v0.4.0: [flatnix sandbox](docs/flatnix.md), [users who may not use Nix](docs/selinux.md)
+- [Measurements](docs/measurements.md): the numbers on this page and how to repeat them
 
 ## FAQ
 
-**Q: Why not just use `nix shell -p`?**
+**Does it save disk space?**
+Only for apps you do not open, or that you open and later garbage collect. Three unopened apps can save gigabytes. One small app can cost more than it saves: building its wrapper downloads icons and build tools, which then stay until the next garbage collection.
 
-It achieves the same thing, but doesn't give you desktop icons or launcher integration.
+**Can I download an app ahead of time, for example before a trip?**
+Yes. With v0.4.0, set `programs.deferredApps.cli.enable = true` and run `deferred-apps fetch blender`, or `deferred-apps fetch --all`. [`preload`](#apps-that-must-work-offline) does it at every rebuild. Without the command, take the store path from the wrapper. This works with both versions:
 
-**Q: Will this work offline?**
+```bash
+nix-store -r "$(sed -n 's/^ *\(_deferred_\)\{0,1\}OUT_PATH="\(.*\)"$/\2/p' "$(command -v blender)")"
+```
 
-Only if Nix has already cached the package from a previous run.
+The app stays in the store until the next garbage collection. For apps no cache has, [build them instead](docs/limits.md#unfree-and-custom-packages-can-lose-their-build-recipe).
 
-**Q: Should I use the NixOS module or Home Manager module?**
+**NixOS module or Home Manager module?**
+The NixOS module adds the apps for all users, the Home Manager module for one user and without root access. The wrappers are the same, and so are the options, except those for [restricted users](docs/selinux.md).
 
-- Use **NixOS module** if you want deferred apps available system-wide for all users
-- Use **Home Manager module** if you want per-user configuration or don't have root access
+**A clicked entry does nothing. What now?**
+It may still be downloading, which is easy to miss, above all with v0.3.0. Otherwise see [When a launch fails](docs/limits.md#when-a-launch-fails).
 
-Both modules have identical options and behavior.
+## Contributing
 
-**Q: My downloaded package disappeared after `nix-collect-garbage`?**
+Questions and problems: [SUPPORT.md](SUPPORT.md). Bug reports and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and [TESTING.md](TESTING.md). Report security problems as described in [SECURITY.md](SECURITY.md).
 
-This is expected by default. Enable `gcRoot = true` to protect downloaded packages from garbage collection. See [Garbage Collection](#garbage-collection).
+Icons come from the [Papirus icon theme](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme) by default.
 
-**Q: Should I use `packages` or `apps`?**
-
-**Use `packages`** (recommended) for:
-- Versions pinned by the flake inputs that produced the package derivations
-- Packages from custom nixpkgs instances or overlays
-- Cleaner unfree handling (checked at eval time, not runtime)
-
-**Use `apps`** for:
-- Quick, simple configuration with just package names
-- When you want packages from the flake registry (dynamic versions)
-
-**Q: Does this work with multi-output packages?**
-
-The module assumes binaries are in `$out/bin/`. For packages where the binary is in a different output (rare), you can use the `exe` option with a custom path.
-
-**Q: Why not use [comma](https://github.com/nix-community/comma)?**
-
-Comma is excellent for CLI users who want to run arbitrary commands on-demand from the terminal. Deferred Apps solves a different problem: making GUI applications appear in your desktop launcher *before* they're downloaded.
-
-| | Comma | Deferred Apps |
-|---|---|---|
-| **Use case** | Run CLI commands on-demand | GUI apps in launcher |
-| **Interface** | Terminal (`, cowsay hello`) | Desktop files & app launchers |
-| **Discovery** | nix-index database | Explicit package list |
-| **Icons** | N/A | Auto-resolved from Papirus |
-| **Version pinning** | Uses nix-index results | Pinned to your `flake.lock` |
-
-Use comma for CLI tools; use Deferred Apps for GUI applications you want in your launcher without the upfront download.
-
-## See Also
-
-- [nixpkgs](https://github.com/NixOS/nixpkgs) — Where the packages come from
-- [Papirus Icon Theme](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme) — Default icon source
-- [Home Manager](https://github.com/nix-community/home-manager) — User environment management
+Much of the v0.4.0 code, tests and documentation was written with AI agents. I decide what goes in.
 
 ## License
 
-Deferred Apps is licensed under the GNU General Public License, version 3 or any later version ([GPL-3.0-or-later](LICENSE)).
-
-## Maintainer
+GNU General Public License, version 3 or any later version ([GPL-3.0-or-later](LICENSE)). This applies to the current code and to v0.4.0. **Releases up to v0.3.0, which the examples above use, are under the GNU Affero General Public License**; see the `LICENSE` file in each tag.
 
 Maintained by [WitteShadovv](https://witteshadovv.dev).

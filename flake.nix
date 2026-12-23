@@ -79,7 +79,8 @@
       # =======================================================================
       # Overlay
       # =======================================================================
-      # Adds `pkgs.deferredApps` with mkDeferredApp and mkDeferredApps functions
+      # Adds `pkgs.deferredApps` with mkDeferredApp and mkDeferredApps functions,
+      # and `pkgs.deferred-apps`, the command to manage deferred apps
       #
       # Usage:
       #   nixpkgs.overlays = [ deferred-apps.overlays.default ];
@@ -90,9 +91,21 @@
       overlays = {
         deferredApps = final: _prev: {
           deferredApps = mkLib final;
+          deferred-apps = final.callPackage ./cli { };
         };
         default = self.overlays.deferredApps;
       };
+
+      # =======================================================================
+      # Packages
+      # =======================================================================
+      # The command to see and manage deferred apps, see docs/cli.md
+      #
+      #   nix run github:WitteShadovv/deferred-apps#deferred-apps -- status
+      #
+      packages = forAllSystems (system: {
+        deferred-apps = nixpkgs.legacyPackages.${system}.callPackage ./cli { };
+      });
 
       # =======================================================================
       # Library
@@ -105,49 +118,117 @@
       lib = forAllSystems (system: mkLib nixpkgs.legacyPackages.${system});
 
       # =======================================================================
+      # Templates
+      # =======================================================================
+      # Usage: nix flake init -t github:WitteShadovv/deferred-apps#nixos
+      # See templates/README.md
+      #
+      templates = {
+        add = {
+          path = ./templates/add;
+          description = "Add deferred apps to an existing NixOS or Home Manager flake";
+          welcomeText = ''
+            Added `deferred-apps.nix`. Now change your `flake.nix` in three places:
+
+            1. In `inputs`:
+
+                    deferred-apps = {
+                      url = "github:WitteShadovv/deferred-apps/v0.3.0";
+                      inputs.nixpkgs.follows = "nixpkgs";
+                    };
+
+            2. Add `deferred-apps` to the arguments of `outputs`.
+
+            3. In `modules` (with Home Manager: `homeManagerModules`):
+
+                    deferred-apps.nixosModules.default
+                    ./deferred-apps.nix
+
+            Edit the app list in `deferred-apps.nix`, then rebuild.
+
+            No flake yet? Use the template `#nixos` or `#home-manager` instead.
+          '';
+        };
+        nixos = {
+          path = ./templates/nixos;
+          description = "NixOS flake with deferred apps, for your existing configuration.nix";
+          welcomeText = ''
+            1. Copy your configuration over the placeholder:
+
+                    cp /etc/nixos/configuration.nix /etc/nixos/hardware-configuration.nix .
+
+            2. The template follows nixos-unstable. On a stable release, change the `nixpkgs`
+               input in `flake.nix` first, or the next step moves your whole system to unstable.
+
+            3. Replace `myhost` in `flake.nix`, and edit the app list in `deferred-apps.nix`.
+
+            4. Run `sudo nixos-rebuild switch --flake .#myhost`.
+
+            In a Git repository, run `git add` on the copied files first.
+          '';
+        };
+        home-manager = {
+          path = ./templates/home-manager;
+          description = "Standalone Home Manager flake with deferred apps";
+          welcomeText = ''
+            1. Replace `myuser` in `flake.nix` and `home.nix`, or copy your own `home.nix` here.
+
+            2. The template follows nixos-unstable. On a stable release, change the `nixpkgs` and
+               `home-manager` inputs in `flake.nix` first.
+
+            3. Edit the app list in `deferred-apps.nix`.
+
+            4. If flakes are not enabled in your Nix settings, run this in the same terminal:
+
+                    export NIX_CONFIG="extra-experimental-features = nix-command flakes"
+
+            5. Run `nix run github:nix-community/home-manager -- switch --flake .#myuser`.
+
+            Not on NixOS? Read the comment about menu entries in `home.nix`.
+          '';
+        };
+        default = self.templates.add;
+      };
+
+      # =======================================================================
       # Development
       # =======================================================================
-      formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt-rfc-style);
+      # `nix fmt` formats every Nix file in the repository.
+      formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt-tree);
 
       # Development shells for local development and CI
       devShells = forAllSystems (
         system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
+          # What the recipes in the justfile need
+          tools = with pkgs; [
+            actionlint
+            deadnix
+            jq
+            just
+            nixfmt
+            python3
+            ruff
+            shellcheck
+            statix
+            zizmor
+          ];
         in
         {
-          # Default shell for development
           default = pkgs.mkShell {
             name = "deferred-apps-dev";
-            packages = with pkgs; [
-              # Formatting
-              nixfmt-rfc-style
-              # Linting
-              statix
-              deadnix
-              # Nix tools
-              nix-diff
-            ];
+            packages = tools ++ [ pkgs.nix-diff ];
             shellHook = ''
               echo "deferred-apps development shell"
-              echo ""
-              echo "Available commands:"
-              echo "  nix flake check    - Run all checks"
-              echo "  nix fmt            - Format all Nix files"
-              echo "  statix check .     - Run Nix linter"
-              echo "  deadnix -L .       - Check for unused code"
-              echo ""
+              just --list
             '';
           };
 
-          # Minimal shell for CI (only tools needed for checks)
+          # For scripts and CI: the same tools, no greeting
           ci = pkgs.mkShell {
             name = "deferred-apps-ci";
-            packages = with pkgs; [
-              nixfmt-rfc-style
-              statix
-              deadnix
-            ];
+            packages = tools;
           };
         }
       );
@@ -162,5 +243,15 @@
           inherit lib self system;
         }
       );
+
+      # NixOS VM tests: slow and need KVM, so they are not in `checks`.
+      # `nix flake check` does not build legacyPackages.
+      # Run with: nix build .#vmTests.first-launch -L
+      legacyPackages = forAllSystems (system: {
+        vmTests = import ./tests/vm {
+          pkgs = nixpkgs.legacyPackages.${system};
+          inherit self;
+        };
+      });
     };
 }

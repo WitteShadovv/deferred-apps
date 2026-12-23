@@ -142,4 +142,79 @@ in
           }
         ]
       );
+
+  # ===========================================================================
+  # NAME AND DESKTOP FILE COLLISIONS
+  # ===========================================================================
+
+  # Test: same app name, although the commands differ
+  collision-app-name =
+    let
+      result = deferredAppsLib.detectCollisions [
+        {
+          pname = "same-name";
+          exe = "one";
+        }
+        {
+          pname = "same-name";
+          exe = "two";
+          cliOnly = true;
+        }
+      ];
+    in
+    mkCheck "collision-app-name" (result != null && lib.hasInfix "App name collision" result);
+
+  # Test: same .desktop file, although names and commands differ
+  collision-desktop-id =
+    let
+      apps = cliOnly: [
+        {
+          pname = "one";
+          exe = "one";
+        }
+        {
+          inherit cliOnly;
+          pname = "two";
+          exe = "two";
+          desktopId = "one.desktop";
+        }
+      ];
+      result = deferredAppsLib.detectCollisions (apps null);
+    in
+    mkCheck "collision-desktop-id" (
+      result != null
+      && lib.hasInfix "Desktop file collision" result
+      # Without a .desktop file there is nothing to collide
+      && deferredAppsLib.detectCollisions (apps true) == null
+    );
+
+  # Test: commands that differ only in case share the lowercase name
+  collision-case =
+    let
+      result = deferredAppsLib.detectCollisions [
+        {
+          pname = "one";
+          exe = "App";
+        }
+        {
+          pname = "two";
+          exe = "app";
+        }
+      ];
+    in
+    mkCheck "collision-case" (result != null && lib.hasInfix "Terminal command collision" result);
+
+  # Test: the batch functions use all checks
+  collision-advanced-app-name = testListShouldFail "collision-advanced-app-name" (
+    deferredAppsLib.mkDeferredAppsAdvanced [
+      {
+        pname = "hello";
+        exe = "one";
+      }
+      {
+        pname = "hello";
+        exe = "two";
+      }
+    ]
+  );
 }

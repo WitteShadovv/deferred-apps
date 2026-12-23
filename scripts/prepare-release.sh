@@ -74,6 +74,11 @@ repo_root=$(git rev-parse --show-toplevel)
 scripts_dir="$repo_root/scripts"
 tag=$(normalize_release_tag "$version")
 
+if [[ "$check_only" != '1' ]] && git rev-parse --quiet --verify "refs/tags/$tag" > /dev/null; then
+  printf '%s is released already: the tag exists\n' "$tag" >&2
+  exit 1
+fi
+
 tarball_args=(--version "$version" --ref "$ref")
 if [[ -n "$output" ]]; then
   tarball_args+=(--output "$output")
@@ -87,9 +92,12 @@ if [[ -n "$readme" ]]; then
 fi
 
 if [[ "$check_only" != '1' ]]; then
+  # First, because it changes nothing if there is nothing to release
+  "$scripts_dir/changelog.py" release "$tag"
   "$scripts_dir/update-readme-release-snippets.py" "${update_args[@]}"
 fi
 "$scripts_dir/update-readme-release-snippets.py" "${update_args[@]}" --check
+"$scripts_dir/changelog.py" released "$tag"
 
 hash=$("$scripts_dir/compute-release-nix-hash.sh" --tarball "$tarball_path")
 mode='Prepared'

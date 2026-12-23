@@ -1,7 +1,7 @@
 # Deferred Apps - Package Builder
 #
 # Creates lightweight wrappers that appear as installed apps but only
-# download the actual package on first launch via `nix shell` or `nix-store --realise`.
+# download the actual package on first launch via `nix build` or `nix-store --realise`.
 #
 # Key feature: Automatically detects executable names from nixpkgs metadata.
 # Example: obs-studio -> "obs", discord -> "discord", vscode -> "code"
@@ -32,14 +32,14 @@
 #   Benefits:
 #   1. CI/CD compatibility - no derivation references at evaluation time
 #   2. Icons work regardless of user's DE icon theme (e.g., Yaru lacks Spotify)
-#   3. Minimal closure size (~5KB per wrapper, even with icons)
+#   3. Minimal closure size (35 to 50 KiB per wrapper, including the icon)
 #
 #   The desktop file gets an absolute path to the copied icon in the output.
 #
 # Security:
-#   - Free packages: Use pure `nix shell` (no environment variable influence)
+#   - Free packages: Evaluated in pure mode (no environment variable influence)
 #   - Unfree packages: Require explicit opt-in via `allowUnfree = true`
-#   - GC roots: Created automatically to prevent unexpected re-downloads
+#   - GC roots: Only created with `gcRoot = true`
 #
 # Note for overlay/library users:
 #   The wrapper script uses `notify-send` for download notifications.
@@ -51,6 +51,9 @@
   lib,
   iconThemePackage ? pkgs.papirus-icon-theme,
   iconThemeName ? "Papirus-Dark",
+  # false: desktop entries name their icon and the desktop has to find it. No icon
+  # theme is needed to build them.
+  resolveIcons ? true,
 }:
 
 let
@@ -95,6 +98,17 @@ let
     # Force evaluation of all segment validations
     builtins.seq (builtins.deepSeq validatedSegments validatedSegments) pname;
 
+  # The ID may be given with or without the .desktop suffix
+  validateDesktopId =
+    desktopId:
+    let
+      id = lib.removeSuffix ".desktop" desktopId;
+    in
+    assert lib.assertMsg (
+      builtins.match "[^-/[:space:]][^/[:space:]]*" id != null
+    ) "deferred-apps: desktopId must be a file name without spaces (got: '${desktopId}')";
+    id;
+
   # ===========================================================================
   # Metadata Extraction (from nixpkgs, no build required)
   # ===========================================================================
@@ -135,7 +149,9 @@ let
 
   # Extract mainProgram from package meta (e.g., obs-studio -> "obs")
   # This is evaluated lazily - no package build is triggered
-  getMainProgram = pname: (requirePackage pname).meta.mainProgram or pname;
+  # Without mainProgram, the last part of a nested name is the better guess:
+  # kdePackages.kate -> "kate"
+  getMainProgram = pname: (requirePackage pname).meta.mainProgram or (lib.last (parsePname pname));
 
   # Extract description from package meta
   getDescription =
@@ -251,9 +267,181 @@ let
       (lib.concatStringsSep " ")
     ];
 
+  # NAME="value" for a shell script. The shell does not expand anything in value.
+  toShellAssignment =
+    name: value:
+    let
+      escaped = lib.escape [ "\\" "\"" "$" "`" ] value;
+    in
+    ''${name}="${escaped}"'';
+
+  # builtins.toJSON for one attribute set. It would turn a set with an `outPath`
+  # into nothing but that path.
+  toJSONObject =
+    attrs:
+    "{${
+      lib.concatStringsSep "," (
+        lib.mapAttrsToList (name: value: "${builtins.toJSON name}:${builtins.toJSON value}") attrs
+      )
+    }}";
+
+  # Category of apps that do not set one. The category of the real package is
+  # unknown without downloading it. "Utility" is one of the registered main
+  # categories, which menus need to place an entry.
+  defaultCategories = [ "Utility" ];
+
+  # ===========================================================================
+  # Desktop Entries
+  # ===========================================================================
+
+  # Text as a value of a desktop entry: always one line, backslashes escaped
+  toDesktopString =
+    text:
+    lib.trim (
+      lib.replaceStrings [ "\\" "\r\n" "\n" "\r" "\t" ] [ "\\\\" " " " " " " " " ] (toString text)
+    );
+
+  # The reverse, for values that come from a desktop entry
+  fromDesktopString = lib.replaceStrings [ "\\\\" "\\s" "\\n" "\\t" "\\r" ] [ "\\" " " " " " " " " ];
+
+  # Desktop entries separate the values of a list with semicolons
+  validateDesktopList =
+    option: values:
+    let
+      invalid = lib.filter (lib.hasInfix ";") values;
+    in
+    assert lib.assertMsg (invalid == [ ])
+      "deferred-apps: ${option} cannot contain ';', use one list item for each value (got: '${lib.head invalid}')";
+    values;
+
+  # Arguments for an Exec line. Field codes such as %U keep their meaning.
+  toExecArgs = lib.concatMapStrings (
+    arg:
+    assert lib.assertMsg (
+      builtins.match "([^%]|%[%fFuUick])*" arg != null
+    ) "deferred-apps: write '%%' for a percent sign in the args of an action (got: '${arg}')";
+    " "
+    + (
+      if builtins.match "[A-Za-z0-9%@_+=:,./-]+" arg != null then
+        arg
+      else
+        toDesktopString ''"${lib.escape [ "\\" "\"" "$" "`" ] arg}"''
+    )
+  );
+
+  # Text of a desktop entry -> { <section> = { <key> = <raw value>; }; }
+  # Translated keys such as Name[de] are left out.
+  parseDesktopEntry =
+    text:
+    (lib.foldl'
+      (
+        acc: line:
+        let
+          parts = lib.splitString "=" line;
+          key = lib.trim (lib.head parts);
+        in
+        if lib.hasPrefix "[" line then
+          acc // { section = lib.removeSuffix "]" (lib.removePrefix "[" (lib.trim line)); }
+        else if lib.length parts < 2 || lib.hasPrefix "#" line || lib.hasInfix "[" key then
+          acc
+        else
+          acc
+          // {
+            sections = acc.sections // {
+              ${acc.section} = (acc.sections.${acc.section} or { }) // {
+                ${key} = lib.trim (lib.concatStringsSep "=" (lib.tail parts));
+              };
+            };
+          }
+      )
+      {
+        section = "";
+        sections = { };
+      }
+      (lib.splitString "\n" text)
+    ).sections;
+
+  # The desktop entry that a package generates with makeDesktopItem, parsed.
+  # Its text is known at evaluation, so nothing is built or downloaded.
+  #
+  # Some packages have entries for several programs, so this prefers the one
+  # that starts exe. Returns { } if it is not clear which entry is the right one,
+  # and for packages that ship their desktop entry in another way.
+  getDesktopEntry =
+    exe: pkg:
+    let
+      items = lib.toList (pkg.desktopItems or [ ]) ++ lib.toList (pkg.desktopItem or [ ]);
+      texts = map (item: builtins.unsafeDiscardStringContext item.text) (
+        lib.filter (item: lib.isAttrs item && lib.isString (item.text or null)) items
+      );
+      # Some packages have more entries, such as a hidden one for a URL scheme
+      visible = lib.filter (
+        entry: entry ? "Desktop Entry" && (entry."Desktop Entry".NoDisplay or "false") != "true"
+      ) (map parseDesktopEntry texts);
+      result = builtins.tryEval (builtins.deepSeq visible visible);
+      entries = if result.success then result.value else [ ];
+      startsExe = entry: getExecArgs exe (entry."Desktop Entry".Exec or "") != null;
+      fallback = if lib.length entries == 1 then lib.head entries else { };
+    in
+    lib.findFirst startsExe fallback entries;
+
+  # The arguments after the program of an Exec line, or null if the line starts
+  # another program than exe
+  getExecArgs =
+    exe: exec:
+    let
+      words = lib.splitString " " exec;
+    in
+    if baseNameOf (lib.head words) == exe then
+      lib.concatMapStrings (word: " ${word}") (lib.tail words)
+    else
+      null;
+
   # ===========================================================================
   # Build-time Icon Resolution
   # ===========================================================================
+
+  # Directory of the icon theme.
+  #
+  # The Papirus package depends on GTK, Qt and Python, which would be about 170 MiB
+  # to download before the first launcher can be built. It only moves its source to
+  # share/icons, so take the icons from the source. A changed package (other folder
+  # colors, patches, ...) is used as it is, like every other theme.
+  iconThemePath =
+    let
+      attrs = iconThemePackage.drvAttrs or { };
+      isStep =
+        name:
+        builtins.match "pre[A-Z].*|post[A-Z].*|.*Phases?|patches|sourceRoot|buildCommand" name != null;
+      steps = lib.filter (
+        name:
+        isStep name
+        && !lib.elem attrs.${name} [
+          null
+          ""
+          [ ]
+        ]
+      ) (lib.attrNames attrs);
+      isPlainCopy =
+        # It can also be the path of a package
+        lib.isDerivation iconThemePackage
+        && lib.getName iconThemePackage == "papirus-icon-theme"
+        && lib.isDerivation (iconThemePackage.src or null)
+        # A directory, not an archive that has to be unpacked
+        && lib.elem (iconThemePackage.src.outputHashMode or "flat") [
+          "recursive"
+          "nar"
+        ]
+        && steps == [ "installPhase" ]
+        && builtins.match ".*\n *mv [^\n]*Papirus\\* \\$out/share/icons\n.*" attrs.installPhase != null
+        && !lib.hasInfix "papirus-folders -" attrs.installPhase;
+    in
+    if !resolveIcons then
+      ""
+    else if isPlainCopy then
+      "${iconThemePackage.src}/${iconThemeName}"
+    else
+      "${iconThemePackage}/share/icons/${iconThemeName}";
 
   # Icon sizes to search, in order of preference
   # 64x64 is ideal for app launchers, scalable SVGs are good too
@@ -268,7 +456,7 @@ let
   # Two modes of operation:
   #
   # MODE 1: By package name (pname)
-  #   Looks up the package in the module's nixpkgs and uses `nix shell` at runtime.
+  #   Looks up the package in the module's nixpkgs and uses `nix build` at runtime.
   #   Best for: Simple cases where you want packages from the default nixpkgs.
   #
   #   Required:
@@ -290,12 +478,39 @@ let
   #   desktopName           - display name (generated from pname)
   #   description           - app description (from meta.description)
   #   icon                  - icon name or path for desktop entry (auto-resolved from theme)
-  #   categories            - freedesktop.org categories (defaults to ["Application"])
-  #   flakeRef              - flake reference for nix shell (only used with pname, defaults to "nixpkgs")
+  #   categories            - freedesktop.org categories (defaults to those of the package, or ["Utility"])
+  #   mimeTypes             - file types and URL schemes the app can open
+  #   keywords              - extra search terms for the launcher
+  #   actions               - right-click actions: { <id> = { name = "..."; args = [ "..." ]; }; }
+  #   startupWMClass        - window class of the app, to group its windows (defaults to exe)
+  #   desktopId             - name of the .desktop file (defaults to pname)
+  #   flakeRef              - flake reference for nix build (only used with pname, defaults to "nixpkgs")
   #   createTerminalCommand - create terminal command symlink (defaults to true)
   #   allowUnfree           - allow unfree packages (enables --impure for pname mode, defaults to false)
   #   gcRoot                - create GC root to prevent garbage collection (defaults to false)
   #   cliOnly               - skip desktop file and icon generation (defaults to false)
+  #   keepDrv               - keep the .drv closure of the package, so that it can be built again
+  #                           after a garbage collection (only used with package, defaults to false)
+  #
+  # Optional (downloads):
+  #   offline               - never download, only start what is there. Setting
+  #                           DEFERRED_APPS_OFFLINE=1 at runtime does the same (defaults to false)
+  #   preDownloadCheck      - shell command that must exit 0 before a download. It gets
+  #                           DEFERRED_APP_NAME and DEFERRED_APP_PATH (defaults to null)
+  #   confirmDownload       - "never", or "ask" before each download (defaults to "never").
+  #                           Looking up the size contacts the binary cache; use
+  #                           preDownloadCheck to control that, too
+  #   minFreeSpaceMb        - refuse a download that would leave less free space (defaults to 0, off)
+  #
+  # Optional (notifications):
+  #   notificationDetail    - "full", or "generic" to leave out the name and icon of the app
+  #                           (defaults to "full"). This only changes what is on the screen: logs,
+  #                           the Nix store and network traffic still show which app was started
+  #
+  # Desktop entry:
+  #   If the package generates its desktop entry with makeDesktopItem, the name,
+  #   file types, actions etc. are taken from there unless set explicitly. That
+  #   data is available at evaluation, without downloading the package.
   #
   # Icon Resolution:
   #   Icons are resolved at BUILD TIME to absolute paths from the configured
@@ -312,7 +527,12 @@ let
       desktopName ? null,
       description ? null,
       icon ? null,
-      categories ? [ "Application" ],
+      categories ? null,
+      mimeTypes ? null,
+      keywords ? null,
+      actions ? null,
+      startupWMClass ? null,
+      desktopId ? null,
       flakeRef ? "nixpkgs",
       createTerminalCommand ? true,
       allowUnfree ? false,
@@ -321,7 +541,24 @@ let
       notificationBody ? null,
       showNotification ? true,
       cliOnly ? null,
+      offline ? false,
+      preDownloadCheck ? null,
+      confirmDownload ? "never",
+      minFreeSpaceMb ? 0,
+      notificationDetail ? "full",
+      keepDrv ? false,
     }:
+    assert lib.assertOneOf "deferred-apps: confirmDownload" confirmDownload [
+      "never"
+      "ask"
+    ];
+    assert lib.assertOneOf "deferred-apps: notificationDetail" notificationDetail [
+      "full"
+      "generic"
+    ];
+    assert lib.assertMsg (
+      builtins.isInt minFreeSpaceMb && minFreeSpaceMb >= 0
+    ) "deferred-apps: minFreeSpaceMb must be a whole number of at least 0";
     let
       cliOnlyBool = if cliOnly == null then false else cliOnly;
       showNotificationBool = if showNotification == null then true else showNotification;
@@ -364,6 +601,8 @@ let
       #
       # CRITICAL: We store paths as PLAIN STRINGS (no Nix context).
       # This keeps .drv files OUT of the system closure entirely!
+      # The exception is keepDrv: it makes the .drv and everything needed to build
+      # it part of the closure, but not the outputs, so nothing is built early.
       #
       # How it works at runtime:
       # 1. nix-store -r <outPath> fetches from binary cache (works for nixpkgs)
@@ -375,8 +614,11 @@ let
       #
       # This is a major improvement over the previous appendContext approach which
       # pulled ALL transitive .drv files into the system closure.
-      pkgDrvPath = if hasPackage then builtins.unsafeDiscardStringContext package.drvPath else "";
-      pkgOutPath = if hasPackage then builtins.unsafeDiscardStringContext package.outPath else "";
+      #
+      # Multi-output packages can keep their executables in the "bin" output, so
+      # use the same output as lib.getExe. An output picked by the user is kept.
+      pkgDrvPath = builtins.unsafeDiscardStringContext package.drvPath;
+      pkgOutPath = builtins.unsafeDiscardStringContext (lib.getBin package).outPath;
 
       # ===========================================================================
       # Pname Mode: Lookup by attribute name
@@ -411,264 +653,256 @@ let
       # Normalized to lowercase for Unix convention
       terminalCommand = lib.toLower finalExe;
 
-      # Desktop name generation
-      finalDesktopName = if desktopName != null then desktopName else toDisplayName validatedPname;
+      # ===========================================================================
+      # Desktop Entry
+      # ===========================================================================
+
+      sourcePackage = if hasPackage then package else getPackage validatedPname;
+      sourceEntry =
+        if cliOnlyBool || sourcePackage == null then { } else getDesktopEntry finalExe sourcePackage;
+      sourceMain = sourceEntry."Desktop Entry" or { };
+      sourceText =
+        key: if sourceMain.${key} or "" == "" then null else fromDesktopString sourceMain.${key};
+      sourceList =
+        key:
+        map fromDesktopString (lib.filter (x: x != "") (lib.splitString ";" (sourceMain.${key} or "")));
+      # The first value that is not null
+      firstOf = values: lib.findFirst (value: value != null) null values;
+
+      # An app the user renamed (spotify-unstable) needs a name of its own
+      isRenamed = pnameOverride != null && hasPackage && pnameOverride != pkgPname;
+      finalDesktopName = firstOf [
+        desktopName
+        (if isRenamed then null else sourceText "Name")
+        (toDisplayName validatedPname)
+      ];
+
+      finalDesktopId = validateDesktopId (if desktopId != null then desktopId else validatedPname);
+
+      desktopExec = "@out@/libexec/deferred-${validatedPname}";
+      sourceExecArgs = getExecArgs finalExe (sourceMain.Exec or "");
+      finalMimeTypes =
+        if mimeTypes != null then validateDesktopList "mimeTypes" mimeTypes else sourceList "MimeType";
+      # An app that opens files or URLs has to receive them
+      desktopExecArgs =
+        if sourceExecArgs == null then
+          " %U"
+        else if mimeTypes != null && !lib.hasInfix "%" sourceExecArgs then
+          "${sourceExecArgs} %U"
+        else
+          sourceExecArgs;
+
+      sourceActions = lib.filterAttrs (_: action: action != null) (
+        lib.genAttrs (sourceList "Actions") (
+          id:
+          let
+            action = sourceEntry."Desktop Action ${id}" or { };
+            args = getExecArgs finalExe (action.Exec or "");
+          in
+          if args == null || !(action ? Name) then
+            null
+          else
+            {
+              name = action.Name;
+              exec = desktopExec + args;
+            }
+        )
+      );
+      finalActions =
+        if actions != null then
+          lib.mapAttrs (_: action: {
+            name = toDesktopString action.name;
+            exec = desktopExec + toExecArgs (action.args or [ ]);
+          }) actions
+        else
+          sourceActions;
 
       # Security: Check unfree status
       # For package mode: unfree packages work directly (no --impure needed for nix-store --realise)
       # For pname mode: unfree packages need --impure with NIXPKGS_ALLOW_UNFREE
       needsImpure = if hasPackage then false else (packageIsUnfree && allowUnfree);
 
-      # Icon name to search for
-      iconName = if icon != null then icon else validatedPname;
-      iconNameFallback = finalExe;
-      iconIsAbsolutePath = icon != null && lib.hasPrefix "/" icon;
+      # A path literal (./icon.png) is copied to the store
+      iconText = if builtins.isPath icon then "${icon}" else icon;
+      iconIsAbsolutePath = icon != null && lib.hasPrefix "/" iconText;
+      sourceIcon = sourceText "Icon";
+      # Icon names to search for, best first
+      iconNames =
+        if icon != null then
+          [
+            iconText
+            finalExe
+          ]
+        else
+          lib.unique (
+            lib.optional (sourceIcon != null && !lib.hasInfix "/" sourceIcon) sourceIcon
+            ++ [
+              validatedPname
+              finalExe
+            ]
+          );
+
+      # ===========================================================================
+      # Manifest
+      # ===========================================================================
+
+      # What other programs can know about this app without running its wrapper,
+      # also installed as share/deferred-apps/apps.d/<name>.json. Changing or
+      # removing a field needs a new schema number. Fields that do not apply are
+      # null. No string carries context, so neither the package nor its .drv file
+      # enters the closure of a user of this.
+      manifest =
+        lib.mapAttrs
+          (_: value: if lib.isString value then builtins.unsafeDiscardStringContext value else value)
+          {
+            schema = 1;
+            name = validatedPname;
+            displayName = finalDesktopName;
+            inherit mode gcRoot;
+            outPath = if hasPackage then pkgOutPath else null;
+            drvPath = if hasPackage then pkgDrvPath else null;
+            flakeRef = if hasPackage then null else flakeRef;
+            attr = if hasPackage then null else pname;
+            exe = finalExe;
+            desktopId = if cliOnlyBool then null else "${finalDesktopId}.desktop";
+            cliOnly = cliOnlyBool;
+          };
 
       # ===========================================================================
       # Wrapper Scripts
       # ===========================================================================
 
-      # Wrapper for PNAME mode (uses nix shell)
-      wrapperScriptPname = writeText "deferred-${validatedPname}-wrapper-pname" ''
-            #!/usr/bin/env bash
-            set -euo pipefail
-
-            PNAME="@pname@"
-            FLAKE_REF="@flakeRef@"
-        EXE="@exe@"
-        ICON="@icon@"
-        NEEDS_IMPURE="@needsImpure@"
-        GC_ROOT="@gcRoot@"
-        SHOW_NOTIFICATION="@showNotification@"
-        NOTIFICATION_TITLE="@notificationTitle@"
-        NOTIFICATION_BODY="@notificationBody@"
-
-        # GC root directory for this user
-        GC_ROOT_DIR="''${XDG_DATA_HOME:-$HOME/.local/share}/deferred-apps/gcroots"
-
-          # Show notification (only if not already cached)
-          maybe_notify() {
-            if [ "$SHOW_NOTIFICATION" != "1" ]; then
-              return
-            fi
-            if [ "$GC_ROOT" = "1" ] && [ -L "$GC_ROOT_DIR/$PNAME" ]; then
-              return
-            fi
-            if command -v notify-send &>/dev/null; then
-              local title="$NOTIFICATION_TITLE"
-              local body="$NOTIFICATION_BODY"
-              # Substitute {app} with actual app name
-              title="''${title//\{app\}/$PNAME}"
-              body="''${body//\{app\}/$PNAME}"
-              notify-send \
-                --app-name="Deferred Apps" \
-                --urgency=low \
-                --icon="$ICON" \
-                "$title" \
-                "$body" &
-            fi
+      # The scripts live in ./wrappers, see ./wrappers/prelude.sh for how the
+      # parts fit together. Everything the scripts need to know is passed as a
+      # shell variable; to add an option, add a variable here. The scripts see it
+      # with the prefix _deferred_, see ./wrappers/common.sh.
+      # Unlike the other values, preDownloadCheck may refer to store paths. They
+      # become dependencies of the wrapper.
+      wrapperConfig = {
+        PNAME = validatedPname;
+        EXE = finalExe;
+        GC_ROOT = if gcRoot then "1" else "0";
+        SHOW_NOTIFICATION = if showNotificationBool then "1" else "0";
+        NOTIFICATION_TITLE = if notificationTitle != null then notificationTitle else "Starting {app}...";
+        NOTIFICATION_BODY =
+          if notificationBody != null then
+            notificationBody
+          else
+            "Downloading application (first run only)...";
+        NOTIFICATION_DETAIL = notificationDetail;
+        OFFLINE = if offline then "1" else "0";
+        PRE_DOWNLOAD_CHECK = if preDownloadCheck == null then "" else toString preDownloadCheck;
+        CONFIRM_DOWNLOAD = confirmDownload;
+        MIN_FREE_SPACE_MB = toString minFreeSpaceMb;
+      }
+      // (
+        if hasPackage then
+          # Strategy for fetching the package:
+          # 1. nix-store -r <OUT_PATH> - fetches from binary cache (fast!)
+          # 2. If that fails and the .drv exists locally, nix-store --realise <DRV_PATH>
+          # 3. If both fail, show a helpful error
+          {
+            DRV_PATH = if keepDrv then builtins.unsafeDiscardOutputDependency package.drvPath else pkgDrvPath;
+            OUT_PATH = pkgOutPath;
           }
-
-            # Ensure package is downloaded and create GC root
-            ensure_downloaded() {
-              local build_args=("$FLAKE_REF#$PNAME" "--no-link" "--print-out-paths")
-
-              if [ "$NEEDS_IMPURE" = "1" ]; then
-                export NIXPKGS_ALLOW_UNFREE=1
-                build_args=("--impure" "''${build_args[@]}")
-              fi
-
-              local store_path
-              store_path=$(nix build "''${build_args[@]}" 2>/dev/null) || return 0
-
-              if [ "$GC_ROOT" = "1" ] && [ -n "$store_path" ]; then
-                mkdir -p "$GC_ROOT_DIR"
-                nix-store --add-root "$GC_ROOT_DIR/$PNAME" --indirect -r "$store_path" &>/dev/null || true
-              fi
-            }
-
-            maybe_notify
-            ensure_downloaded
-
-            if [ "$NEEDS_IMPURE" = "1" ]; then
-              export NIXPKGS_ALLOW_UNFREE=1
-              exec nix shell --impure "$FLAKE_REF#$PNAME" --command "$EXE" "$@"
-            else
-              exec nix shell "$FLAKE_REF#$PNAME" --command "$EXE" "$@"
-            fi
-      '';
-
-      # Wrapper for PACKAGE mode (uses nix-store -r with output path)
-      #
-      # Strategy for fetching the package:
-      # 1. Try nix-store -r <outPath> - fetches from binary cache (fast!)
-      # 2. If fails and .drv exists locally, try nix-store --realise <drvPath>
-      # 3. If both fail, show helpful error
-      #
-      # This approach keeps .drv files OUT of the system closure while still
-      # supporting packages from binary caches (most common case).
-      #
-      # Note on multi-output packages:
-      # This assumes the binary is in $out/bin/. For packages with multiple outputs
-      # where the binary is in a different output (rare), users can override with
-      # the `exe` option providing a path relative to the package or use pname mode.
-      wrapperScriptPackage = writeText "deferred-${validatedPname}-wrapper-package" ''
-          #!/usr/bin/env bash
-          set -euo pipefail
-
-        PNAME="@pname@"
-        DRV_PATH="@drvPath@"
-        OUT_PATH="@outPath@"
-        EXE="@exe@"
-        ICON="@icon@"
-        GC_ROOT="@gcRoot@"
-        SHOW_NOTIFICATION="@showNotification@"
-        NOTIFICATION_TITLE="@notificationTitle@"
-        NOTIFICATION_BODY="@notificationBody@"
-
-        # GC root directory for this user
-        GC_ROOT_DIR="''${XDG_DATA_HOME:-$HOME/.local/share}/deferred-apps/gcroots"
-
-          # Check if package is already available (cached or realized)
-          is_available() {
-            # If GC root is enabled and exists, package is available
-            if [ "$GC_ROOT" = "1" ] && [ -L "$GC_ROOT_DIR/$PNAME" ]; then
-              return 0
-            fi
-            # Otherwise check if output directory exists in store
-            [ -d "$OUT_PATH" ]
+        else
+          {
+            FLAKE_REF = flakeRef;
+            NEEDS_IMPURE = if needsImpure then "1" else "0";
           }
+      );
 
-          # Show notification (only if not already available)
-          maybe_notify() {
-            if [ "$SHOW_NOTIFICATION" != "1" ]; then
-              return
-            fi
-            if is_available; then
-              return
-            fi
-            if command -v notify-send &>/dev/null; then
-              local title="$NOTIFICATION_TITLE"
-              local body="$NOTIFICATION_BODY"
-              # Substitute {app} with actual app name
-              title="''${title//\{app\}/$PNAME}"
-              body="''${body//\{app\}/$PNAME}"
-              notify-send \
-                --app-name="Deferred Apps" \
-                --urgency=low \
-                --icon="$ICON" \
-                "$title" \
-                "$body" &
-            fi
-          }
-
-          # Ensure package is realized - tries multiple strategies
-          ensure_realized() {
-            if [ -d "$OUT_PATH" ]; then
-              return 0
-            fi
-
-            # Strategy 1: Try to fetch output directly from binary cache
-            # This works for all packages in cache.nixos.org (most nixpkgs packages)
-            if nix-store -r "$OUT_PATH" >/dev/null 2>&1; then
-              return 0
-            fi
-
-            # Strategy 2: If .drv exists locally (from evaluation), use it
-            # This works for packages built locally or with custom overlays
-            if [ -n "$DRV_PATH" ] && [ -f "$DRV_PATH" ]; then
-              if nix-store --realise "$DRV_PATH" >/dev/null; then
-                return 0
-              fi
-            fi
-
-            # Both strategies failed
-            echo "deferred-apps: Failed to fetch $PNAME" >&2
-            echo "" >&2
-            echo "The package output ($OUT_PATH) is not available from binary caches," >&2
-            echo "and the derivation file is not available locally." >&2
-            echo "" >&2
-            echo "This can happen with:" >&2
-            echo "  - Packages from custom overlays" >&2
-            echo "  - Packages modified locally" >&2
-            echo "  - Private packages not in public caches" >&2
-            echo "" >&2
-            echo "Solutions:" >&2
-            echo "  1. Build the package once: nix build nixpkgs#$PNAME" >&2
-            echo "  2. Use 'apps' option instead of 'packages' for this package" >&2
-            echo "  3. Set up your own binary cache" >&2
-            exit 1
-          }
-
-          maybe_notify
-          ensure_realized
-
-          # Create GC root if enabled and not already present
-          if [ "$GC_ROOT" = "1" ] && [ ! -L "$GC_ROOT_DIR/$PNAME" ]; then
-            mkdir -p "$GC_ROOT_DIR"
-            nix-store --add-root "$GC_ROOT_DIR/$PNAME" --indirect -r "$OUT_PATH" &>/dev/null || true
-          fi
-
-          # Run the application directly from the store path
-          # Note: Assumes binary is in $out/bin/. For multi-output packages where
-          # the binary is in a different output, use the exe option with a full path.
-          exec "$OUT_PATH/bin/$EXE" "$@"
-      '';
-
-      # Select the right wrapper based on mode
-      wrapperScript = if hasPackage then wrapperScriptPackage else wrapperScriptPname;
+      # @icon@ is replaced at build time, when the icon is resolved
+      wrapperScript = writeText "deferred-${validatedPname}-wrapper-${mode}" (
+        lib.concatStringsSep "\n" [
+          "#!/bin/sh"
+          (builtins.readFile ./wrappers/prelude.sh)
+          (lib.concatLines (
+            lib.mapAttrsToList (name: toShellAssignment "_deferred_${name}") wrapperConfig
+            ++ [ ''_deferred_ICON="@icon@"'' ]
+          ))
+          (builtins.readFile ./wrappers/common.sh)
+          (builtins.readFile (if hasPackage then ./wrappers/package.sh else ./wrappers/pname.sh))
+        ]
+      );
 
       # Create the .desktop file
       desktopItem = makeDesktopItem {
-        name = validatedPname;
-        exec = "@out@/libexec/deferred-${validatedPname} %U";
+        name = finalDesktopId;
+        exec = desktopExec + desktopExecArgs;
         icon = "@icon@";
-        comment = finalDescription;
-        desktopName = finalDesktopName;
-        inherit categories;
-        terminal = false;
+        comment = toDesktopString (firstOf [
+          description
+          (sourceText "Comment")
+          finalDescription
+        ]);
+        desktopName = toDesktopString finalDesktopName;
+        genericName = if sourceText "GenericName" == null then null else sourceMain.GenericName;
+        categories =
+          if categories != null then
+            validateDesktopList "categories" categories
+          else if sourceList "Categories" != [ ] then
+            sourceList "Categories"
+          else
+            defaultCategories;
+        mimeTypes = finalMimeTypes;
+        keywords = map toDesktopString (
+          if keywords != null then validateDesktopList "keywords" keywords else sourceList "Keywords"
+        );
+        actions = finalActions;
+        # A terminal program started without a terminal would be invisible
+        terminal = sourceMain.Terminal or "false" == "true";
         startupNotify = true;
-        startupWMClass = finalExe;
+        startupWMClass = toDesktopString (firstOf [
+          startupWMClass
+          (sourceText "StartupWMClass")
+          finalExe
+        ]);
       };
 
       # Validation: unfree check for pname mode
     in
     assert lib.assertMsg (hasPackage || !packageIsUnfree || allowUnfree)
       "deferred-apps: Package '${validatedPname}' is unfree. Set 'allowUnfree = true' to enable it (uses --impure).";
+    assert lib.assertMsg (!createTerminalCommand || !lib.hasInfix "/" finalExe)
+      "deferred-apps: The executable '${finalExe}' of '${validatedPname}' contains '/', so it cannot be a terminal command. Set 'exe' to a plain name or 'createTerminalCommand = false'.";
     runCommand "deferred-${validatedPname}"
       (
         (lib.optionalAttrs (!cliOnlyBool) { inherit desktopItem; })
         // {
           inherit
             validatedPname
-            finalExe
             wrapperScript
             terminalCommand
+            finalExe
+            finalDesktopId
             mode # Force evaluation of mode (triggers validation assertions)
             ;
-          # Mode-specific variables
-          isPackageMode = if hasPackage then "1" else "";
-          flakeRef = if hasPackage then "" else flakeRef;
-          drvPath = pkgDrvPath;
-          outPath = pkgOutPath;
-          # Common variables
-          iconThemePath = if cliOnlyBool then "" else "${iconThemePackage}/share/icons/${iconThemeName}";
+          iconThemePath = if cliOnlyBool then "" else iconThemePath;
           iconSizes = iconSizesList;
-          userIcon = if iconIsAbsolutePath then icon else "";
+          userIcon = if iconIsAbsolutePath then iconText else "";
           createTerminal = if createTerminalCommand then "1" else "";
-          needsImpureStr = if needsImpure then "1" else "0";
-          gcRootStr = if gcRoot then "1" else "0";
-          inherit iconName iconNameFallback;
-          # Notification variables
-          showNotificationStr = if showNotificationBool then "1" else "0";
-          notificationTitleValue =
-            if notificationTitle != null then notificationTitle else "Starting {app}...";
-          notificationBodyValue =
-            if notificationBody != null then
-              notificationBody
-            else
-              "Downloading application (first run only)...";
+          # One name per line
+          iconNames = lib.concatLines iconNames;
           cliOnlyStr = if cliOnlyBool then "1" else "";
+          manifestJson = toJSONObject manifest;
+
+          meta = {
+            description = toDesktopString finalDescription;
+            # A real installation of the same app wins over the wrapper, in any
+            # order and without a file collision
+            priority = lib.meta.defaultPriority + 5;
+          }
+          // lib.optionalAttrs (sourcePackage != null && sourcePackage ? meta.homepage) {
+            inherit (sourcePackage.meta) homepage;
+          }
+          // lib.optionalAttrs createTerminalCommand { mainProgram = terminalCommand; };
+
+          # The manifest, for other Nix code. `package` is the real package, or
+          # null in pname mode; using it as a string pulls it into the closure.
+          passthru.deferred = manifest // {
+            inherit package;
+          };
         }
       )
       ''
@@ -686,7 +920,9 @@ let
             done
           done
 
-          found=$(find "$iconThemePath" \( -name "$icon_name.svg" -o -name "$icon_name.png" \) -print -quit 2>/dev/null)
+          # Themes order their directories differently, for example apps/64.
+          # Only app icons count: "bottom" is also the name of a toolbar arrow.
+          found=$(find -L "$iconThemePath" -path '*/apps/*' \( -name "$icon_name.svg" -o -name "$icon_name.png" \) 2>/dev/null | sort | sed -n 1p)
           if [ -n "$found" ]; then
             printf '%s\n' "$found"
             return 0
@@ -705,75 +941,66 @@ let
         if [ -n "$cliOnlyStr" ]; then
           :
         elif [ -n "$userIcon" ]; then
-          # User provided absolute path - use as-is (they control the dependency)
-          RESOLVED_ICON="$userIcon"
+          if [[ "$userIcon" == "$NIX_STORE"/* && -f "$userIcon" ]]; then
+            # Copy it, a reference would add the whole package of the icon
+            iconFile=$(basename "$userIcon")
+            case "$iconFile" in
+              *.*) RESOLVED_ICON="$out/share/icons/$validatedPname.''${iconFile##*.}" ;;
+              *) RESOLVED_ICON="$out/share/icons/$validatedPname" ;;
+            esac
+            cp "$userIcon" "$RESOLVED_ICON"
+          else
+            # Outside the store the path only has to exist at runtime
+            RESOLVED_ICON="$userIcon"
+          fi
+        elif [ -z "$iconThemePath" ]; then
+          RESOLVED_ICON="''${iconNames%%$'\n'*}"
         else
           # Try to find icon in theme
           THEME_ICON=""
-          if THEME_ICON=$(find_icon "$iconName"); then
-            :
-          elif THEME_ICON=$(find_icon "$iconNameFallback"); then
-            :
-          fi
+          while IFS= read -r icon_name && [ -n "$icon_name" ]; do
+            if THEME_ICON=$(find_icon "$icon_name"); then
+              break
+            fi
+          done <<<"$iconNames"
 
           if [ -n "$THEME_ICON" ]; then
             # Copy icon to our output to avoid depending on the entire theme package
-            # This reduces closure from ~1GB to ~5KB!
-            cp "$THEME_ICON" "$out/share/icons/$validatedPname.svg"
-            RESOLVED_ICON="$out/share/icons/$validatedPname.svg"
+            # The theme would add about 1 GB to the closure, the icon a few KiB
+            # Keep the extension: desktops choose the image loader by it
+            RESOLVED_ICON="$out/share/icons/$validatedPname.''${THEME_ICON##*.}"
+            cp "$THEME_ICON" "$RESOLVED_ICON"
           else
             # No icon found - use name and hope DE can resolve it
-            echo "WARNING: Icon '$iconName' not found in theme. Desktop may show missing icon." >&2
-            RESOLVED_ICON="$iconName"
+            RESOLVED_ICON="''${iconNames%%$'\n'*}"
+            echo "WARNING: Icon '$RESOLVED_ICON' not found in theme. Desktop may show missing icon." >&2
           fi
         fi
 
         # ===========================================================================
         # Create the wrapper script
         # ===========================================================================
-        if [ -n "$isPackageMode" ]; then
-          # Package mode: substitute package-specific variables
-          substitute "$wrapperScript" "$out/libexec/deferred-$validatedPname" \
-            --replace-fail '@icon@' "$RESOLVED_ICON" \
-            --replace-fail '@pname@' "$validatedPname" \
-            --replace-fail '@drvPath@' "$drvPath" \
-            --replace-fail '@outPath@' "$outPath" \
-            --replace-fail '@exe@' "$finalExe" \
-            --replace-fail '@gcRoot@' "$gcRootStr" \
-            --replace-fail '@showNotification@' "$showNotificationStr" \
-            --replace-fail '@notificationTitle@' "$notificationTitleValue" \
-            --replace-fail '@notificationBody@' "$notificationBodyValue"
-        else
-          # Pname mode: substitute flake-specific variables
-          substitute "$wrapperScript" "$out/libexec/deferred-$validatedPname" \
-            --replace-fail '@icon@' "$RESOLVED_ICON" \
-            --replace-fail '@pname@' "$validatedPname" \
-            --replace-fail '@flakeRef@' "$flakeRef" \
-            --replace-fail '@exe@' "$finalExe" \
-            --replace-fail '@needsImpure@' "$needsImpureStr" \
-            --replace-fail '@gcRoot@' "$gcRootStr" \
-            --replace-fail '@showNotification@' "$showNotificationStr" \
-            --replace-fail '@notificationTitle@' "$notificationTitleValue" \
-            --replace-fail '@notificationBody@' "$notificationBodyValue"
-        fi
-
+        # The icon ends up between double quotes, see toShellAssignment
+        ESCAPED_ICON=$(printf '%s' "$RESOLVED_ICON" | sed 's/[\\"$`]/\\&/g')
+        substitute "$wrapperScript" "$out/libexec/deferred-$validatedPname" \
+          --replace-fail '@icon@' "$ESCAPED_ICON"
         chmod +x "$out/libexec/deferred-$validatedPname"
 
         # ===========================================================================
         # Create the .desktop file
         # ===========================================================================
         if [ -z "$cliOnlyStr" ]; then
-          cp "$desktopItem/share/applications/$validatedPname.desktop" \
-             "$out/share/applications/$validatedPname.desktop"
-
-          substitute "$out/share/applications/$validatedPname.desktop" \
-                     "$out/share/applications/$validatedPname.desktop.tmp" \
+          substitute "$desktopItem/share/applications/$finalDesktopId.desktop" \
+                     "$out/share/applications/$finalDesktopId.desktop" \
             --replace-fail '@out@' "$out" \
             --replace-fail '@icon@' "$RESOLVED_ICON"
-
-          mv "$out/share/applications/$validatedPname.desktop.tmp" \
-             "$out/share/applications/$validatedPname.desktop"
         fi
+
+        # ===========================================================================
+        # Create the manifest
+        # ===========================================================================
+        mkdir -p "$out/share/deferred-apps/apps.d"
+        printf '%s\n' "$manifestJson" > "$out/share/deferred-apps/apps.d/$validatedPname.json"
 
         # ===========================================================================
         # Create terminal command symlink (optional)
@@ -781,102 +1008,172 @@ let
         if [ -n "$createTerminal" ]; then
           mkdir -p "$out/bin"
           ln -s "$out/libexec/deferred-$validatedPname" "$out/bin/$terminalCommand"
+          # Scripts and documentation use the original spelling (Telegram)
+          if [ "$finalExe" != "$terminalCommand" ]; then
+            ln -s "$out/libexec/deferred-$validatedPname" "$out/bin/$finalExe"
+          fi
         fi
       '';
 
-  # Detect duplicate terminal commands in a list of apps
-  # Returns an error message if duplicates found, null otherwise
+  # ===========================================================================
+  # Collision Detection
+  # ===========================================================================
   #
-  # Each app in the list can be:
+  # Each app in a list can be:
   #   - A string (package name)
-  #   - An attrset with { pname?, package?, pnameOverride?, exe?, createTerminalCommand? }
+  #   - An attrset with { pname?, package?, pnameOverride?, exe?, desktopId?,
+  #     cliOnly?, createTerminalCommand? }, and `source`: where the app was
+  #     configured, for the error message
   #
-  # Note: exe can be null (from module submodule defaults), which means "auto-detect"
-  detectTerminalCollisions =
-    apps:
+  # Values can be null (from module submodule defaults), which means "auto-detect"
+
+  # What an app is called in all the places where names can clash
+  getAppNames =
+    app:
     let
-      # Get all (pname, terminalCommand, source) tuples where terminal command is enabled
-      terminalApps = builtins.filter (app: app.createTerminalCommand or true) apps;
-      terminalCommands = map (
-        app:
-        let
-          # Handle both pname and package modes
-          hasPackage = (app.package or null) != null;
-          hasPnameOverride = (app.pnameOverride or null) != null;
-          # pname for display: pnameOverride > pname > derived from package
-          pname =
-            if hasPnameOverride then
-              app.pnameOverride
-            else if hasPackage then
-              getPnameFromPackage app.package
-            else
-              app.pname or app;
-          # Get exe from: explicit > package metadata > pname lookup
-          appExe = app.exe or null;
-          exe =
-            if appExe != null then
-              appExe
-            else if hasPackage then
-              getMainProgramFromPackage app.package
-            else
-              getMainProgram pname;
-          # Terminal command is lowercase for Unix convention
-          terminalCommand = lib.toLower exe;
-          # Track source for better error messages
-          source =
-            if hasPnameOverride then
-              "extraApps (package)"
-            else if hasPackage then
-              "package"
-            else
-              "pname";
-        in
-        {
-          inherit pname terminalCommand source;
-        }
-      ) terminalApps;
+      hasPackage = (app.package or null) != null;
+      hasPnameOverride = (app.pnameOverride or null) != null;
+      # pnameOverride > pname > derived from package
+      pname =
+        if hasPnameOverride then
+          app.pnameOverride
+        else if hasPackage then
+          getPnameFromPackage app.package
+        else
+          app.pname or app;
+      # explicit > package metadata > pname lookup
+      exe =
+        if (app.exe or null) != null then
+          app.exe
+        else if hasPackage then
+          getMainProgramFromPackage app.package
+        else
+          getMainProgram pname;
+    in
+    {
+      inherit pname;
+      # The lowercase name. If the original spelling clashes, this clashes too.
+      terminalCommand = lib.toLower exe;
+      desktopId =
+        if (app.desktopId or null) != null then lib.removeSuffix ".desktop" app.desktopId else pname;
+      source =
+        app.source or (
+          if hasPnameOverride && hasPackage then
+            "extraApps (package)"
+          else if hasPackage then
+            "package"
+          else
+            "pname"
+        );
+    };
 
-      # Group by terminal command name
-      grouped = builtins.groupBy (x: x.terminalCommand) terminalCommands;
-
-      # Find duplicates
-      duplicates = lib.filterAttrs (_: v: builtins.length v > 1) grouped;
+  # List the names in `apps` that several apps share, null if there are none
+  formatDuplicates =
+    field: apps:
+    let
+      grouped = builtins.groupBy (names: names.${field}) (map getAppNames apps);
+      duplicates = lib.filterAttrs (_: names: lib.length names > 1) grouped;
+      formatApp = names: "'${names.pname}' (${names.source})";
     in
     if duplicates == { } then
       null
     else
-      let
-        # Format each app with its source type for clarity
-        formatApp = a: "'${a.pname}' (${a.source})";
-        formatDup = cmd: apps': "  '${cmd}' -> ${lib.concatMapStringsSep ", " formatApp apps'}";
-        dupList = lib.mapAttrsToList formatDup duplicates;
-      in
+      lib.concatStringsSep "\n" (
+        lib.mapAttrsToList (
+          name: names: "  '${name}' -> ${lib.concatMapStringsSep ", " formatApp names}"
+        ) duplicates
+      );
+
+  # Detect duplicate terminal commands in a list of apps
+  # Returns an error message if duplicates found, null otherwise
+  detectTerminalCollisions =
+    apps:
+    let
+      duplicates = formatDuplicates "terminalCommand" (
+        lib.filter (app: app.createTerminalCommand or true) apps
+      );
+    in
+    if duplicates == null then
+      null
+    else
       ''
         deferred-apps: Terminal command collision detected!
         Multiple packages would create the same terminal command:
-        ${lib.concatStringsSep "\n" dupList}
+        ${duplicates}
         Fix: Set 'createTerminalCommand = false' for some packages, or use 'exe' to override.
       '';
+
+  # The same for wrapper names, which also name the manifest and the GC root
+  detectNameCollisions =
+    apps:
+    let
+      duplicates = formatDuplicates "pname" apps;
+    in
+    if duplicates == null then
+      null
+    else
+      ''
+        deferred-apps: App name collision detected!
+        Multiple packages would create a wrapper with the same name:
+        ${duplicates}
+        Fix: Remove one of them, or give it a name of its own with 'extraApps.<name>.package'.
+      '';
+
+  # The same for .desktop files
+  detectDesktopCollisions =
+    apps:
+    let
+      isDesktopApp =
+        app:
+        let
+          cliOnly = app.cliOnly or null;
+        in
+        cliOnly == null || !cliOnly;
+      duplicates = formatDuplicates "desktopId" (lib.filter isDesktopApp apps);
+    in
+    if duplicates == null then
+      null
+    else
+      ''
+        deferred-apps: Desktop file collision detected!
+        Multiple packages would create the same .desktop file:
+        ${duplicates}
+        Fix: Set another 'desktopId' for one of them.
+      '';
+
+  # Returns the first error message of all checks, null if there are no
+  # collisions. Apps with the same name usually clash everywhere, so the name
+  # comes first.
+  detectCollisions =
+    apps:
+    lib.findFirst (message: message != null) null [
+      (detectNameCollisions apps)
+      (detectTerminalCollisions apps)
+      (detectDesktopCollisions apps)
+    ];
 
 in
 {
   inherit
     mkDeferredApp
     detectTerminalCollisions
+    detectCollisions
     # Export helper functions for advanced use cases
     getPnameFromPackage
     getMainProgramFromPackage
     getDescriptionFromPackage
     isDerivationUnfree
+    # Where icons are taken from, for the tests
+    iconThemePath
     ;
 
   # Create multiple deferred apps from a list of package names
-  # Validates that no terminal command collisions exist
+  # Validates that no collisions exist
   mkDeferredApps =
     pnames:
     let
       appConfigs = map (pname: { inherit pname; }) pnames;
-      collision = detectTerminalCollisions appConfigs;
+      collision = detectCollisions appConfigs;
     in
     assert lib.assertMsg (collision == null) collision;
     map (pname: mkDeferredApp { inherit pname; }) pnames;
@@ -886,7 +1183,7 @@ in
     flakeRef: pnames:
     let
       appConfigs = map (pname: { inherit pname; }) pnames;
-      collision = detectTerminalCollisions appConfigs;
+      collision = detectCollisions appConfigs;
     in
     assert lib.assertMsg (collision == null) collision;
     map (pname: mkDeferredApp { inherit pname flakeRef; }) pnames;
@@ -896,19 +1193,19 @@ in
   mkDeferredAppsAdvanced =
     appConfigs:
     let
-      collision = detectTerminalCollisions appConfigs;
+      collision = detectCollisions appConfigs;
     in
     assert lib.assertMsg (collision == null) collision;
     map mkDeferredApp appConfigs;
 
   # Create multiple deferred apps from a list of package derivations
   # This is the package-mode equivalent of mkDeferredApps
-  # Validates that no terminal command collisions exist
+  # Validates that no collisions exist
   mkDeferredPackages =
     packages:
     let
       appConfigs = map (package: { inherit package; }) packages;
-      collision = detectTerminalCollisions appConfigs;
+      collision = detectCollisions appConfigs;
     in
     assert lib.assertMsg (collision == null) collision;
     map (package: mkDeferredApp { inherit package; }) packages;

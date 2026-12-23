@@ -1,0 +1,813 @@
+# Tests of the "deferred-apps" command (../cli)
+#
+# Most tests run it on fixture manifests with fake `nix` and `nix-store`
+# commands. The fakes append their arguments to $CALLS and take their state from
+# files, one store path per line:
+#   $VALID    paths in the local store
+#   $CACHED   paths that a binary cache has
+#
+# cli-real-nix runs a real Nix on a store of its own, with a binary cache in a
+# directory. No test needs a network or the Nix daemon.
+#
+{ pkgs, helpers }:
+
+let
+  inherit (helpers) mkClosureCheck;
+
+  cli = pkgs.callPackage ../cli { };
+
+  hash = lib: lib.fixedWidthString 32 "0";
+  storePath = digit: name: "/nix/store/${hash pkgs.lib digit}-${name}";
+
+  paths = {
+    ALPHA = storePath "1" "alpha-1.0";
+    ALPHA_OLD = storePath "2" "alpha-0.9";
+    BETA = storePath "3" "beta-1.0";
+    GAMMA = storePath "4" "gamma-1.0";
+    GAMMA_MAN = storePath "5" "gamma-1.0-man";
+    SHARED = storePath "6" "shared-1.0";
+    OTHER = storePath "7" "other-1.0";
+  };
+
+  manifest =
+    args:
+    {
+      schema = 1;
+      name = "alpha";
+      displayName = "Alpha";
+      mode = "package";
+      outPath = paths.ALPHA;
+      drvPath = "/nix/store/${hash pkgs.lib "8"}-alpha-1.0.drv";
+      flakeRef = null;
+      attr = null;
+      exe = "alpha";
+      desktopId = "alpha.desktop";
+      cliOnly = false;
+      gcRoot = false;
+    }
+    // args;
+
+  gamma = {
+    name = "gamma";
+    displayName = "Gamma";
+    mode = "pname";
+    outPath = null;
+    drvPath = null;
+    flakeRef = "nixpkgs";
+    attr = "sets.gamma";
+  };
+
+  # builtins.toJSON turns a set with an outPath into just that path
+  toManifestJSON =
+    set:
+    "{${
+      pkgs.lib.concatStringsSep "," (
+        pkgs.lib.mapAttrsToList (key: value: "${builtins.toJSON key}:${builtins.toJSON value}") set
+      )
+    }}";
+
+  # A profile with one manifest for each argument
+  mkProfile =
+    manifests:
+    pkgs.linkFarm "cli-test-profile" (
+      map (args: {
+        name = "share/deferred-apps/apps.d/${args.file or (manifest args).name}.json";
+        path = pkgs.writeText "manifest.json" (
+          args.text or (toManifestJSON (manifest (removeAttrs args [ "file" ])))
+        );
+      }) manifests
+    );
+
+  # alpha and gamma have gcRoot, beta does not
+  profile = mkProfile [
+    { gcRoot = true; }
+    {
+      name = "beta";
+      outPath = paths.BETA;
+      drvPath = null;
+    }
+    (gamma // { gcRoot = true; })
+  ];
+
+  harness = ''
+    fail() {
+      echo "FAIL: $1"
+      for log in "$CALLS" stdout stderr; do
+        echo "--- $log"
+        cat -v "$log" 2>/dev/null || true
+      done
+      exit 1
+    }
+    called() { grep -qF -- "$1" "$CALLS"; }
+
+    export HOME="$PWD/home" CALLS="$PWD/calls" VALID="$PWD/valid" CACHED="$PWD/cached"
+    export NIX_STATE_DIR="$PWD/state" USER=tester
+    unset XDG_DATA_HOME XDG_STATE_HOME
+    ROOTS="$HOME/.local/share/deferred-apps/gcroots"
+    mkdir -p "$HOME" "$NIX_STATE_DIR/gcroots/auto" fakes
+    touch "$CALLS" "$VALID" "$CACHED"
+
+    cat > fakes/nix-store <<'FAKE'
+    echo "nix-store $*" >> "$CALLS"
+    root="" mode="" paths=()
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --version) echo "nix-store (Nix) 2.99"; exit ;;
+        --add-root) root="$2"; shift ;;
+        --print-invalid|--indirect|-q) ;;
+        --dry-run|--size|-qR|--check-validity) mode="$1" ;;
+        -r|--realise) mode="''${mode:--r}" ;;
+        *) paths+=("$1") ;;
+      esac
+      shift
+    done
+    [ -z "''${FAKE_NO_DAEMON:-}" ] || { echo "error: cannot connect to socket" >&2; exit 1; }
+    case "$mode" in
+      --check-validity)
+        for p in "''${paths[@]}"; do grep -qxF "$p" "$VALID" || echo "$p"; done ;;
+      -qR)
+        printf '%s\n' "''${paths[@]}" "$SHARED"
+        # flatnix's recipe mode: the launch command depends on the app
+        [ "''${paths[0]}" != "''${LAUNCH-}" ] || echo "$LAUNCHES" ;;
+      --size) for p in "''${paths[@]}"; do echo 1048576; done ;;
+      --dry-run)
+        n=0
+        for p in "''${paths[@]}"; do
+          grep -qxF "$p" "$VALID" && continue
+          if ! grep -qxF "$p" "$CACHED"; then
+            printf "don't know how to build these paths:\n  %s\n" "$p" >&2
+            exit 0
+          fi
+          n=$((n + 1))
+        done
+        echo "these $n paths will be fetched ($n.5 MiB download, $((n * 2)).0 GiB unpacked):" >&2 ;;
+      -r)
+        n=1
+        for p in "''${paths[@]}"; do
+          if ! grep -qxF "$p" "$VALID"; then
+            grep -qxF "$p" "$CACHED" || { echo "error: not in a cache" >&2; exit 1; }
+            echo "$p" >> "$VALID"
+          fi
+          if [ -n "$root" ]; then
+            link="$root"; [ "$n" = 1 ] || link="$root-$n"
+            ln -sfn "$p" "$link"
+            ln -sfn "$link" "$NIX_STATE_DIR/gcroots/auto/$(basename "$link")"
+            n=$((n + 1))
+          fi
+          echo "$p"
+        done ;;
+    esac
+    FAKE
+
+    cat > fakes/nix <<'FAKE'
+    echo "nix $* [proxy=''${https_proxy:-} unfree=''${NIXPKGS_ALLOW_UNFREE:-}]" >> "$CALLS"
+    case "$*" in
+      --version) echo "nix (Nix) 2.99" ;;
+      "config show --json"*)
+        echo '{"substitute":{"value":true},
+          "substituters":{"value":["https://user:secret@cache.example/x?token=secret"]}}' ;;
+      "store info"*) [ -z "''${FAKE_OFFLINE:-}" ] ;;
+      build*)
+        if [ -n "''${FAKE_UNFREE:-}" ] && [ -z "''${NIXPKGS_ALLOW_UNFREE:-}" ]; then
+          echo 'error: unfree, set NIXPKGS_ALLOW_UNFREE=1' >&2; exit 1
+        fi
+        [ -z "''${FAKE_EVAL_FAIL:-}" ] || { printf 'error:\n  error: no \033]0;evil\007flake\n' >&2; exit 1; }
+        case "$*" in
+          *--dry-run*)
+            printf '[{"drvPath":"%s","outputs":{"man":"%s","out":"%s"}}]\n' \
+              "/nix/store/00000000000000000000000000000009-gamma.drv" "$GAMMA_MAN" "$GAMMA" ;;
+          *) printf '%s\n' "$GAMMA" "$GAMMA_MAN" | tee -a "$VALID" ;;
+        esac ;;
+    esac
+    FAKE
+    for fake in fakes/*; do
+      { echo "#!$BASH"; cat "$fake"; } > tmp-fake
+      cat tmp-fake > "$fake"
+      chmod +x "$fake"
+    done
+    export PATH="$PWD/fakes:$PATH"
+
+    # The exit status ends up in $status
+    run() {
+      status=0
+      : > "$CALLS"
+      deferred-apps "$@" > stdout 2> stderr < /dev/null || status=$?
+    }
+    expect() { [ "$status" = "$1" ] || fail "expected exit status $1, got $status"; }
+    json() { jq -e "$1" stdout > /dev/null || fail "JSON: $1"; }
+    # A GC root like Nix makes it
+    root() {
+      mkdir -p "$ROOTS"
+      ln -sfn "$2" "$ROOTS/$1"
+      ln -sfn "$ROOTS/$1" "$NIX_STATE_DIR/gcroots/auto/$1"
+    }
+  '';
+
+  mkCliCheck =
+    name:
+    {
+      profiles ? [ profile ],
+      packages ? [ ],
+      env ? { },
+    }:
+    script:
+    pkgs.runCommand "check-${name}"
+      (
+        paths
+        // env
+        // {
+          nativeBuildInputs = [
+            cli
+            pkgs.jq
+          ]
+          ++ packages;
+        }
+      )
+      ''
+        ${harness}
+        export XDG_DATA_DIRS="${pkgs.lib.concatMapStringsSep ":" (p: "${p}/share") profiles}"
+        ${script}
+        touch "$out"
+      '';
+in
+{
+  cli-lint =
+    mkCliCheck "cli-lint"
+      {
+        packages = [
+          pkgs.python3Packages.pyflakes
+          pkgs.shellcheck-minimal
+          pkgs.zsh
+          pkgs.fish
+        ];
+      }
+      ''
+        pyflakes ${cli}/bin/deferred-apps
+        completion=${cli}/share/bash-completion/completions/deferred-apps
+        shellcheck "$completion"
+        zsh -n ${cli}/share/zsh/site-functions/_deferred-apps
+        fish --no-execute ${cli}/share/fish/vendor_completions.d/deferred-apps.fish
+
+        complete() { :; } # the bash of the build sandbox does not have it
+        compgen() { printf '%s\n' $2 | grep -- "^$4"; }
+        . "$completion"
+        COMP_WORDS=(deferred-apps fetch al) COMP_CWORD=2
+        _deferred_apps
+        [ "''${COMPREPLY[*]}" = alpha ] || fail "bash completion: ''${COMPREPLY[*]}"
+
+        run --help
+        expect 0
+        for command in status size fetch clean doctor; do
+          grep -q "$command" stdout || fail "$command is not in --help"
+          deferred-apps "$command" --help > /dev/null
+        done
+        run
+        expect 2
+        run status --bogus
+        expect 2
+      '';
+
+  # Nix itself and the full Python must stay out
+  cli-closure = mkClosureCheck "cli-closure" cli {
+    maxPaths = 10;
+    forbiddenPatterns = [
+      "-nix-[0-9]"
+      "-python3-3"
+      ".drv$"
+    ];
+  };
+
+  cli-status = mkCliCheck "cli-status" { } ''
+    run status
+    expect 0
+    grep -Eq '^alpha +not downloaded +-$' stdout || fail "alpha"
+
+    printf '%s\n' "$ALPHA" "$BETA" "$SHARED" > "$VALID"
+    root alpha "$ALPHA"
+    run list
+    expect 0
+    grep -Eq '^alpha +downloaded, protected +2.0 MiB$' stdout || fail "alpha"
+    grep -Eq '^beta +downloaded +2.0 MiB$' stdout || fail "beta"
+    grep -Eq '^gamma +not downloaded +-$' stdout || fail "gamma"
+    grep -q '^Together 3.0 MiB' stdout || fail "shared dependencies count once"
+
+    # Offline: also for the flakes that `nix --offline` would download
+    called "--offline" || fail "status must be offline"
+    called "proxy=http://127.0.0.1:9" || fail "status must be offline"
+    run status --online
+    ! called "--offline" && ! called "127.0.0.1" || fail "--online"
+
+    run status alpha --json
+    expect 0
+    json '.schema == 1 and .totalDiskSize == 2097152 and .problems == []'
+    json '.apps | length == 1'
+    json '.apps[0] | keys == ["cliOnly","desktopId","diskSize","displayName","exe","gcRoot",
+      "installable","manifest","mode","name","protected","reason","state","storePaths"]'
+    json '.apps[0] | .state == "downloaded" and .protected and .diskSize == 2097152'
+
+    # A link that Nix does not know protects nothing, nor does an old version
+    rm "$NIX_STATE_DIR/gcroots/auto/alpha"
+    run status alpha --json
+    json '.apps[0].protected == false'
+    root alpha "$ALPHA_OLD"
+    run status alpha --json
+    json '.apps[0].protected == false'
+
+    # Every output needs a root
+    printf '%s\n' "$GAMMA" "$GAMMA_MAN" >> "$VALID"
+    root gamma "$GAMMA"
+    run status gamma --json
+    json '.apps[0] | .state == "downloaded" and .protected == false'
+    root gamma-2 "$GAMMA_MAN"
+    run status gamma --json
+    json '.apps[0].protected'
+
+    FAKE_EVAL_FAIL=1 run status --json
+    expect 0
+    json '.apps[2] | .state == "unknown" and .reason == "error: no flake"'
+    FAKE_UNFREE=1 run status gamma --json
+    json '.apps[0].state == "downloaded"'
+    called "--impure" || fail "unfree apps need --impure"
+
+    run status nope
+    expect 3
+    FAKE_NO_DAEMON=1 run status
+    expect 4
+    grep -q "cannot connect" stderr || fail "error of Nix is hidden"
+  '';
+
+  # First profile wins, also over a broken manifest in a later one
+  cli-profiles =
+    mkCliCheck "cli-profiles"
+      {
+        profiles = [
+          (mkProfile [ { displayName = "First"; } ])
+          (mkProfile [
+            { displayName = "Second"; }
+            {
+              name = "beta";
+              outPath = paths.BETA;
+            }
+          ])
+        ];
+      }
+      ''
+        mkdir -p "$HOME/.nix-profile" "$HOME/.local/state/nix/profile"
+        ln -s ${profile}/share "$HOME/.nix-profile/share"
+        XDG_DATA_DIRS="relative:$XDG_DATA_DIRS:$XDG_DATA_DIRS:/missing" run status --json
+        expect 0
+        json '[.apps[].name] == ["alpha", "beta", "gamma"]'
+        json '.apps[0].displayName == "First" and .problems == []'
+
+        env -u XDG_DATA_DIRS deferred-apps __names > stdout
+        [ "$(wc -l < stdout)" = 3 ] || fail "~/.nix-profile is not searched"
+        rm "$HOME/.nix-profile/share"
+
+        # Home Manager as a NixOS module puts them here
+        mkdir -p "$HOME/.local/share"
+        ln -s ${profile}/share/deferred-apps "$HOME/.local/share/deferred-apps"
+        XDG_DATA_DIRS=/missing run status --json
+        json '.apps | length == 3'
+        rm "$HOME/.local/share/deferred-apps"
+
+        XDG_DATA_DIRS=/missing run status --json
+        expect 0
+        json '.apps == []'
+      '';
+
+  # Manifests are data from files: nothing in them may reach a path, an option or
+  # the terminal
+  cli-hostile =
+    let
+      bad = file: args: args // { inherit file; };
+    in
+    mkCliCheck "cli-hostile"
+      {
+        profiles = [
+          (mkProfile [
+            {
+              name = "good";
+              displayName = builtins.fromJSON ''"\u001b]0;pwned\u0007\u009b31m\u202eGood"'';
+              exe = builtins.fromJSON ''"\u001b[2J"'';
+              gcRoot = true;
+            }
+            (bad "traversal" { name = "../../evil"; })
+            (bad "dots" { name = ".."; })
+            (bad "-option" { name = "-option"; })
+            (bad "newline" { name = "newline\n"; })
+            (bad "mismatch" { name = "good"; })
+            (bad "out" {
+              name = "out";
+              outPath = "/etc/passwd";
+            })
+            (bad "out2" {
+              name = "out2";
+              outPath = "${paths.ALPHA}/../../etc";
+            })
+            (bad "out3" {
+              name = "out3";
+              outPath = "${paths.ALPHA}\n--delete";
+            })
+            (bad "outs" {
+              name = "outs";
+              outPaths = [ "/etc/passwd" ];
+            })
+            (bad "drv" {
+              name = "drv";
+              drvPath = "--delete";
+            })
+            (bad "ref" (
+              gamma
+              // {
+                name = "ref";
+                flakeRef = "--expr";
+              }
+            ))
+            (bad "attr" (
+              gamma
+              // {
+                name = "attr";
+                attr = "x^*";
+              }
+            ))
+            (bad "type" {
+              name = "type";
+              gcRoot = "yes";
+            })
+            (bad "schema" {
+              name = "schema";
+              schema = 2;
+            })
+            {
+              file = "syntax";
+              text = "{";
+            }
+            {
+              file = "deep";
+              text = pkgs.lib.concatStrings (builtins.genList (_: "[") 60000);
+            }
+            {
+              file = "huge";
+              text = pkgs.lib.concatStrings (builtins.genList (_: " ") 70000);
+            }
+            {
+              file = "list";
+              text = "[]";
+            }
+          ])
+        ];
+      }
+      ''
+        mkdir -p extra/deferred-apps/apps.d
+        mkfifo extra/deferred-apps/apps.d/fifo.json
+        ln -s /missing extra/deferred-apps/apps.d/dangling.json
+        touch extra/deferred-apps/apps.d/$'\e[2Jx.json'
+        export XDG_DATA_DIRS="$XDG_DATA_DIRS:$PWD/extra"
+
+        run status --json
+        expect 0
+        json '[.apps[].name] == ["good"]'
+        json '.problems | length == 21'
+        cp stdout all
+
+        echo "$ALPHA" > "$CACHED"
+        for command in status "status --json" "size --all" "size --json" "fetch --all" doctor "doctor --json"; do
+          run $command
+          cat stdout stderr >> all
+          ! called --delete && ! called --expr && ! called evil || fail "$command: bad argument"
+        done
+        if LC_ALL=C grep -q $'[\e\a\x7f\xc2\xe2]' all; then
+          cat -v all
+          fail "escape sequence in the output"
+        fi
+        [ "$(readlink "$ROOTS/good")" = "$ALPHA" ] || fail "no root for the good app"
+        [ "$(find "$HOME" -type l)" = "$ROOTS/good" ] || fail "links outside the directory"
+
+        for name in ../../evil .. /etc/passwd $'x\n' ""; do
+          run clean --yes -- "$name"
+          expect 2
+          run fetch -- "$name"
+          expect 2
+        done
+      '';
+
+  cli-size = mkCliCheck "cli-size" { } ''
+    printf '%s\n' "$ALPHA" "$GAMMA" "$GAMMA_MAN" > "$CACHED"
+    run size --json
+    expect 1
+    json '.schema == 1 and (.apps | map(.state) == ["download", "unavailable", "download"])'
+    json '.apps[0] | .downloadSize == 1572864 and .unpackedSize == 2147483648'
+    # One question for all apps: they can share dependencies
+    json '.totalDownloadSize == 3670016'
+
+    echo "$ALPHA" > "$VALID"
+    run size alpha
+    expect 0
+    grep -Eq '^alpha +downloaded +0 B +0 B$' stdout || fail "alpha"
+    run size gamma
+    expect 0
+    grep -Eq '^gamma +in a cache +2.5 MiB +4.0 GiB$' stdout || fail "gamma"
+    ! called "--offline" || fail "size asks the caches"
+    ! grep -qv -- "--dry-run\|--check-validity" "$CALLS" || fail "size must not download"
+    run size nope
+    expect 3
+    run size alpha --all
+    expect 2
+  '';
+
+  cli-fetch = mkCliCheck "cli-fetch" { } ''
+    run fetch
+    expect 2
+    [ ! -s "$CALLS" ] || fail "nothing was asked for"
+    run fetch nope alpha
+    expect 3
+    [ ! -s "$CALLS" ] || fail "nothing may happen with a wrong name"
+
+    printf '%s\n' "$ALPHA" "$BETA" > "$CACHED"
+    run fetch beta
+    expect 0
+    grep -qxF "$BETA" "$VALID" || fail "beta was not downloaded"
+    [ ! -e "$ROOTS" ] || fail "beta has no gcRoot"
+    grep -q "can remove beta" stderr || fail "should warn about garbage collection"
+
+    run fetch --all
+    expect 0
+    [ "$(readlink "$ROOTS/alpha")" = "$ALPHA" ] || fail "alpha has no root"
+    [ -L "$ROOTS/gamma" ] && [ -L "$ROOTS/gamma-2" ] || fail "gamma needs two roots"
+    run status --json
+    json '.apps | map(.protected) == [true, false, true]'
+    run fetch --all
+    expect 0
+    ! called "--add-root" || fail "nothing to do the second time"
+
+    # Repairs a root that Nix forgot
+    rm "$NIX_STATE_DIR/gcroots/auto/alpha"
+    run fetch alpha
+    called "--add-root" || fail "root should be registered again"
+
+    # One failure does not stop the others
+    printf '%s\n' "$BETA" > "$CACHED"
+    : > "$VALID"
+    run fetch alpha beta
+    expect 1
+    grep -q "not in a cache" stderr || fail "error of Nix is hidden"
+    grep -qxF "$BETA" "$VALID" || fail "beta was not downloaded"
+
+    FAKE_UNFREE=1 run fetch gamma
+    expect 0
+    grep -F -- "--impure" "$CALLS" | grep -qvF -- "--dry-run" || fail "unfree apps need --impure"
+    FAKE_EVAL_FAIL=1 run fetch gamma
+    expect 1
+  '';
+
+  # Launchers in flatnix's recipe mode need several outputs
+  cli-several-outputs =
+    mkCliCheck "cli-several-outputs"
+      {
+        profiles = [
+          (mkProfile [
+            {
+              name = "delta";
+              outPath = paths.GAMMA;
+              outPaths = [
+                paths.GAMMA_MAN
+                paths.GAMMA
+              ];
+              drvPath = null;
+            }
+          ])
+        ];
+      }
+      ''
+        printf '%s\n' "$GAMMA" "$GAMMA_MAN" > "$CACHED"
+        echo "$GAMMA" > "$VALID"
+        run status --json
+        json '.apps[0].state == "not-downloaded"'
+        run fetch delta
+        expect 0
+        grep -qxF "$GAMMA_MAN" "$VALID" || fail "the second output was not downloaded"
+        run status --json
+        json '.apps[0].state == "downloaded"'
+        json '.apps[0].storePaths | length == 2'
+      '';
+
+  cli-clean = mkCliCheck "cli-clean" { packages = [ pkgs.util-linux ]; } ''
+    links() { (cd "$ROOTS" && echo *); }
+    setup() {
+      rm -rf "$ROOTS"
+      printf '%s\n' "$ALPHA" "$ALPHA_OLD" "$BETA" "$GAMMA" "$GAMMA_MAN" "$OTHER" > "$VALID"
+      root alpha "$ALPHA"
+      root beta "$BETA"
+      root gamma "$GAMMA"
+      root gamma-2 "$GAMMA_MAN"
+      root other "$OTHER"
+      root other-2 "$OTHER"
+      echo keep > "$ROOTS/file"
+      ln -s "$HOME" "$ROOTS/foreign"
+      ln -s "$OTHER" "$HOME/outside"
+    }
+    run clean --all --yes
+    expect 0
+    setup
+    before=$(links)
+
+    run clean
+    expect 2
+    run clean alpha --all
+    expect 2
+    run clean nope --yes
+    expect 3
+
+    # Shows the links, but does not touch them without a terminal
+    run clean gamma
+    expect 2
+    grep -qF "gamma-2 -> $GAMMA_MAN" stdout || fail "links are not shown"
+    [ "$(links)" = "$before" ] || fail "removed without --yes"
+
+    run clean gamma --yes
+    expect 0
+    [ "$(links)" = "alpha beta file foreign other other-2" ] || fail "links: $(links)"
+    # An app that is not installed any more
+    run clean other --yes
+    expect 0
+    [ "$(links)" = "alpha beta file foreign" ] || fail "links: $(links)"
+    ! called "gc" && ! called "delete" || fail "must not collect garbage"
+
+    # Stale: beta has no gcRoot, other is not installed
+    setup 2>/dev/null || true
+    run clean --stale --yes
+    expect 0
+    [ "$(links)" = "alpha file foreign gamma gamma-2" ] || fail "links: $(links)"
+    root alpha "$ALPHA_OLD"
+    grep -vxF "$GAMMA_MAN" "$VALID" > tmp && cp tmp "$VALID"
+    run clean --stale --yes
+    [ "$(links)" = "file foreign gamma" ] || fail "links: $(links)"
+
+    # flatnix's recipe mode: the link leads to a launch command of the app
+    export LAUNCH="/nix/store/00000000000000000000000000000001-deferred-launch-alpha"
+    echo "$LAUNCH" >> "$VALID"
+    echo "$ALPHA" >> "$VALID"
+    root alpha "$LAUNCH"
+    export LAUNCHES="$ALPHA"
+    run clean --stale --yes
+    [ -L "$ROOTS/alpha" ] || fail "removed the link of a working launch command"
+    run status alpha
+    grep -q "protected" stdout || fail "the launch command protects the app"
+    export LAUNCHES="$ALPHA_OLD"
+    run status alpha
+    ! grep -q "protected" stdout || fail "protected by another version"
+    run clean --stale --yes
+    [ ! -L "$ROOTS/alpha" ] || fail "kept the launch command of another version"
+
+    # Without manifests, no app may look uninstalled
+    root other "$OTHER"
+    XDG_DATA_DIRS=/missing run clean --stale --yes
+    [ "$(links)" = "file foreign gamma other" ] || fail "links: $(links)"
+
+    run clean --all --yes
+    expect 0
+    [ "$(links)" = "file foreign" ] && [ -L "$HOME/outside" ] || fail "links: $(links)"
+
+    # Ask on a terminal
+    root alpha "$ALPHA"
+    echo n | script -qec "deferred-apps clean alpha" /dev/null > stdout || true
+    [ -L "$ROOTS/alpha" ] || fail "removed after a no"
+    grep -q "y/N" stdout || fail "no question"
+    echo y | script -qec "deferred-apps clean alpha" /dev/null > stdout
+    [ ! -L "$ROOTS/alpha" ] || fail "kept after a yes"
+
+    # The directory itself must not lead somewhere else
+    mv "$ROOTS" "$HOME/elsewhere"
+    ln -s "$HOME/elsewhere" "$ROOTS"
+    ln -s "$ALPHA" "$HOME/elsewhere/alpha"
+    run clean --all --yes
+    expect 1
+    [ -L "$HOME/elsewhere/alpha" ] || fail "followed a link"
+  '';
+
+  cli-doctor = mkCliCheck "cli-doctor" { } ''
+    run doctor
+    expect 0
+    ! grep -q "^error\|^warning" stdout || fail "all is well"
+    grep -q "https://cache.example/x" stdout || fail "caches are not shown"
+    ! grep -q secret stdout || fail "secret in the output"
+    ! called "store info" || fail "doctor must be offline"
+
+    run doctor --online --json
+    expect 0
+    json '.schema == 1 and .ok and (.checks | map(keys == ["id", "message", "status"]) | all)'
+    FAKE_OFFLINE=1 run doctor --online
+    expect 1
+    FAKE_NO_DAEMON=1 run doctor
+    expect 1
+    grep -q "^error *store: .*cannot connect" stdout || fail "store"
+
+    echo "$ALPHA" > "$VALID"
+    root gamma "$GAMMA"
+    root alpha "$ALPHA"
+    rm "$NIX_STATE_DIR/gcroots/auto/alpha"
+    run doctor
+    expect 0
+    grep -q "^warning *gc-roots: gamma: broken" stdout || fail "broken root"
+    grep -q "^warning *gc-roots: alpha: Nix does not know" stdout || fail "unregistered root"
+
+    mkdir -p extra/deferred-apps/apps.d
+    echo "{" > extra/deferred-apps/apps.d/bad.json
+    XDG_DATA_DIRS="$PWD/extra" run doctor
+    expect 1
+    grep -q "^error *manifests: .*bad.json: not valid JSON" stdout || fail "manifest"
+
+    # Without Nix
+    rm fakes/nix fakes/nix-store
+    run doctor
+    expect 1
+    run status
+    expect 4
+  '';
+
+  # A real Nix with a store below $PWD. "alpha" is only in a binary cache.
+  cli-real-nix =
+    let
+      real = pkgs.writeTextDir "bin/alpha" "from the cache";
+      realProfile = mkProfile [
+        {
+          outPath = builtins.unsafeDiscardStringContext real.outPath;
+          drvPath = null;
+          gcRoot = true;
+        }
+        { name = "beta"; } # in no cache
+        # By name: needs flakes, which the settings below do not enable
+        (gamma // { flakeRef = "path:/build/flake"; })
+      ];
+    in
+    mkCliCheck "cli-real-nix"
+      {
+        profiles = [ realProfile ];
+        packages = [ pkgs.nix ];
+        env.real = real;
+      }
+      ''
+        rm fakes/*
+        export NIX_CONF_DIR="$PWD/conf" NIX_LOG_DIR="$PWD/log" XDG_CACHE_HOME="$PWD/cache-home"
+        mkdir "$NIX_CONF_DIR"
+        cat > "$NIX_CONF_DIR/nix.conf" <<CONF
+        experimental-features =
+        substituters = file://$PWD/cache
+        substitute = true
+        require-sigs = false
+        build-users-group =
+        sandbox = false
+        CONF
+
+        [ "$PWD" = /build ] || ln -s "$PWD" /build
+        mkdir flake
+        cat > flake/flake.nix <<FLAKE
+        {
+          outputs = _: {
+            packages.${pkgs.stdenv.hostPlatform.system}.sets.gamma = derivation {
+              name = "gamma";
+              system = "${pkgs.stdenv.hostPlatform.system}";
+              builder = "/bin/sh";
+            };
+          };
+        }
+        FLAKE
+
+        # Fill the cache from a first store
+        first="local?root=$PWD/first"
+        mkdir -p first/nix/store
+        cp -r "$real" first/nix/store/
+        nix-store --store "$first" --load-db < ${pkgs.closureInfo { rootPaths = [ real ]; }}/registration
+        nix copy --extra-experimental-features nix-command --from "$first" --to "file://$PWD/cache" --no-check-sigs "$real"
+
+        export NIX_REMOTE="local?root=$PWD/second" NIX_STATE_DIR="$PWD/second/nix/var/nix"
+        run doctor --online
+        expect 0
+        run status --json
+        expect 0
+        json '.apps | map(.state) == ["not-downloaded", "not-downloaded", "not-downloaded"]'
+        run size --json
+        expect 1
+        json '.apps[0].state == "download" and .apps[0].unpackedSize >= 0'
+        json '.apps[1].state == "unavailable"'
+        [ ! -e "second$real" ] || fail "size downloaded the package"
+
+        run fetch alpha
+        expect 0
+        [ "$(cat "second$real/bin/alpha")" = "from the cache" ] || fail "not downloaded"
+        run fetch beta
+        expect 1
+        run status alpha --json
+        json '.apps[0] | .state == "downloaded" and .protected and .diskSize > 0'
+
+        # Not a real garbage collection: this build itself mentions the path, and
+        # Nix protects what running processes mention
+        nix-store --gc --print-roots > roots
+        grep -qF "$ROOTS/alpha" roots || fail "Nix does not know the root"
+        run clean alpha --yes
+        expect 0
+        [ -e "second$real" ] || fail "clean must not delete packages"
+        nix-store --gc --print-roots > roots
+        ! grep -qF "$ROOTS/alpha" roots || fail "still protected after clean"
+      '';
+}

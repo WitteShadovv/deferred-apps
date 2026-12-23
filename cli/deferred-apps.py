@@ -1,0 +1,1213 @@
+#!/usr/bin/env python3
+"""deferred-apps: see and manage the apps installed by Deferred Apps.
+
+Every launcher ships a manifest, share/deferred-apps/apps.d/<name>.json. This
+command reads the manifests of all profiles and asks Nix about the packages.
+
+Two rules hold everywhere in this file:
+  - Text from a manifest is untrusted. `parse_manifest` checks everything that
+    becomes a file name or an argument, and `clean` everything that is printed.
+  - Only `clean` removes something: links in our own GC root directory.
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import urllib.parse
+from dataclasses import dataclass, field
+
+# The build replaces this with the store directory of the Nix that built it
+STORE_DIR = "/nix/store"
+
+JSON_SCHEMA = 1
+MANIFEST_SCHEMA = 1
+MANIFEST_MAX_BYTES = 64 * 1024
+MANIFEST_DIR = "deferred-apps/apps.d"
+
+EXIT_OK = 0
+EXIT_FAILED = 1
+EXIT_USAGE = 2
+EXIT_NO_SUCH_APP = 3
+EXIT_NO_NIX = 4
+
+EXIT_CODES_HELP = """\
+exit codes:
+  0  success
+  1  something failed, or doctor found an error
+  2  wrong usage, or a confirmation is needed (--yes)
+  3  no such app
+  4  Nix is missing or does not answer
+"""
+
+# Always use these with fullmatch: "$" also matches before a final newline.
+# Names are part of a store path, so they cannot have other characters. A dot
+# or a dash at the start would allow "..", hidden files and options.
+NAME_RE = re.compile(r"[A-Za-z0-9+_?=][A-Za-z0-9+._?=-]{0,200}")
+STORE_PATH_RE = re.compile(
+    re.escape(STORE_DIR) + r"/[0-9a-z]{32}-[A-Za-z0-9+_?=][A-Za-z0-9+._?=-]{0,210}"
+)
+ATTR_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_'+-]*(\.[A-Za-z0-9_][A-Za-z0-9_'+-]*)*")
+# Printable ASCII without spaces and "#", which starts the attribute
+FLAKE_REF_RE = re.compile(r"(?!-)[!\"$-~]{1,1000}")
+
+ANSI_RE = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)?|.)")
+
+
+class CliError(Exception):
+    """Ends the command with a message and an exit code."""
+
+    def __init__(self, message, code=EXIT_FAILED):
+        super().__init__(message)
+        self.code = code
+
+
+# =============================================================================
+# Output
+# =============================================================================
+
+
+def clean(text):
+    """Make text safe for a terminal: escape control and invisible characters."""
+    text = ANSI_RE.sub("", str(text))
+    return "".join(
+        c
+        if c.isprintable()
+        else c.encode("unicode_escape", "backslashreplace").decode()
+        for c in text
+    )
+
+
+def say(text=""):
+    print(clean(text))
+
+
+def warn(text):
+    sys.stdout.flush()  # keep the order when both go to the same place
+    print("deferred-apps: " + clean(text), file=sys.stderr, flush=True)
+
+
+def print_json(value):
+    # ASCII only, so control characters cannot reach the terminal either
+    print(json.dumps({"schema": JSON_SCHEMA, **value}, indent=2))
+
+
+def human_size(size):
+    if size is None:
+        return "-"
+    if size < 1024:
+        return f"{size} B"
+    for unit in ("KiB", "MiB", "GiB", "TiB"):
+        size /= 1024
+        if size < 1024 or unit == "TiB":
+            return f"{size:.1f} {unit}"
+
+
+def print_table(header, rows):
+    rows = [header] + [[clean(cell) for cell in row] for row in rows]
+    widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
+    for row in rows:
+        print("  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip())
+
+
+# =============================================================================
+# Manifests
+# =============================================================================
+
+
+@dataclass
+class App:
+    name: str
+    display_name: str
+    mode: str
+    # Every output that the launcher needs. Empty in pname mode.
+    out_paths: list
+    drv_path: str | None
+    flake_ref: str | None
+    attr: str | None
+    exe: str | None
+    desktop_id: str | None
+    cli_only: bool
+    gc_root: bool
+    manifest: str
+
+    @property
+    def installable(self):
+        return f"{self.flake_ref}#{self.attr}"
+
+
+def parse_manifest(data, file_name):
+    """Turn the content of a manifest into an App. Raises ValueError."""
+    try:
+        raw = json.loads(data)
+    except (ValueError, RecursionError) as error:
+        raise ValueError(f"not valid JSON ({error})") from None
+    if not isinstance(raw, dict):
+        # The caller treats every unusable manifest alike
+        raise ValueError("not a JSON object")  # noqa: TRY004
+    schema = raw.get("schema")
+    if type(schema) is not int or schema != MANIFEST_SCHEMA:
+        raise ValueError(
+            f"schema {str(schema)[:20]} is not supported, expected {MANIFEST_SCHEMA}"
+        )
+
+    def text(key, pattern=None, required=False):
+        value = raw.get(key)
+        if value is None and not required:
+            return None
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"'{key}' must be a non-empty string")
+        if pattern and not pattern.fullmatch(value):
+            raise ValueError(f"'{key}' has an invalid value")
+        return value
+
+    def flag(key):
+        value = raw.get(key)
+        if value is not None and not isinstance(value, bool):
+            raise ValueError(f"'{key}' must be true or false")
+        return bool(value)
+
+    name = text("name", NAME_RE, required=True)
+    if file_name != f"{name}.json":
+        raise ValueError("'name' does not match the file name")
+    mode = raw.get("mode")
+    if mode not in ("package", "pname"):
+        raise ValueError('\'mode\' must be "package" or "pname"')
+    is_package = mode == "package"
+
+    out_path = text("outPath", STORE_PATH_RE, required=is_package)
+    # Only launchers that need more than one output have this
+    out_paths = raw.get("outPaths")
+    if out_paths is None:
+        out_paths = [out_path] if out_path else []
+    elif (
+        not isinstance(out_paths, list)
+        or not out_paths
+        or not all(
+            isinstance(path, str) and STORE_PATH_RE.fullmatch(path)
+            for path in out_paths
+        )
+    ):
+        raise ValueError("'outPaths' has an invalid value")
+
+    drv_path = text("drvPath", STORE_PATH_RE)
+    if drv_path and not drv_path.endswith(".drv"):
+        raise ValueError("'drvPath' has an invalid value")
+
+    return App(
+        name=name,
+        display_name=text("displayName") or name,
+        mode=mode,
+        out_paths=out_paths,
+        drv_path=drv_path,
+        flake_ref=text("flakeRef", FLAKE_REF_RE, required=not is_package),
+        attr=text("attr", ATTR_RE, required=not is_package),
+        exe=text("exe"),
+        desktop_id=text("desktopId"),
+        cli_only=flag("cliOnly"),
+        gc_root=flag("gcRoot"),
+        manifest="",
+    )
+
+
+def read_manifest(path):
+    # A FIFO would block, and only regular files make sense
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+    with open(fd, "rb") as file:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("not a regular file")
+        data = file.read(MANIFEST_MAX_BYTES + 1)
+    if len(data) > MANIFEST_MAX_BYTES:
+        raise ValueError("too large")
+    app = parse_manifest(data, os.path.basename(path))
+    app.manifest = path
+    return app
+
+
+def manifest_dirs():
+    """Where manifests can be, most important first."""
+    home = os.path.expanduser("~")
+    user = os.environ.get("USER", "")
+    data_home = os.environ.get("XDG_DATA_HOME") or f"{home}/.local/share"
+    state_home = os.environ.get("XDG_STATE_HOME") or f"{home}/.local/state"
+    shares = [data_home]
+    shares += (os.environ.get("XDG_DATA_DIRS") or "").split(":")
+    shares.append("/run/current-system/sw/share")
+    if NAME_RE.fullmatch(user):
+        shares.append(f"/etc/profiles/per-user/{user}/share")
+    shares += [
+        f"{home}/.nix-profile/share",
+        f"{state_home}/nix/profile/share",
+        "/nix/var/nix/profiles/default/share",
+    ]
+    dirs = []
+    seen = set()
+    for share in shares:
+        # The XDG specification says to ignore relative paths
+        if not share.startswith("/"):
+            continue
+        directory = os.path.join(share, MANIFEST_DIR)
+        real = os.path.realpath(directory)
+        if real not in seen:
+            seen.add(real)
+            dirs.append(directory)
+    return dirs
+
+
+@dataclass
+class Manifests:
+    apps: dict = field(default_factory=dict)
+    problems: list = field(default_factory=list)
+
+    def add_problem(self, file, message):
+        self.problems.append({"file": file, "message": message})
+
+
+def load_manifests():
+    result = Manifests()
+    for directory in manifest_dirs():
+        try:
+            names = sorted(os.listdir(directory))
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError as error:
+            result.add_problem(directory, error.strerror)
+            continue
+        for name in names:
+            if not name.endswith(".json"):
+                continue
+            path = os.path.join(directory, name)
+            try:
+                app = read_manifest(path)
+            except OSError as error:
+                result.add_problem(path, error.strerror)
+            except ValueError as error:
+                result.add_problem(path, str(error))
+            else:
+                result.apps.setdefault(app.name, app)
+    result.apps = dict(sorted(result.apps.items()))
+    return result
+
+
+def select_apps(manifests, names):
+    """The named apps, or all of them without names."""
+    if not names:
+        return list(manifests.apps.values())
+    missing = [name for name in names if name not in manifests.apps]
+    if missing:
+        raise CliError(f"no such app: {', '.join(missing)}", EXIT_NO_SUCH_APP)
+    return [manifests.apps[name] for name in dict.fromkeys(names)]
+
+
+# =============================================================================
+# Nix
+# =============================================================================
+
+NIX_FALLBACK_DIRS = ("/run/current-system/sw/bin", "/nix/var/nix/profiles/default/bin")
+
+# `nix --offline` turns off the binary caches, but it still downloads flakes that
+# are not cached yet. These settings stop curl and git as well.
+OFFLINE_ENV = {
+    **{
+        name: "http://127.0.0.1:9"
+        for scheme in ("http", "https", "all")
+        for name in (f"{scheme}_proxy", f"{scheme}_proxy".upper())
+    },
+    "no_proxy": "",
+    "NO_PROXY": "",
+    "GIT_ALLOW_PROTOCOL": "file",
+}
+# By-name apps need these features, also where the settings do not enable them
+FEATURE_ARGS = ["--extra-experimental-features", "nix-command flakes"]
+OFFLINE_ARGS = ["--offline", "--option", "download-attempts", "1"]
+
+FETCHED_RE = re.compile(
+    r"will be fetched \(([0-9.]+) ([KMGT]?i?B) download, ([0-9.]+) ([KMGT]?i?B) unpacked\)"
+)
+UNITS = {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3, "TiB": 1024**4}
+
+
+@dataclass
+class Evaluation:
+    """Store paths of an app. `paths` is None when they cannot be found out."""
+
+    paths: list | None
+    reason: str | None = None
+    # Derivations that build the paths. They need not be in the store.
+    drv_paths: list = field(default_factory=list)
+    impure: bool = False
+
+
+def error_summary(stderr):
+    """The most useful line of an error message of Nix."""
+    lines = [line.strip() for line in ANSI_RE.sub("", stderr or "").splitlines()]
+    errors = [line for line in lines if line.startswith("error:") and len(line) > 6]
+    lines = errors or [line for line in lines if line]
+    return (lines[-1] if lines else "no error message")[:300]
+
+
+def chunks(items, size=500):
+    for start in range(0, len(items), size):
+        yield items[start : start + size]
+
+
+class Nix:
+    def __init__(self):
+        self.evaluations = {}
+
+    @staticmethod
+    def find(tool):
+        found = shutil.which(tool)
+        for directory in NIX_FALLBACK_DIRS:
+            found = found or shutil.which(tool, path=directory)
+        if not found:
+            raise CliError(f"'{tool}' was not found, is Nix installed?", EXIT_NO_NIX)
+        return found
+
+    def run(self, tool, *args, env=None, timeout=None, show_errors=False):
+        """Run a Nix command. With show_errors, its stderr goes to the user."""
+        command = [self.find(tool), *args]
+        if tool == "nix" and args != ("--version",):
+            command += FEATURE_ARGS
+        try:
+            return subprocess.run(
+                command,
+                env={**os.environ, **(env or {})},
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=None if show_errors else subprocess.PIPE,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return subprocess.CompletedProcess(
+                command, 124, "", "error: no answer in time"
+            )
+        except OSError as error:
+            raise CliError(
+                f"cannot run {tool}: {error.strerror}", EXIT_NO_NIX
+            ) from None
+
+    def query(self, *args, timeout=None):
+        """Lines printed by a nix-store command that only reads the local store."""
+        result = self.run("nix-store", *args, timeout=timeout)
+        if result.returncode != 0:
+            raise CliError(
+                f"nix-store failed: {error_summary(result.stderr)}", EXIT_NO_NIX
+            )
+        return result.stdout.splitlines()
+
+    def invalid(self, paths, timeout=None):
+        """Which of these paths are not in the store. A directory that exists can
+        be a leftover or a download in progress, so ask Nix."""
+        missing = set()
+        for part in chunks(sorted(set(paths))):
+            missing.update(
+                self.query(
+                    "--check-validity", "--print-invalid", *part, timeout=timeout
+                )
+            )
+        return missing
+
+    def closure(self, paths):
+        return set(self.query("-qR", *paths))
+
+    def sizes(self, paths):
+        sizes = {}
+        for part in chunks(sorted(set(paths))):
+            sizes.update(zip(part, map(int, self.query("-q", "--size", *part))))
+        return sizes
+
+    def evaluate(self, app, online=False):
+        """Find the store paths of an app without downloading the package."""
+        if app.mode == "package":
+            return Evaluation(
+                app.out_paths, drv_paths=[app.drv_path] if app.drv_path else []
+            )
+        key = (app.installable, online)
+        if key not in self.evaluations:
+            self.evaluations[key] = self.evaluate_flake(app, online)
+        return self.evaluations[key]
+
+    def evaluate_flake(self, app, online):
+        env = {} if online else dict(OFFLINE_ENV)
+        args = ["build", "--dry-run", "--json", "--no-link"]
+        if not online:
+            args += OFFLINE_ARGS
+        result = self.run("nix", *args, app.installable, env=env)
+        impure = False
+        if result.returncode != 0 and "NIXPKGS_ALLOW_UNFREE" in (result.stderr or ""):
+            # A launcher for an unfree package only exists if allowUnfree is set,
+            # and it does the same
+            impure = True
+            env["NIXPKGS_ALLOW_UNFREE"] = "1"
+            result = self.run("nix", *args, "--impure", app.installable, env=env)
+        if result.returncode != 0:
+            return Evaluation(None, error_summary(result.stderr))
+        try:
+            items = json.loads(result.stdout)
+            paths = [path for item in items for path in item["outputs"].values()]
+            drv_paths = [item["drvPath"] for item in items]
+        except (ValueError, TypeError, KeyError, AttributeError):
+            paths = drv_paths = []
+        if not paths or not all(
+            isinstance(path, str) and STORE_PATH_RE.fullmatch(path)
+            for path in paths + drv_paths
+        ):
+            return Evaluation(None, "Nix did not print the store paths")
+        return Evaluation(paths, None, drv_paths, impure)
+
+    def dry_run(self, targets):
+        """What `nix-store -r` would do: (download, unpacked, builds, error)"""
+        result = self.run("nix-store", "-r", "--dry-run", *targets, env={"LC_ALL": "C"})
+        output = result.stderr or ""
+        if result.returncode != 0 or "don't know how to build" in output:
+            problems = [
+                line
+                for line in output.splitlines()
+                if line.startswith(("warning:", "error:")) and "http" in line
+            ]
+            return (
+                None,
+                None,
+                False,
+                clean(problems[-1])[:300] if problems else "in no cache",
+            )
+        builds = "will be built" in output
+        match = FETCHED_RE.search(output)
+        if match:
+            download, download_unit, unpacked, unpacked_unit = match.groups()
+            return (
+                round(float(download) * UNITS[download_unit]),
+                round(float(unpacked) * UNITS[unpacked_unit]),
+                builds,
+                None,
+            )
+        if builds:
+            return 0, 0, True, None
+        return None, None, False, "the output of Nix was not understood"
+
+
+# =============================================================================
+# GC roots
+# =============================================================================
+
+
+@dataclass
+class Root:
+    name: str
+    target: str
+    # False when Nix does not know the link, so that it protects nothing.
+    # None when that cannot be checked.
+    registered: bool | None
+
+
+def gc_root_dir():
+    data_home = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    return os.path.abspath(os.path.join(data_home, "deferred-apps/gcroots"))
+
+
+def open_gc_root_dir():
+    """A handle, so that nobody can swap the directory while we work in it."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    try:
+        return os.open(gc_root_dir(), flags)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise CliError(
+            f"cannot use {gc_root_dir()} as a directory: {error.strerror}"
+        ) from None
+
+
+def registered_links(names):
+    """Names of our links that Nix knows as indirect GC roots, or None."""
+    state_dir = os.environ.get("NIX_STATE_DIR") or "/nix/var/nix"
+    ours = os.path.realpath(gc_root_dir())
+    found = set()
+    try:
+        with os.scandir(f"{state_dir}/gcroots/auto") as entries:
+            for entry in entries:
+                try:
+                    directory, name = os.path.split(os.readlink(entry.path))
+                except OSError:
+                    continue
+                if name in names and os.path.realpath(directory) == ours:
+                    found.add(name)
+    except OSError:
+        return None
+    return found
+
+
+def scan_roots():
+    """All links that a launcher can have made, and the names of other files."""
+    fd = open_gc_root_dir()
+    if fd is None:
+        return [], []
+    links, others = {}, []
+    try:
+        for name in sorted(os.listdir(fd)):
+            try:
+                target = os.readlink(name, dir_fd=fd)
+            except OSError:
+                target = ""
+            if NAME_RE.fullmatch(name) and STORE_PATH_RE.fullmatch(target):
+                links[name] = target
+            else:
+                others.append(name)
+    finally:
+        os.close(fd)
+    known = registered_links(links)
+    roots = [
+        Root(name, target, None if known is None else name in known)
+        for name, target in links.items()
+    ]
+    return roots, others
+
+
+def root_belongs_to(root_name, app_name):
+    # Nix names the roots of several outputs <name>, <name>-2, ...
+    return (
+        re.fullmatch(re.escape(app_name) + r"(-([2-9]|[1-9][0-9]+))?", root_name)
+        is not None
+    )
+
+
+def root_owner(root_name, apps):
+    if root_name in apps:
+        return apps[root_name]
+    base = root_name.rpartition("-")[0]
+    return apps[base] if base in apps and root_belongs_to(root_name, base) else None
+
+
+def root_keeps(root, app, nix):
+    """What a root of this app protects. In flatnix's recipe mode, the root leads
+    to the launch command, and the app is one of its dependencies."""
+    if root.target.partition("-")[2] == f"deferred-launch-{app.name}":
+        if nix.invalid([root.target]):
+            return set()
+        return nix.closure([root.target])
+    return {root.target}
+
+
+def is_protected(app, paths, roots, nix):
+    kept = [
+        root_keeps(root, app, nix) for root in roots if root.registered is not False
+    ]
+    return set(paths) <= set().union(*kept)
+
+
+def roots_of(app, roots, apps):
+    return [root for root in roots if root_owner(root.name, apps) is app]
+
+
+def stale_roots(manifests, roots, nix):
+    """Pairs of a root that has no use any more, and why."""
+    apps = manifests.apps
+    invalid = nix.invalid([root.target for root in roots])
+    # Without all manifests, an app that seems to be gone may well be installed
+    complete = bool(apps) and not manifests.problems
+    stale = []
+    for root in roots:
+        owner = root_owner(root.name, apps)
+        if root.target in invalid:
+            stale.append((root, "broken, the package is gone"))
+        elif owner is None:
+            if complete:
+                stale.append((root, "the app is not installed"))
+        elif not owner.gc_root:
+            stale.append((root, "gcRoot is off for this app"))
+        else:
+            paths = nix.evaluate(owner).paths
+            if paths is not None and not root_keeps(root, owner, nix) & set(paths):
+                stale.append((root, "not the installed version"))
+    return stale
+
+
+# =============================================================================
+# Commands
+# =============================================================================
+
+
+def report_problems(manifests):
+    count = len(manifests.problems)
+    if count:
+        warn(f"skipped {count} unusable manifest(s), see: deferred-apps doctor")
+    if not manifests.apps:
+        warn("found no apps")
+
+
+def cmd_status(args):
+    manifests = load_manifests()
+    apps = select_apps(manifests, args.names)
+    nix = Nix()
+    roots, _ = scan_roots()
+    evaluations = {app.name: nix.evaluate(app, args.online) for app in apps}
+    invalid = nix.invalid([p for e in evaluations.values() for p in e.paths or []])
+
+    entries = []
+    closures = {}
+    for app in apps:
+        evaluation = evaluations[app.name]
+        if evaluation.paths is None:
+            state = "unknown"
+        elif invalid.intersection(evaluation.paths):
+            state = "not-downloaded"
+        else:
+            state = "downloaded"
+            closures[app.name] = nix.closure(evaluation.paths)
+        entries.append(
+            {
+                "name": app.name,
+                "displayName": app.display_name,
+                "mode": app.mode,
+                "state": state,
+                "protected": state == "downloaded"
+                and is_protected(
+                    app, evaluation.paths, roots_of(app, roots, manifests.apps), nix
+                ),
+                "gcRoot": app.gc_root,
+                "diskSize": None,
+                "storePaths": evaluation.paths or [],
+                "installable": app.installable if app.mode == "pname" else None,
+                "exe": app.exe,
+                "desktopId": app.desktop_id,
+                "cliOnly": app.cli_only,
+                "manifest": app.manifest,
+                "reason": evaluation.reason,
+            }
+        )
+    sizes = nix.sizes(set().union(*closures.values()))
+    for entry in entries:
+        if entry["name"] in closures:
+            entry["diskSize"] = sum(sizes[p] for p in closures[entry["name"]])
+    total = sum(sizes.values())
+
+    if args.json:
+        print_json(
+            {"apps": entries, "totalDiskSize": total, "problems": manifests.problems}
+        )
+        return EXIT_OK
+    if entries:
+        rows = []
+        for entry in entries:
+            state = entry["state"].replace("-", " ")
+            if entry["protected"]:
+                state += ", protected"
+            rows.append([entry["name"], state, human_size(entry["diskSize"])])
+        print_table(["NAME", "STATE", "ON DISK"], rows)
+        if closures:
+            say()
+            say(
+                f"Together {human_size(total)}. Sizes include dependencies, which apps can share."
+            )
+        for entry in entries:
+            if entry["reason"]:
+                warn(f"{entry['name']}: {entry['reason']}")
+        if any(entry["reason"] for entry in entries) and not args.online:
+            warn("Nix may need the network to look up these apps, try: --online")
+    report_problems(manifests)
+    return EXIT_OK
+
+
+def cmd_size(args):
+    manifests = load_manifests()
+    apps = select_apps(manifests, args.names)
+    nix = Nix()
+    evaluations = {app.name: nix.evaluate(app, online=True) for app in apps}
+    invalid = nix.invalid([p for e in evaluations.values() for p in e.paths or []])
+
+    entries = []
+    all_targets = []
+    for app in apps:
+        evaluation = evaluations[app.name]
+        paths, reason = evaluation.paths, evaluation.reason
+        download = unpacked = None
+        if paths is None:
+            state = "unknown"
+        elif not invalid.intersection(paths):
+            state, download, unpacked = "downloaded", 0, 0
+        else:
+            targets = paths
+            download, unpacked, builds, reason = nix.dry_run(targets)
+            drv_paths = evaluation.drv_paths
+            if reason and drv_paths and all(map(os.path.isfile, drv_paths)):
+                # Not in a cache, but it can be built like the launcher does
+                targets = drv_paths
+                download, unpacked, builds, reason = nix.dry_run(targets)
+            state = "unavailable" if reason else "build" if builds else "download"
+            if not reason:
+                all_targets += targets
+        entries.append(
+            {
+                "name": app.name,
+                "state": state,
+                "downloadSize": download,
+                "unpackedSize": unpacked,
+                "reason": reason,
+            }
+        )
+
+    # Not the sum: apps share dependencies
+    total_download, total_unpacked = 0, 0
+    if all_targets:
+        total_download, total_unpacked, _, _ = nix.dry_run(all_targets)
+
+    failed = any(entry["state"] in ("unknown", "unavailable") for entry in entries)
+    if args.json:
+        print_json(
+            {
+                "apps": entries,
+                "totalDownloadSize": total_download,
+                "totalUnpackedSize": total_unpacked,
+                "problems": manifests.problems,
+            }
+        )
+        return EXIT_FAILED if failed else EXIT_OK
+    labels = {
+        "downloaded": "downloaded",
+        "download": "in a cache",
+        "build": "must be built",
+        "unavailable": "unavailable",
+        "unknown": "unknown",
+    }
+    if entries:
+        print_table(
+            ["NAME", "SOURCE", "DOWNLOAD", "UNPACKED"],
+            [
+                [
+                    entry["name"],
+                    labels[entry["state"]],
+                    human_size(entry["downloadSize"]),
+                    human_size(entry["unpackedSize"]),
+                ]
+                for entry in entries
+            ],
+        )
+        if len(entries) > 1:
+            say()
+            say(
+                f"Together {human_size(total_download)} to download, "
+                f"{human_size(total_unpacked)} unpacked. Apps can share dependencies."
+            )
+        if any(entry["state"] == "build" for entry in entries):
+            say("A build can download more, such as an installer of the vendor.")
+        for entry in entries:
+            if entry["reason"]:
+                warn(f"{entry['name']}: {entry['reason']}")
+    report_problems(manifests)
+    return EXIT_FAILED if failed else EXIT_OK
+
+
+def fetch_app(nix, app, manifests):
+    """Download one app like its launcher does. Raises CliError."""
+    evaluation = nix.evaluate(app, online=True)
+    if evaluation.paths is None:
+        raise CliError(evaluation.reason)
+    paths = evaluation.paths
+    present = not nix.invalid(paths)
+
+    if present:
+        say(f"{app.name}: already downloaded")
+    else:
+        say(f"{app.name}: downloading")
+        sys.stdout.flush()
+        if app.mode == "package":
+            result = nix.run("nix-store", "-r", *paths, show_errors=True)
+            if result.returncode != 0 and app.drv_path and os.path.isfile(app.drv_path):
+                result = nix.run(
+                    "nix-store", "--realise", app.drv_path, show_errors=True
+                )
+        else:
+            impure = ["--impure"] if evaluation.impure else []
+            result = nix.run(
+                "nix",
+                *["build", "--no-link", *impure, app.installable],
+                env={"NIXPKGS_ALLOW_UNFREE": "1"} if impure else None,
+                show_errors=True,
+            )
+        if result.returncode != 0 or nix.invalid(paths):
+            raise CliError("could not be downloaded")
+
+    if app.gc_root:
+        roots, _ = scan_roots()
+        if not is_protected(app, paths, roots_of(app, roots, manifests.apps), nix):
+            try:
+                os.makedirs(gc_root_dir(), exist_ok=True)
+            except OSError as error:
+                raise CliError(
+                    f"cannot create {gc_root_dir()}: {error.strerror}"
+                ) from None
+            root = os.path.join(gc_root_dir(), app.name)
+            result = nix.run(
+                "nix-store",
+                "--add-root",
+                root,
+                "--indirect",
+                "-r",
+                *paths,
+                show_errors=True,
+            )
+            if result.returncode != 0:
+                raise CliError("downloaded, but the GC root could not be created")
+
+
+def cmd_fetch(args):
+    if bool(args.names) == args.all:
+        raise CliError("give the names of apps, or --all", EXIT_USAGE)
+    manifests = load_manifests()
+    apps = select_apps(manifests, args.names)
+    nix = Nix()
+    failed = []
+    for app in apps:
+        try:
+            fetch_app(nix, app, manifests)
+        except CliError as error:
+            if error.code == EXIT_NO_NIX:
+                raise
+            warn(f"{app.name}: {error}")
+            failed.append(app.name)
+    unprotected = [
+        app.name for app in apps if not app.gc_root and app.name not in failed
+    ]
+    if unprotected:
+        warn(
+            f"the next garbage collection can remove {', '.join(unprotected)}. "
+            "Set gcRoot = true to keep apps."
+        )
+    report_problems(manifests)
+    if failed:
+        warn(f"failed: {', '.join(failed)}")
+    return EXIT_FAILED if failed else EXIT_OK
+
+
+def confirm(question):
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise CliError(
+            "nothing was removed. Add --yes to remove these links.", EXIT_USAGE
+        )
+    try:
+        return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
+def cmd_clean(args):
+    if bool(args.names) + args.stale + args.all != 1:
+        raise CliError("give the names of apps, or --stale, or --all", EXIT_USAGE)
+    manifests = load_manifests()
+    roots, others = scan_roots()
+    if args.stale:
+        if manifests.problems or not manifests.apps:
+            warn(
+                "some manifests are missing or unusable, so links of unknown apps are kept"
+            )
+        chosen = stale_roots(manifests, roots, Nix())
+    elif args.all:
+        chosen = [(root, None) for root in roots]
+    else:
+        chosen = []
+        for name in dict.fromkeys(args.names):
+            if name in manifests.apps:
+                found = roots_of(manifests.apps[name], roots, manifests.apps)
+            else:
+                # An app that is not installed any more can still have links
+                found = [
+                    root
+                    for root in roots
+                    if root_belongs_to(root.name, name)
+                    and root_owner(root.name, manifests.apps) is None
+                ]
+                if not found:
+                    raise CliError(f"no such app: {name}", EXIT_NO_SUCH_APP)
+            chosen += [(root, None) for root in found if (root, None) not in chosen]
+
+    if others:
+        warn(f"left alone, not made by Deferred Apps: {', '.join(others)}")
+    if not chosen:
+        say("Nothing to remove.")
+        return EXIT_OK
+    say(f"Links in {gc_root_dir()}:")
+    for root, reason in chosen:
+        say(f"  {root.name} -> {root.target}" + (f"  ({reason})" if reason else ""))
+    sys.stdout.flush()
+    if not args.yes and not confirm(f"Remove {len(chosen)} link(s)?"):
+        say("Nothing was removed.")
+        return EXIT_FAILED
+
+    failed = False
+    fd = open_gc_root_dir()
+    if fd is None:
+        raise CliError("the directory is gone")
+    try:
+        for root, _ in chosen:
+            try:
+                # Remove exactly what was shown
+                if os.readlink(root.name, dir_fd=fd) != root.target:
+                    warn(f"{root.name}: changed in the meantime, kept")
+                    failed = True
+                    continue
+                os.unlink(root.name, dir_fd=fd)
+            except OSError as error:
+                warn(f"{root.name}: {error.strerror}")
+                failed = True
+    finally:
+        os.close(fd)
+    if failed:
+        return EXIT_FAILED
+    say(
+        "Removed. The packages stay until the next garbage collection (nix-collect-garbage)."
+    )
+    return EXIT_OK
+
+
+def hide_secrets(url):
+    """Cache URLs can hold a password or a token."""
+    parts = urllib.parse.urlsplit(url)
+    return urllib.parse.urlunsplit(
+        (parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", "")
+    )
+
+
+def nix_settings(nix):
+    """All settings, or an empty dict if the nix command cannot show them."""
+    for command in (["config", "show"], ["show-config"]):
+        result = nix.run("nix", *command, "--json", timeout=30)
+        if result.returncode == 0:
+            try:
+                return {
+                    name: item["value"]
+                    for name, item in json.loads(result.stdout).items()
+                }
+            except (ValueError, KeyError, TypeError, AttributeError):
+                break
+    return {}
+
+
+def cmd_doctor(args):
+    checks = []
+
+    def add(check, status, message):
+        checks.append({"id": check, "status": status, "message": message})
+
+    manifests = load_manifests()
+    for problem in manifests.problems:
+        add("manifests", "error", f"{problem['file']}: {problem['message']}")
+    if manifests.apps:
+        add("manifests", "ok", f"{len(manifests.apps)} app(s) found")
+    else:
+        add("manifests", "warning", "no apps found in: " + ", ".join(manifest_dirs()))
+
+    nix = Nix()
+    usable = True
+    for tool in ("nix-store", "nix"):
+        try:
+            result = nix.run(tool, "--version", timeout=30)
+            if result.returncode != 0:
+                raise CliError(f"{tool} does not work: {error_summary(result.stderr)}")
+            version = (result.stdout.splitlines() or [""])[0]
+            add("nix", "ok", f"{version} at {nix.find(tool)}")
+        except CliError as error:
+            add("nix", "error", str(error))
+            usable = False
+
+    if usable:
+        # Works without any experimental feature, but has to open the store
+        try:
+            nix.invalid([f"{STORE_DIR}/{'0' * 32}-deferred-apps-doctor"], timeout=30)
+            add("store", "ok", "the Nix store answers")
+        except CliError as error:
+            add("store", "error", str(error))
+            usable = False
+
+        settings = nix_settings(nix)
+        caches = settings.get("substituters")
+        if caches is None:
+            add(
+                "caches",
+                "warning",
+                "cannot read the settings of Nix",
+            )
+        elif not caches:
+            add(
+                "caches",
+                "error",
+                "no binary cache is configured, packages would be built",
+            )
+        elif settings.get("substitute") is False:
+            # Nix also turns them off when the computer has no network connection
+            add(
+                "caches",
+                "warning",
+                "binary caches are off (no network, or substitute = false)",
+            )
+        else:
+            add("caches", "ok", "configured: " + ", ".join(map(hide_secrets, caches)))
+            for cache in caches if args.online else []:
+                result = nix.run("nix", "store", "info", "--store", cache, timeout=30)
+                if result.returncode == 0:
+                    add("caches", "ok", f"{hide_secrets(cache)} answers")
+                else:
+                    add("caches", "error", f"{hide_secrets(cache)} does not answer")
+
+    try:
+        roots, others = scan_roots()
+    except CliError as error:
+        add("gc-roots", "error", str(error))
+    else:
+        found = len(checks)
+        for name in others:
+            add("gc-roots", "warning", f"{name}: not made by Deferred Apps")
+        if usable:
+            stale = stale_roots(manifests, roots, nix)
+            for root, reason in stale:
+                add("gc-roots", "warning", f"{root.name}: {reason}, see: clean --stale")
+            stale_names = {root.name for root, _ in stale}
+            for root in roots:
+                owner = root_owner(root.name, manifests.apps)
+                if root.registered is False and owner and root.name not in stale_names:
+                    add(
+                        "gc-roots",
+                        "warning",
+                        f"{root.name}: Nix does not know this link, so it protects nothing. "
+                        f"Repair it with: fetch {owner.name}",
+                    )
+        if len(checks) == found:
+            add("gc-roots", "ok", f"{len(roots)} link(s) in {gc_root_dir()}")
+
+    ok = not any(check["status"] == "error" for check in checks)
+    if args.json:
+        print_json({"ok": ok, "checks": checks})
+    else:
+        for check in checks:
+            say(f"{check['status']:<8} {check['id']}: {check['message']}")
+    return EXIT_OK if ok else EXIT_FAILED
+
+
+# =============================================================================
+# Command line
+# =============================================================================
+
+
+def app_name(value):
+    if not NAME_RE.fullmatch(value):
+        raise argparse.ArgumentTypeError(f"not a valid app name: {clean(value)}")
+    return value
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="deferred-apps",
+        description="See and manage the apps installed by Deferred Apps.",
+        epilog=EXIT_CODES_HELP,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
+    )
+    commands = parser.add_subparsers(dest="command", metavar="COMMAND", required=True)
+
+    def command(name, run, text, details, aliases=()):
+        sub = commands.add_parser(
+            name, aliases=aliases, help=text, description=details, allow_abbrev=False
+        )
+        sub.set_defaults(run=run)
+        sub.add_argument(
+            "names", nargs="*", type=app_name, metavar="NAME", help="name of an app"
+        )
+        return sub
+
+    def json_flag(sub):
+        sub.add_argument("--json", action="store_true", help="print JSON")
+
+    status = command(
+        "status",
+        cmd_status,
+        "show which apps are downloaded, protected, and their size",
+        "Show which apps are downloaded, whether a GC root protects them, and their size on "
+        "disk. Does not use the network unless --online is given.",
+        aliases=["list"],
+    )
+    status.add_argument(
+        "--online",
+        action="store_true",
+        help="let Nix use the network to look up apps by name",
+    )
+    json_flag(status)
+
+    size = command(
+        "size",
+        cmd_size,
+        "ask the binary caches how much has to be downloaded",
+        "Ask the configured binary caches how much has to be downloaded. Downloads no package. "
+        "Without names, shows all apps.",
+    )
+    size.add_argument("--all", action="store_true", help="all apps (default)")
+    json_flag(size)
+
+    fetch = command(
+        "fetch",
+        cmd_fetch,
+        "download apps now, for example before going offline",
+        "Download apps now. Apps with gcRoot = true also get their GC root.",
+    )
+    fetch.add_argument("--all", action="store_true", help="all apps")
+
+    clean_parser = command(
+        "clean",
+        cmd_clean,
+        "remove GC roots, so that Nix can delete the packages",
+        "Remove GC root links made by Deferred Apps, after showing them. This never deletes "
+        "packages and never starts a garbage collection.",
+    )
+    clean_parser.add_argument(
+        "--stale",
+        action="store_true",
+        help="links that are broken, outdated or of removed apps",
+    )
+    clean_parser.add_argument("--all", action="store_true", help="all links")
+    clean_parser.add_argument("--yes", "-y", action="store_true", help="do not ask")
+
+    doctor = commands.add_parser(
+        "doctor",
+        help="look for problems with Nix, manifests and GC roots",
+        description="Look for problems with Nix, the manifests and the GC roots.",
+        allow_abbrev=False,
+    )
+    doctor.add_argument(
+        "--online", action="store_true", help="also contact the binary caches"
+    )
+    doctor.set_defaults(run=cmd_doctor)
+    json_flag(doctor)
+    return parser
+
+
+def main():
+    # For the shell completions
+    if sys.argv[1:] == ["__names"]:
+        print("\n".join(load_manifests().apps))
+        return EXIT_OK
+    args = build_parser().parse_args()
+    if args.command == "size" and args.all and args.names:
+        raise CliError("give the names of apps, or --all", EXIT_USAGE)
+    return args.run(args)
+
+
+if __name__ == "__main__":
+    try:
+        code = main()
+        sys.stdout.flush()
+    except CliError as error:
+        warn(str(error))
+        code = error.code
+    except KeyboardInterrupt:
+        code = 130
+    except BrokenPipeError:
+        # The reader, such as `head`, is done. Avoid a second error at exit.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        code = EXIT_OK
+    sys.exit(code)

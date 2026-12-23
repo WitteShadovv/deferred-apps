@@ -1,0 +1,22 @@
+# shellcheck shell=bash
+#
+# Start of every wrapper script. package.nix assembles a wrapper from:
+#
+#   #!/bin/sh
+#   prelude.sh               this file
+#   _deferred_NAME="value"   the configuration of the app, see `wrapperConfig`
+#   common.sh                functions shared by both modes
+#   package.sh or pname.sh   the code of the mode, ends by running `main`
+#
+# The wrapper is a bash script behind a /bin/sh shebang: /bin/sh exists on every
+# system, and unlike a bash from the Nix store it does not add bash and glibc
+# (~36 MiB) to the closure of the wrapper. If /bin/sh is not bash, hand over to
+# the bash in PATH. Shells read scripts line by line, so a plain POSIX shell
+# never sees the bash syntax further down.
+if [ -z "${BASH_VERSION:-}" ]; then
+  exec bash "$0" "$@"
+fi
+# Bash starts in POSIX mode when it is called "sh"
+set +o posix
+
+set -euo pipefail

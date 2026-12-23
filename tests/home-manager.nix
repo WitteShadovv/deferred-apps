@@ -11,6 +11,13 @@
 
 let
   inherit (helpers) evalHomeModule forceEvalHomePackages mkCheck;
+
+  # The Home Manager that nixpkgs packages. A flake input would end up in the
+  # lock files of all users; this follows the nixpkgs lock instead.
+  homeManagerSource = builtins.fetchTarball {
+    url = "https://github.com/nix-community/home-manager/archive/${pkgs.home-manager.src.rev}.tar.gz";
+    sha256 = pkgs.home-manager.src.outputHash;
+  };
 in
 {
   # ===========================================================================
@@ -211,75 +218,110 @@ in
       forceEvalHomePackages eval && hasAdwaita && !hasPapirus
     );
 
+  # Test: the icon theme is only installed on request, and no variable pretends
+  # to select it (GTK does not read GTK_ICON_THEME)
+  hm-module-iconTheme-default-off =
+    let
+      evalWith =
+        extra:
+        evalHomeModule {
+          programs.deferredApps = {
+            enable = true;
+            apps = [ "hello" ];
+          }
+          // extra;
+        };
+      hasPapirus = eval: lib.any (pkg: lib.hasInfix "papirus" (pkg.name or "")) eval.config.home.packages;
+      enabled = evalWith { iconTheme.enable = true; };
+    in
+    mkCheck "hm-module-iconTheme-default-off" (
+      !hasPapirus (evalWith { })
+      && hasPapirus enabled
+      && !(enabled.config.home.sessionVariables ? GTK_ICON_THEME)
+    );
+
   # ===========================================================================
-  # SESSION VARIABLES TEST
+  # REAL HOME MANAGER
   # ===========================================================================
 
-  # Test: GTK_ICON_THEME is set in home.sessionVariables when iconTheme enabled
-  hm-module-session-variables =
+  # Test: the module inside the real Home Manager, up to the finished profile.
+  # Home Manager builds the profile without ignoring collisions, so this also
+  # proves that a wrapper can be installed next to the real package.
+  hm-real-profile =
     let
-      eval = evalHomeModule {
-        programs.deferredApps = {
-          enable = true;
-          apps = [ "hello" ];
-          iconTheme = {
+      eval = import "${homeManagerSource}/modules" {
+        inherit pkgs;
+        configuration = {
+          imports = [ ../modules/home-manager.nix ];
+          home = {
+            username = "testuser";
+            homeDirectory = "/home/testuser";
+            stateVersion = "25.11";
+            packages = [ pkgs.hello ];
+          };
+          # Not needed here and slow to build
+          manual.manpages.enable = false;
+          programs.man.enable = false;
+          programs.deferredApps = {
             enable = true;
-            name = "Papirus-Dark";
+            packages = [ pkgs.hello ];
+            cliApps = [ "tree" ];
+            preload = [ "hello" ];
+            extraApps.cowsay.desktopName = "Cow";
           };
         };
       };
-      hasIconThemeVar = eval.config.home.sessionVariables ? GTK_ICON_THEME;
-      iconThemeValue = eval.config.home.sessionVariables.GTK_ICON_THEME or "";
     in
-    mkCheck "hm-module-session-variables" (hasIconThemeVar && iconThemeValue == "Papirus-Dark");
+    pkgs.runCommand "check-hm-real-profile" { } ''
+      cd ${eval.config.home.path}
+      fail() { echo "FAIL: $1"; exit 1; }
+      grep -qx 'Name=Cow' share/applications/cowsay.desktop || fail "desktop file not linked"
+      for app in hello tree cowsay; do
+        test -f share/deferred-apps/apps.d/$app.json || fail "manifest of $app not linked"
+      done
+      test "$(readlink -f share/deferred-apps/preload/hello)" = ${pkgs.hello} || fail "hello not preloaded"
+      test "$(readlink -f bin/hello)" = ${pkgs.hello}/bin/hello || fail "the wrapper hides the real hello"
+      test "$(basename "$(readlink -f bin/tree)")" = deferred-tree || fail "tree is not deferred"
+      touch $out
+    '';
 
-  # Test: Pure CLI-only HM config should not set GTK_ICON_THEME
-  hm-module-no-session-variables-for-cli-only =
+  # Test: with useUserPackages, NixOS builds the profile and does not link the
+  # manifests, so they have to be somewhere else
+  hm-real-user-packages =
     let
-      eval = evalHomeModule {
-        programs.deferredApps = {
-          enable = true;
-          cliPackages = [ pkgs.ripgrep ];
-          cliApps = [ "hello" ];
-          extraApps.cowsay.cliOnly = true;
-        };
-      };
-      hasIconThemeVar = eval.config.home.sessionVariables ? GTK_ICON_THEME;
+      user =
+        useUserPackages:
+        (helpers.evalModule {
+          imports = [ "${homeManagerSource}/nixos" ];
+          users.users.alice.isNormalUser = true;
+          home-manager = {
+            inherit useUserPackages;
+            useGlobalPkgs = true;
+            users.alice = {
+              imports = [ ../modules/home-manager.nix ];
+              home.stateVersion = "25.11";
+              manual.manpages.enable = false;
+              programs.man.enable = false;
+              programs.deferredApps = {
+                enable = true;
+                packages = [ pkgs.hello ];
+                cliApps = [ "tree" ];
+              };
+            };
+          };
+        }).config.home-manager.users.alice;
+      file = "${(user true).xdg.dataHome}/deferred-apps/apps.d";
+      files =
+        lib.mapAttrs' (_: file: lib.nameValuePair (toString file.target) file.source)
+          (user true).home.file;
+      target = lib.removePrefix "/home/alice/" file;
     in
-    mkCheck "hm-module-no-session-variables-for-cli-only" (!hasIconThemeVar);
-
-  # Test: Mixed GUI + CLI HM config should still set GTK_ICON_THEME
-  hm-module-session-variables-retained-for-mixed =
-    let
-      eval = evalHomeModule {
-        programs.deferredApps = {
-          enable = true;
-          packages = [ pkgs.hello ];
-          cliPackages = [ pkgs.ripgrep ];
-          extraApps.cowsay.cliOnly = true;
-          iconTheme.name = "Papirus-Dark";
-        };
-      };
-      hasIconThemeVar = eval.config.home.sessionVariables ? GTK_ICON_THEME;
-      iconThemeValue = eval.config.home.sessionVariables.GTK_ICON_THEME or "";
-    in
-    mkCheck "hm-module-session-variables-retained-for-mixed" (
-      hasIconThemeVar && iconThemeValue == "Papirus-Dark"
-    );
-
-  # Test: No GTK_ICON_THEME when iconTheme disabled
-  hm-module-no-session-variables =
-    let
-      eval = evalHomeModule {
-        programs.deferredApps = {
-          enable = true;
-          apps = [ "hello" ];
-          iconTheme.enable = false;
-        };
-      };
-      hasIconThemeVar = eval.config.home.sessionVariables ? GTK_ICON_THEME;
-    in
-    mkCheck "hm-module-no-session-variables" (!hasIconThemeVar);
+    assert !(lib.any (lib.hasInfix "deferred-apps") (lib.attrNames (user false).home.file));
+    pkgs.runCommand "check-hm-real-user-packages" { } ''
+      test "$(ls ${files.${target}} | tr '\n' ' ')" = "hello.json tree.json " || \
+        { echo "FAIL: manifests missing"; exit 1; }
+      touch $out
+    '';
 
   # ===========================================================================
   # MODULE ENABLE/DISABLE TESTS

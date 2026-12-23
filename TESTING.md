@@ -7,10 +7,17 @@ This document explains how Deferred Apps is tested, which helpers to use, and wh
 Run the full local test and quality suite:
 
 ```bash
-nix flake check
-statix check .
-deadnix --fail -L .
-nix fmt . -- --check
+./scripts/quality-gates.sh
+```
+
+Inside the development shell (`nix develop`), `just` lists the single steps:
+
+```bash
+just lint              # formatting, statix, deadnix, shellcheck, ruff, actionlint, zizmor
+just test <test-name>  # one check
+just vm                # a VM test, `just vm system-fetch` for the other one
+just check-stable      # all checks on the current stable NixOS release
+just release-smoke     # rehearse a release
 ```
 
 Run a specific check:
@@ -48,6 +55,33 @@ The test suite is organized in `tests/`.
 | `error.nix` | expected failures and validation errors |
 | `compat.nix` | `default.nix` compatibility checks |
 | `cli-mode.nix` | CLI-only wrappers, `cliPackages`, and `cliApps` |
+| `wrapper.nix` | wrapper scripts run against fake `nix` commands and a real Nix, and shellcheck |
+| `wrapper-output.nix` | manifest, desktop entry, icon and commands of a wrapper |
+| `app-set.nix` | how the modules combine the app lists, `extraApps` and global settings |
+| `cli.nix` | the `deferred-apps` command |
+| `system-fetch.nix` | the fetch service and the warning for confined SELinux logins |
+| `templates.nix` | flake templates and examples |
+| `flatnix-recipe.nix` | flatnix integration, with a stub of flatnix |
+
+Two directories are flakes of their own, so that their inputs stay out of `flake.lock`. `nix flake check` in the root does not run them:
+
+| Directory | Focus |
+| --- | --- |
+| `tests/flatnix/` | the real flatnix, run by a separate CI workflow; see [docs/flatnix.md](docs/flatnix.md#what-was-tested) |
+| `tests/selinux/` | nixos-selinux in enforcing mode, run by hand; see [docs/selinux.md](docs/selinux.md#tests) |
+
+## VM Tests
+
+`tests/vm/` boots a real NixOS machine and launches real wrappers. These tests are slow and need KVM, so `nix flake check` does not build them. CI runs them on x86_64. Run them explicitly:
+
+```bash
+nix build .#vmTests.first-launch -L
+nix build .#vmTests.system-fetch -L
+```
+
+`first-launch` covers package mode: the app is absent from the store and the system closure at boot, is fetched from a local binary cache on first launch by an unprivileged user, runs again with the cache off, fails with a clear error when the cache is unreachable, and survives `nix-collect-garbage` when `gcRoot = true`. It also checks what `deferred-apps status` and `deferred-apps doctor` say about this.
+
+`system-fetch` covers the [fetch service](docs/selinux.md#the-fetch-service) on a machine where ordinary users may not use the Nix daemon.
 
 ## Test Helpers
 
@@ -129,7 +163,7 @@ Usually update one or more of:
 
 - `module.nix`
 - `home-manager.nix`
-- docs in `README.md`
+- docs in `docs/options.md` (and `README.md` if the basics change)
 
 ### If you change closure-sensitive behavior
 
@@ -147,11 +181,10 @@ Some important behaviors are not fully covered by `nix flake check`.
 
 ### Runtime wrapper behavior
 
-Manual verification may still be needed for:
+`tests/wrapper.nix` runs the wrapper scripts against fake `nix`, `nix-store` and `notify-send` commands, and lints them with shellcheck. The VM tests cover real package mode downloads and GC roots. Manual verification may still be needed for:
 
-- first-launch download flow
-- `notify-send` behavior
-- GC root creation at runtime
+- first launch of an app given by name, with the real nixpkgs
+- how notifications look
 - real launcher integration in a desktop environment
 
 ### NixOS and Home Manager integration
@@ -172,13 +205,7 @@ Then verify desktop entries, icons, and launcher behavior in a real environment.
 
 ### `default.nix` compatibility
 
-`default.nix` is a compatibility import path, so it is not fully exercised by standard flake checks.
-
-Example manual check:
-
-```bash
-nix eval --impure --expr 'let deferredApps = import ./default.nix; in (deferredApps.mkDeferredApp { pname = "hello"; }).name'
-```
+`nix flake check` cannot evaluate `default.nix`, because it needs impure evaluation. `./scripts/check-default-nix.sh` does, and is part of the quality gates. It also fails on evaluation warnings.
 
 ## Common Debugging Commands
 

@@ -1,33 +1,108 @@
 #!/usr/bin/env bash
 
+# Rehearse a release candidate and then its final release in a throwaway
+# repository: prepare each, commit the result as the preparation pull request
+# does, run the check that release.yml runs on the tag, and fetch the tarball
+# with the hash the README then shows.
+
 set -euo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
 tmpdir=$(mktemp -d)
+trap 'rm -rf "$tmpdir"' EXIT
 
-cleanup() {
-  rm -rf "$tmpdir"
+candidate='v0.0.0-rc.1'
+version='v0.0.0'
+clone="$tmpdir/repo"
+
+fail() {
+  printf 'Release smoke test: %s\n' "$1" >&2
+  exit 1
 }
 
-trap cleanup EXIT
+# The tracked files as they are in the working tree, so that uncommitted
+# changes to the tooling are tested too.
+mkdir "$clone"
+(cd "$repo_root" && git ls-files -z | while IFS= read -r -d '' file; do
+  if [[ -e "$file" ]]; then printf '%s\0' "$file"; fi
+done | tar --null --files-from=- -cf -) | tar -xf - -C "$clone"
 
-version='v0.0.0-smoke'
-readme_copy="$tmpdir/README.md"
-tarball_path="$tmpdir/release.tar.gz"
+cd "$clone"
+git init --quiet
+git config user.name 'Smoke test'
+git config user.email 'smoke-test@example.invalid'
+git config commit.gpgSign false
+git add --all
+git commit --quiet --message 'snapshot'
 
-cp "$repo_root/README.md" "$readme_copy"
+prepare_and_check() {
+  ./scripts/prepare-release.sh --version "$1"
+  git add --all
+  git commit --quiet --message "prepare $1"
+  # What release.yml runs on the tag
+  ./scripts/prepare-release.sh --version "$1" --check \
+    || fail "the committed README does not match $1"
+}
 
-"$repo_root/scripts/prepare-release.sh" \
-  --version "$version" \
-  --ref HEAD \
-  --output "$tarball_path" \
-  --readme "$readme_copy"
+expect_note() {
+  [[ $(./scripts/changelog.py notes "$1" | grep -cxF -- "$2") == 1 ]] \
+    || fail "the notes of $1 do not hold once: $2"
+}
 
-"$repo_root/scripts/prepare-release.sh" \
-  --version "$version" \
-  --ref HEAD \
-  --output "$tarball_path" \
-  --readme "$readme_copy" \
-  --check
+# Preparing without anything to release changes no file
+git rm --quiet -- 'changelog.d/*.md' ':(exclude)changelog.d/README.md'
+git commit --quiet --message 'no fragments'
+if ./scripts/prepare-release.sh --version "$version" > /dev/null 2>&1; then
+  fail 'a release without changes was prepared'
+fi
+[[ -z $(git status --porcelain) ]] || fail 'a failed preparation changed files'
 
-printf 'Release tooling smoke test passed for %s\n' "$version"
+printf -- '- Smoke test: in the candidate.\n' > changelog.d/smoke-test.added.md
+git add --all
+git commit --quiet --message 'first change'
+prepare_and_check "$candidate"
+expect_note "$candidate" '- Smoke test: in the candidate.'
+git tag "$candidate"
+
+# The final release needs no further change. Its notes hold those of the
+# candidate, also when it is prepared again later because of another change.
+prepare_and_check "$version"
+expect_note "$version" '- Smoke test: in the candidate.'
+if grep -qF "## $candidate " CHANGELOG.md; then
+  fail 'CHANGELOG.md lists the candidate next to its final release'
+fi
+sed -i "s/^## $version - .*/## $version - 2000-01-01/" CHANGELOG.md
+printf -- '- Smoke test: after the candidate.\n' > changelog.d/smoke-test.added.md
+git add --all
+git commit --quiet --message 'second change'
+prepare_and_check "$version"
+expect_note "$version" '- Smoke test: in the candidate.'
+expect_note "$version" '- Smoke test: after the candidate.'
+if grep -qF "## $version - 2000-01-01" CHANGELOG.md; then
+  fail 'preparing again kept the date of the first preparation'
+fi
+
+# What a user runs
+sha256=$(sed -n 's/^ *sha256 = "\(.*\)";$/\1/p' README.md | sort -u)
+nix-instantiate --eval --expr "
+  builtins.pathExists \"\${fetchTarball {
+    url = \"file://$clone/dist/deferred-apps-$version.tar.gz\";
+    sha256 = \"$sha256\";
+  }}/default.nix\"
+" | grep -qx true || fail 'the tarball does not have the hash in the README'
+
+# A change after the preparation must not be released under the old hash
+printf '# changed\n' >> package.nix
+git commit --quiet --all --message 'late change'
+if ./scripts/prepare-release.sh --version "$version" --check > /dev/null 2>&1; then
+  fail 'a change after the preparation was not noticed'
+fi
+
+# A published version must not be prepared again
+git tag "$version"
+if ./scripts/prepare-release.sh --version "$version" > /dev/null 2>&1; then
+  fail 'a version that has a tag was prepared again'
+fi
+[[ -z $(git status --porcelain) ]] || fail 'a refused preparation changed files'
+
+printf 'Release tooling smoke test passed\n'

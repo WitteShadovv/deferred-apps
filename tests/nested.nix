@@ -50,6 +50,19 @@ in
           { echo "FAIL: default flakeRef should be 'nixpkgs'"; exit 1; }
       '';
 
+  # Test: Without meta.mainProgram, the last part of the name is the program
+  nested-mainProgram-fallback =
+    mkBuildCheck "nested-mainProgram-fallback"
+      (deferredAppsLib.mkDeferredApp { pname = "kdePackages.kate"; })
+      ''
+        grep -q '^_deferred_EXE="kate"' "$drvPath/libexec/deferred-kdePackages.kate" || \
+          { echo "FAIL: EXE should be 'kate'"; exit 1; }
+        test -L "$drvPath/bin/kate" || { echo "FAIL: no command 'kate'"; exit 1; }
+
+        icon=$(grep '^Icon=' "$drvPath/share/applications/kdePackages.kate.desktop" | cut -d= -f2)
+        test -f "$icon" || { echo "FAIL: no icon file, got: $icon"; exit 1; }
+      '';
+
   # Test: Deeply nested package (2 levels)
   nested-deep =
     mkBuildCheck "nested-deep" (deferredAppsLib.mkDeferredApp { pname = "haskellPackages.pandoc"; })

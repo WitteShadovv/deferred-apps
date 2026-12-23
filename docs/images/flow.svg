@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 262" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+  <title id="t">How Deferred Apps works</title>
+  <desc id="d">A rebuild installs a small wrapper with a launcher entry and an icon. The first launch downloads the app and then starts it. Later launches start it from the Nix store. After garbage collection or an update, the next launch downloads again.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#57606a"/></marker>
+  </defs>
+  <rect x="1" y="1" width="878" height="260" rx="12" fill="#ffffff" stroke="#8c959f" stroke-width="1.5"/>
+
+  <g fill="#f6f8fa" stroke="#8c959f">
+    <rect x="24" y="24" width="244" height="150" rx="8"/>
+    <rect x="612" y="24" width="244" height="150" rx="8"/>
+  </g>
+  <rect x="318" y="24" width="244" height="150" rx="8" fill="#ddf4ff" stroke="#0969da" stroke-width="1.5"/>
+
+  <g fill="#1f2328" font-size="18" font-weight="600">
+    <text x="42" y="54">1. Rebuild</text>
+    <text x="336" y="54">2. First launch</text>
+    <text x="630" y="54">3. Later launches</text>
+  </g>
+  <g fill="#1f2328" font-size="15">
+    <text x="42" y="86">Installs a small wrapper:</text>
+    <text x="42" y="108">launcher entry, icon</text>
+    <text x="42" y="130">and terminal command.</text>
+    <text x="42" y="156" fill="#57606a">The app is not downloaded.</text>
+    <text x="336" y="86">You click the entry. Nix</text>
+    <text x="336" y="108">downloads the app (or builds</text>
+    <text x="336" y="130">it), then it starts.</text>
+    <text x="336" y="156" fill="#0550ae" font-weight="600">This needs a network.</text>
+    <text x="630" y="86">The app is in the Nix store</text>
+    <text x="630" y="108">and starts from there.</text>
+    <text x="630" y="156" fill="#57606a">No download.</text>
+  </g>
+
+  <g fill="none" stroke="#57606a" stroke-width="2">
+    <path d="M270 99H314" marker-end="url(#a)"/>
+    <path d="M564 99H608" marker-end="url(#a)"/>
+    <path d="M734 176V214H440V180" stroke-dasharray="6 5" marker-end="url(#a)"/>
+  </g>
+  <text x="587" y="238" text-anchor="middle" font-size="15" fill="#1f2328">after garbage collection or an update: download again</text>
+</svg>

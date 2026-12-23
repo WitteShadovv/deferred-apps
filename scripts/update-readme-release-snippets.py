@@ -7,7 +7,6 @@ import pathlib
 import subprocess
 import sys
 
-
 START_MARKER_TEMPLATE = "<!-- BEGIN MANAGED RELEASE TARBALL EXAMPLE: {name} -->"
 END_MARKER_TEMPLATE = "<!-- END MANAGED RELEASE TARBALL EXAMPLE: {name} -->"
 
@@ -48,14 +47,19 @@ def build_example(import_path: str, replacement: str) -> str:
     return "\n".join(
         [
             "```nix",
+            "{ pkgs, ... }:",
+            "",
             "let",
             "  deferred-apps = import (fetchTarball {",
             replacement,
             "  });",
             "in {",
             f"  imports = [ deferred-apps.{import_path} ];",
-            "  programs.deferredApps.enable = true;",
-            "  programs.deferredApps.packages = with pkgs; [ hello ];",
+            "  programs.deferredApps = {",
+            "    enable = true;",
+            "    packages = with pkgs; [ blender obs-studio gimp ];",
+            "    iconTheme.enable = false;",
+            "  };",
             "}",
             "```",
         ]

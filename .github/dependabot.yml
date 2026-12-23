@@ -1,0 +1,53 @@
+# Monthly update pull requests against development, each held back seven days
+# so that a broken release has time to be withdrawn. CI runs on them; merging
+# is always manual.
+#
+# GitHub reads this file from the default branch, so changes to it take effect
+# once they are on main.
+version: 2
+updates:
+  # nixpkgs: the pin users get (nixos-unstable), and the stable release for CI
+  # One pull request for each: the two follow different branches
+  - package-ecosystem: "nix"
+    directories: ["/", "/.github/nixpkgs-stable"]
+    target-branch: "development"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "build"
+      include: "scope"
+    groups:
+      nix:
+        patterns: ["*"]
+
+  # Actions, pinned by commit in .github/workflows
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "development"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "ci"
+      include: "scope"
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  # Hook versions in .pre-commit-config.yaml
+  - package-ecosystem: "pre-commit"
+    directory: "/"
+    target-branch: "development"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "ci"
+      include: "scope"
+    groups:
+      pre-commit:
+        patterns: ["*"]

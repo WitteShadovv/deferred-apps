@@ -15,42 +15,16 @@
 #   home-manager - Home Manager module integration tests
 #   nested       - Nested package support (python313Packages.numpy, etc.)
 #   error        - Error case validation
-#   compat       - default.nix compatibility tests (structure only, see limitations)
+#   compat       - default.nix compatibility tests (structure only)
+#   wrapper      - Wrapper scripts run against fake nix commands, and shellcheck
+#   wrapper-output - Manifest, desktop entry, icon and commands of a wrapper
+#   app-set      - How the module combines its lists, extraApps and global settings
+#   cli          - The "deferred-apps" command, with fake nix commands and a real Nix
+#   templates    - Files in ./templates and ./examples
 #
-# =============================================================================
-# TESTING LIMITATIONS
-# =============================================================================
-#
-# The following behaviors are NOT tested by `nix flake check` and require
-# manual testing or NixOS VM tests:
-#
-# 1. WRAPPER SCRIPT RUNTIME BEHAVIOR
-#    - maybe_notify() notification display
-#    - ensure_downloaded() GC root creation
-#    - Actual `nix shell` invocation
-#    - Error handling during download
-#    Test manually: Run a deferred app and observe behavior
-#
-# 2. PATHS_TO_LINK INTEGRATION
-#    The NixOS module sets pathsToLink = [ "/share/applications" "/share/icons" ]
-#    to ensure desktop files and icons are linked into the system profile.
-#    This cannot be verified without a full NixOS system build.
-#    Test with: Build a NixOS VM with the module and check /run/current-system/sw/
-#
-# 3. DEFAULT.NIX IMPURE EVALUATION
-#    default.nix uses builtins.currentSystem which requires --impure mode.
-#    See tests/compat.nix for available structure tests.
-#    Test manually: nix eval --impure --expr '(import ./default.nix).lib.mkDeferredApp {pname="hello";}'
-#
-# 4. UNFREE PACKAGE BEHAVIOR
-#    Testing actual unfree packages would require NIXPKGS_ALLOW_UNFREE=1
-#    We test the detection logic, but not the actual --impure invocation.
-#
-# 5. HOME MANAGER ACTIVATION
-#    The Home Manager module tests verify package generation but not
-#    actual home activation (which requires a full home-manager setup).
-#    Test manually: Use the module in a real Home Manager configuration.
-#
+# Not covered by `nix flake check`: launches on a running system, see the VM tests in
+# tests/vm, dialogs and notifications on a real desktop, and unfree packages with a
+# real Nix. TESTING.md explains what to check by hand.
 #
 {
   pkgs,
@@ -82,6 +56,21 @@ let
   errorTests = import ./error.nix { inherit helpers; };
   compatTests = import ./compat.nix { inherit pkgs; };
   cliModeTests = import ./cli-mode.nix { inherit helpers pkgs; };
+  wrapperTests = import ./wrapper.nix { inherit pkgs lib helpers; };
+  wrapperOutputTests = import ./wrapper-output.nix { inherit pkgs lib helpers; };
+  appSetTests = import ./app-set.nix { inherit pkgs lib helpers; };
+  cliTests = import ./cli.nix { inherit pkgs helpers; };
+  flatnixTests = import ./flatnix-recipe.nix { inherit pkgs lib helpers; };
+  systemFetchTests = import ./system-fetch.nix { inherit pkgs lib helpers; };
+  templateTests = import ./templates.nix {
+    inherit
+      pkgs
+      lib
+      self
+      system
+      helpers
+      ;
+  };
 
   # Meta test for infrastructure validation
 in
@@ -100,3 +89,10 @@ in
 // errorTests
 // compatTests
 // cliModeTests
+// wrapperTests
+// wrapperOutputTests
+// appSetTests
+// cliTests
+// flatnixTests
+// systemFetchTests
+// templateTests

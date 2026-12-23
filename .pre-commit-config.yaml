@@ -1,6 +1,6 @@
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: v6.0.0
     hooks:
       - id: check-added-large-files
       - id: check-executables-have-shebangs
@@ -17,13 +17,12 @@ repos:
         name: bash -n
         entry: bash -n
         language: system
-        files: ^scripts/.*\.sh$
+        files: ^(scripts|wrappers)/.*\.sh$
 
-      - id: nix-format-check
-        name: nix fmt -- --check
-        entry: bash -c 'nix fmt . -- --check'
+      - id: lint
+        name: just lint
+        entry: nix develop .#ci --command just lint
         language: system
-        files: \.nix$
         pass_filenames: false
 
       - id: quality-gates

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="t">
+  <title id="t">Deferred Apps logo: four app tiles, three empty outlines and one filled tile with a download arrow</title>
+  <g fill="none" stroke="#257de0" stroke-width="4">
+    <rect x="6" y="6" width="22" height="22" rx="6"/>
+    <rect x="36" y="6" width="22" height="22" rx="6"/>
+    <rect x="6" y="36" width="22" height="22" rx="6"/>
+  </g>
+  <rect x="34" y="34" width="26" height="26" rx="8" fill="#257de0"/>
+  <path d="M47 39.5V53M41 47.5L47 53.5L53 47.5" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

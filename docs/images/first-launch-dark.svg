@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 646" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+  <title id="t">What happens when you open a deferred app</title>
+  <desc id="d">You open the app. If it is already in the Nix store, it starts without a download. If not, Nix downloads it: you wait for the whole download, and it needs a network. v0.4.0, which is not released yet, shows the size and the progress; v0.3.0 only shows one notification. If no cache has the app, Nix builds it on your machine, which can take long and fails if the build recipe is gone. v0.4.0 can keep the recipe. Then the app starts and stays in the store. After garbage collection, or an update that changes the app, the next launch downloads it again.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9da7b3"/></marker>
+  </defs>
+  <rect x="1" y="1" width="718" height="644" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
+  <text x="28" y="44" font-size="21" font-weight="700" fill="#f0f6fc">What happens when you open a deferred app</text>
+
+  <g fill="#161b22" stroke="#6e7681" stroke-width="1.5">
+    <rect x="28" y="68" width="340" height="48" rx="24"/>
+    <rect x="28" y="152" width="340" height="56" rx="8"/>
+    <rect x="444" y="144" width="248" height="72" rx="8"/>
+    <rect x="28" y="457" width="340" height="72" rx="8"/>
+  </g>
+  <g fill="#2b1a10" stroke="#e76624" stroke-width="2">
+    <rect x="28" y="256" width="340" height="153" rx="8"/>
+    <rect x="444" y="256" width="248" height="153" rx="8"/>
+  </g>
+
+  <g fill="none" stroke="#9da7b3" stroke-width="2" marker-end="url(#a)">
+    <path d="M198 117V149"/>
+    <path d="M369 180H440"/>
+    <path d="M198 209V252"/>
+    <path d="M369 320H440"/>
+    <path d="M198 410V453"/>
+    <path d="M568 410V493H372"/>
+  </g>
+
+  <g fill="#f0f6fc" font-size="18" font-weight="600">
+    <text x="198" y="98" text-anchor="middle">You open the app</text>
+    <text x="198" y="186" text-anchor="middle">Is it already in the Nix store?</text>
+    <text x="464" y="174">It starts</text>
+    <text x="48" y="286">Nix downloads it</text>
+    <text x="464" y="286">Nix builds it</text>
+    <text x="48" y="487">It starts</text>
+  </g>
+  <g fill="#f0f6fc" font-size="16">
+    <text x="464" y="199">No download.</text>
+    <text x="48" y="314">You wait for the whole download.</text>
+    <text x="48" y="339">Needs a network.</text>
+    <text x="48" y="364">v0.4.0*: shows size and progress.</text>
+    <text x="48" y="389">v0.3.0: only one notification.</text>
+    <text x="464" y="314">On your machine. This can</text>
+    <text x="464" y="339">take long, and it fails if</text>
+    <text x="464" y="364">the build recipe is gone.</text>
+    <text x="464" y="389">v0.4.0* can keep it.</text>
+    <text x="48" y="512">The app stays in the Nix store.</text>
+  </g>
+  <g fill="#9da7b3" font-size="16">
+    <text x="404" y="171" text-anchor="middle">yes</text>
+    <text x="210" y="237">no</text>
+    <text x="406" y="289" text-anchor="middle">in no</text>
+    <text x="406" y="309" text-anchor="middle">cache</text>
+  </g>
+  <path d="M28 551H692" stroke="#30363d"/>
+  <text font-size="16" fill="#f0f6fc"><tspan x="28" y="577">After garbage collection, or an update that changes the app,</tspan><tspan x="28" y="600">the next launch downloads it again.</tspan></text>
+  <text x="28" y="626" font-size="15" fill="#9da7b3">* v0.4.0 is not released yet.</text>
+</svg>

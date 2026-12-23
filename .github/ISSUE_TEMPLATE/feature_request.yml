@@ -1,0 +1,31 @@
+name: Idea
+description: Something Deferred Apps should do, or do differently
+title: "feat: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do, and what gets in the way?
+      description: The situation matters more than the solution. There may already be a way.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: If it is an option, show how you would like to write it.
+      placeholder: |
+        programs.deferredApps.extraApps.htop.terminal = true;
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you work around it today?
+      description: Another tool that solves this is worth a link.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to work on it?
+      description: Not expected. If yes, please wait for an answer here before you write a lot of code.
+      options:
+        - label: I would like to try it myself

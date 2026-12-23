@@ -280,19 +280,11 @@ in
   lib-categories-default =
     mkBuildCheck "lib-categories-default" (deferredAppsLib.mkDeferredApp { pname = "hello"; })
       ''
-        # Verify categories field exists and contains Application
+        # "Utility" is a registered main category, "Application" is not
         categories=$(grep '^Categories=' "$drvPath/share/applications/hello.desktop" | cut -d= -f2)
 
-        # Should contain Application
-        case "$categories" in
-          *Application*)
-            echo "OK: Contains 'Application' category: $categories"
-            ;;
-          *)
-            echo "FAIL: Should contain 'Application' category, got: $categories"
-            exit 1
-            ;;
-        esac
+        test "$categories" = "Utility" || \
+          { echo "FAIL: Should default to the 'Utility' category, got: $categories"; exit 1; }
       '';
 
   # Test: Custom categories
