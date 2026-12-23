@@ -1,0 +1,211 @@
+{
+  "nodes": {
+    "cockpit": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796311649,
+        "narHash": "sha256-KoiVt73Ea9vcWTsNgOmX5gNBSif59lCaSg0IgdgH/BQ=",
+        "owner": "cockpit-project",
+        "repo": "cockpit",
+        "rev": "b7de6156607a02d729eb5ed51b0ae618b1afab5c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "cockpit-project",
+        "ref": "374",
+        "repo": "cockpit",
+        "type": "github"
+      }
+    },
+    "container-selinux": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1788891386,
+        "narHash": "sha256-TN1mRYGYYLLTroZnNkoJvbvUnCB60BZOD+XV6yF5Fyc=",
+        "owner": "containers",
+        "repo": "container-selinux",
+        "rev": "4ac019955c8885496ffbd978520c905434d4273e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "containers",
+        "ref": "v2.251.0",
+        "repo": "container-selinux",
+        "type": "github"
+      }
+    },
+    "fedora-fail2ban": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794352384,
+        "narHash": "sha256-oAJCZNuTc2sMX7f6sp9afDIAGsBXhM9NZMBL2KzX3eU=",
+        "ref": "rawhide",
+        "rev": "3ab71cea6a751c80f3bd90463e30a0c5dbd54725",
+        "shallow": true,
+        "type": "git",
+        "url": "https://src.fedoraproject.org/rpms/fail2ban"
+      },
+      "original": {
+        "ref": "rawhide",
+        "shallow": true,
+        "type": "git",
+        "url": "https://src.fedoraproject.org/rpms/fail2ban"
+      }
+    },
+    "fedora-frr": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794343545,
+        "narHash": "sha256-w+N3QhEtcOHq9qVpzwroSMudUcknVNKRJ2EZDw5BB4Q=",
+        "ref": "rawhide",
+        "rev": "95c3265b6dc2f2b26f9cf839dc9e91fa6814487b",
+        "shallow": true,
+        "type": "git",
+        "url": "https://src.fedoraproject.org/rpms/frr"
+      },
+      "original": {
+        "ref": "rawhide",
+        "shallow": true,
+        "type": "git",
+        "url": "https://src.fedoraproject.org/rpms/frr"
+      }
+    },
+    "fedora-grafana": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796213412,
+        "narHash": "sha256-Hh++ZGcDUkxG7Y5hZ9jOWTAq0ZXqCRN3eiL/YMbOXFQ=",
+        "ref": "rawhide",
+        "rev": "d98df9491e23ab6a3eb750d359e182b70dc87287",
+        "shallow": true,
+        "type": "git",
+        "url": "https://src.fedoraproject.org/rpms/grafana"
+      },
+      "original": {
+        "ref": "rawhide",
+        "shallow": true,
+        "type": "git",
+        "url": "https://src.fedoraproject.org/rpms/grafana"
+      }
+    },
+    "fedora-selinux-policy": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796135904,
+        "narHash": "sha256-EE1DTWKtXQS+h0ZISWpcwtpEaB1x8chDkia8iCkPS5E=",
+        "owner": "fedora-selinux",
+        "repo": "selinux-policy",
+        "rev": "db5fef6de040f4f2ce798b1ac9d1ac20a7f6d290",
+        "type": "github"
+      },
+      "original": {
+        "owner": "fedora-selinux",
+        "ref": "v45.27",
+        "repo": "selinux-policy",
+        "type": "github"
+      }
+    },
+    "flatpak": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795529181,
+        "narHash": "sha256-k0iLzfH/Z19uGC5IY80j10sUXcp9grMqM7e9WhqbyUg=",
+        "owner": "flatpak",
+        "repo": "flatpak",
+        "rev": "d4eeb53e07f6d2e4b1ca03f76feb3402b9e43d60",
+        "type": "github"
+      },
+      "original": {
+        "owner": "flatpak",
+        "ref": "1.19.4",
+        "repo": "flatpak",
+        "type": "github"
+      }
+    },
+    "mysql-selinux": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1784116116,
+        "narHash": "sha256-iOecBUAc6qMqHMX1zRQL2lXIUwL4D8cGsXeJwzrl/20=",
+        "owner": "devexp-db",
+        "repo": "mysql-selinux",
+        "rev": "1014b7fb9162426d7c771b30fd3812dc6b4a8d45",
+        "type": "github"
+      },
+      "original": {
+        "owner": "devexp-db",
+        "ref": "1.0.18",
+        "repo": "mysql-selinux",
+        "type": "github"
+      }
+    },
+    "nixos-selinux": {
+      "inputs": {
+        "cockpit": "cockpit",
+        "container-selinux": "container-selinux",
+        "fedora-fail2ban": "fedora-fail2ban",
+        "fedora-frr": "fedora-frr",
+        "fedora-grafana": "fedora-grafana",
+        "fedora-selinux-policy": "fedora-selinux-policy",
+        "flatpak": "flatpak",
+        "mysql-selinux": "mysql-selinux",
+        "nixpkgs": "nixpkgs",
+        "usbguard-selinux": "usbguard-selinux"
+      },
+      "locked": {
+        "lastModified": 1798038847,
+        "narHash": "sha256-Det246yOD79pdxFtOH86oGEiJwH7jaswZNmHcMgQ06Q=",
+        "owner": "WitteShadovv",
+        "repo": "nixos-selinux",
+        "rev": "6734670dea08e6587477c1877d21d7b0e24e3fd9",
+        "type": "github"
+      },
+      "original": {
+        "owner": "WitteShadovv",
+        "repo": "nixos-selinux",
+        "rev": "6734670dea08e6587477c1877d21d7b0e24e3fd9",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1796087880,
+        "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "nixos-selinux": "nixos-selinux"
+      }
+    },
+    "usbguard-selinux": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1776238952,
+        "narHash": "sha256-7LT67syWtqQ60g85T6O5gjRtOILrFISxukUEqACRmFI=",
+        "owner": "USBGuard",
+        "repo": "usbguard-selinux",
+        "rev": "26f532df527592115940b202f8e819a309f4fae8",
+        "type": "github"
+      },
+      "original": {
+        "owner": "USBGuard",
+        "ref": "master",
+        "repo": "usbguard-selinux",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}
