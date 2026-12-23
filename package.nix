@@ -95,6 +95,17 @@ let
     # Force evaluation of all segment validations
     builtins.seq (builtins.deepSeq validatedSegments validatedSegments) pname;
 
+  # The ID may be given with or without the .desktop suffix
+  validateDesktopId =
+    desktopId:
+    let
+      id = lib.removeSuffix ".desktop" desktopId;
+    in
+    assert lib.assertMsg (
+      builtins.match "[^-/[:space:]][^/[:space:]]*" id != null
+    ) "deferred-apps: desktopId must be a file name without spaces (got: '${desktopId}')";
+    id;
+
   # ===========================================================================
   # Metadata Extraction (from nixpkgs, no build required)
   # ===========================================================================
@@ -265,6 +276,94 @@ let
   defaultCategories = [ "Utility" ];
 
   # ===========================================================================
+  # Desktop Entries
+  # ===========================================================================
+
+  # Text as a value of a desktop entry: always one line, backslashes escaped
+  toDesktopString =
+    text:
+    lib.trim (
+      lib.replaceStrings [ "\\" "\r\n" "\n" "\r" "\t" ] [ "\\\\" " " " " " " " " ] (toString text)
+    );
+
+  # The reverse, for values that come from a desktop entry
+  fromDesktopString = lib.replaceStrings [ "\\\\" "\\s" "\\n" "\\t" "\\r" ] [ "\\" " " " " " " " " ];
+
+  # Arguments for an Exec line. Field codes such as %U keep their meaning.
+  toExecArgs = lib.concatMapStrings (
+    arg:
+    " "
+    + (
+      if builtins.match "[A-Za-z0-9%@_+=:,./-]+" arg != null then
+        arg
+      else
+        toDesktopString ''"${lib.escape [ "\\" "\"" "$" "`" ] arg}"''
+    )
+  );
+
+  # Text of a desktop entry -> { <section> = { <key> = <raw value>; }; }
+  # Translated keys such as Name[de] are left out.
+  parseDesktopEntry =
+    text:
+    (lib.foldl'
+      (
+        acc: line:
+        let
+          parts = lib.splitString "=" line;
+          key = lib.trim (lib.head parts);
+        in
+        if lib.hasPrefix "[" line then
+          acc // { section = lib.removeSuffix "]" (lib.removePrefix "[" (lib.trim line)); }
+        else if lib.length parts < 2 || lib.hasPrefix "#" line || lib.hasInfix "[" key then
+          acc
+        else
+          acc
+          // {
+            sections = acc.sections // {
+              ${acc.section} = (acc.sections.${acc.section} or { }) // {
+                ${key} = lib.trim (lib.concatStringsSep "=" (lib.tail parts));
+              };
+            };
+          }
+      )
+      {
+        section = "";
+        sections = { };
+      }
+      (lib.splitString "\n" text)
+    ).sections;
+
+  # The desktop entry that a package generates with makeDesktopItem, parsed.
+  # Its text is known at evaluation, so nothing is built or downloaded. Returns
+  # { } for packages that ship their desktop entry in another way.
+  getDesktopEntry =
+    pkg:
+    let
+      items = lib.toList (pkg.desktopItems or [ ]) ++ lib.toList (pkg.desktopItem or [ ]);
+      texts = map (item: builtins.unsafeDiscardStringContext item.text) (
+        lib.filter (item: lib.isAttrs item && lib.isString (item.text or null)) items
+      );
+      # Some packages have more entries, such as a hidden one for a URL scheme
+      visible = lib.filter (
+        entry: entry ? "Desktop Entry" && (entry."Desktop Entry".NoDisplay or "false") != "true"
+      ) (map parseDesktopEntry texts);
+      result = builtins.tryEval (builtins.deepSeq visible visible);
+    in
+    if result.success && result.value != [ ] then lib.head result.value else { };
+
+  # The arguments after the program of an Exec line, or null if the line starts
+  # another program than exe
+  getExecArgs =
+    exe: exec:
+    let
+      words = lib.splitString " " exec;
+    in
+    if baseNameOf (lib.head words) == exe then
+      lib.concatMapStrings (word: " ${word}") (lib.tail words)
+    else
+      null;
+
+  # ===========================================================================
   # Build-time Icon Resolution
   # ===========================================================================
 
@@ -303,12 +402,22 @@ let
   #   desktopName           - display name (generated from pname)
   #   description           - app description (from meta.description)
   #   icon                  - icon name or path for desktop entry (auto-resolved from theme)
-  #   categories            - freedesktop.org categories (defaults to ["Utility"])
+  #   categories            - freedesktop.org categories (defaults to those of the package, or ["Utility"])
+  #   mimeTypes             - file types and URL schemes the app can open
+  #   keywords              - extra search terms for the launcher
+  #   actions               - right-click actions: { <id> = { name = "..."; args = [ "..." ]; }; }
+  #   startupWMClass        - window class of the app, to group its windows (defaults to exe)
+  #   desktopId             - name of the .desktop file (defaults to pname)
   #   flakeRef              - flake reference for nix shell (only used with pname, defaults to "nixpkgs")
   #   createTerminalCommand - create terminal command symlink (defaults to true)
   #   allowUnfree           - allow unfree packages (enables --impure for pname mode, defaults to false)
   #   gcRoot                - create GC root to prevent garbage collection (defaults to false)
   #   cliOnly               - skip desktop file and icon generation (defaults to false)
+  #
+  # Desktop entry:
+  #   If the package generates its desktop entry with makeDesktopItem, the name,
+  #   file types, actions etc. are taken from there unless set explicitly. That
+  #   data is available at evaluation, without downloading the package.
   #
   # Icon Resolution:
   #   Icons are resolved at BUILD TIME to absolute paths from the configured
@@ -325,7 +434,12 @@ let
       desktopName ? null,
       description ? null,
       icon ? null,
-      categories ? defaultCategories,
+      categories ? null,
+      mimeTypes ? null,
+      keywords ? null,
+      actions ? null,
+      startupWMClass ? null,
+      desktopId ? null,
       flakeRef ? "nixpkgs",
       createTerminalCommand ? true,
       allowUnfree ? false,
@@ -427,18 +541,116 @@ let
       # Normalized to lowercase for Unix convention
       terminalCommand = lib.toLower finalExe;
 
-      # Desktop name generation
-      finalDesktopName = if desktopName != null then desktopName else toDisplayName validatedPname;
+      # ===========================================================================
+      # Desktop Entry
+      # ===========================================================================
+
+      sourcePackage = if hasPackage then package else getPackage validatedPname;
+      sourceEntry = if cliOnlyBool || sourcePackage == null then { } else getDesktopEntry sourcePackage;
+      sourceMain = sourceEntry."Desktop Entry" or { };
+      sourceText =
+        key: if sourceMain.${key} or "" == "" then null else fromDesktopString sourceMain.${key};
+      sourceList =
+        key:
+        map fromDesktopString (lib.filter (x: x != "") (lib.splitString ";" (sourceMain.${key} or "")));
+      # The first value that is not null
+      firstOf = values: lib.findFirst (value: value != null) null values;
+
+      # An app the user renamed (spotify-unstable) needs a name of its own
+      isRenamed = pnameOverride != null && hasPackage && pnameOverride != pkgPname;
+      finalDesktopName = firstOf [
+        desktopName
+        (if isRenamed then null else sourceText "Name")
+        (toDisplayName validatedPname)
+      ];
+
+      finalDesktopId = validateDesktopId (if desktopId != null then desktopId else validatedPname);
+
+      desktopExec = "@out@/libexec/deferred-${validatedPname}";
+      sourceExecArgs = getExecArgs finalExe (sourceMain.Exec or "");
+      finalMimeTypes = if mimeTypes != null then mimeTypes else sourceList "MimeType";
+      # An app that opens files or URLs has to receive them
+      desktopExecArgs =
+        if sourceExecArgs == null then
+          " %U"
+        else if mimeTypes != null && !lib.hasInfix "%" sourceExecArgs then
+          "${sourceExecArgs} %U"
+        else
+          sourceExecArgs;
+
+      sourceActions = lib.filterAttrs (_: action: action != null) (
+        lib.genAttrs (sourceList "Actions") (
+          id:
+          let
+            action = sourceEntry."Desktop Action ${id}" or { };
+            args = getExecArgs finalExe (action.Exec or "");
+          in
+          if args == null || !(action ? Name) then
+            null
+          else
+            {
+              name = action.Name;
+              exec = desktopExec + args;
+            }
+        )
+      );
+      finalActions =
+        if actions != null then
+          lib.mapAttrs (_: action: {
+            name = toDesktopString action.name;
+            exec = desktopExec + toExecArgs (action.args or [ ]);
+          }) actions
+        else
+          sourceActions;
 
       # Security: Check unfree status
       # For package mode: unfree packages work directly (no --impure needed for nix-store --realise)
       # For pname mode: unfree packages need --impure with NIXPKGS_ALLOW_UNFREE
       needsImpure = if hasPackage then false else (packageIsUnfree && allowUnfree);
 
-      # Icon name to search for
-      iconName = if icon != null then icon else validatedPname;
-      iconNameFallback = finalExe;
-      iconIsAbsolutePath = icon != null && lib.hasPrefix "/" icon;
+      # A path literal (./icon.png) is copied to the store
+      iconText = if builtins.isPath icon then "${icon}" else icon;
+      iconIsAbsolutePath = icon != null && lib.hasPrefix "/" iconText;
+      sourceIcon = sourceText "Icon";
+      # Icon names to search for, best first
+      iconNames =
+        if icon != null then
+          [
+            iconText
+            finalExe
+          ]
+        else
+          lib.unique (
+            lib.optional (sourceIcon != null && !lib.hasInfix "/" sourceIcon) sourceIcon
+            ++ [
+              validatedPname
+              finalExe
+            ]
+          );
+
+      # ===========================================================================
+      # Manifest
+      # ===========================================================================
+
+      # What other tools can know about this app without running its wrapper.
+      # Fields that do not apply are null. No string carries context, so neither
+      # the package nor its .drv file enters the closure of a user of this.
+      manifest =
+        lib.mapAttrs
+          (_: value: if lib.isString value then builtins.unsafeDiscardStringContext value else value)
+          {
+            schema = 1;
+            name = validatedPname;
+            displayName = finalDesktopName;
+            inherit mode gcRoot;
+            outPath = if hasPackage then pkgOutPath else null;
+            drvPath = if hasPackage then pkgDrvPath else null;
+            flakeRef = if hasPackage then null else flakeRef;
+            attr = if hasPackage then null else pname;
+            exe = finalExe;
+            desktopId = if cliOnlyBool then null else finalDesktopId;
+            cliOnly = cliOnlyBool;
+          };
 
       # ===========================================================================
       # Wrapper Scripts
@@ -489,15 +701,34 @@ let
 
       # Create the .desktop file
       desktopItem = makeDesktopItem {
-        name = validatedPname;
-        exec = "@out@/libexec/deferred-${validatedPname} %U";
+        name = finalDesktopId;
+        exec = desktopExec + desktopExecArgs;
         icon = "@icon@";
-        comment = finalDescription;
-        desktopName = finalDesktopName;
-        inherit categories;
-        terminal = false;
+        comment = toDesktopString (firstOf [
+          description
+          (sourceText "Comment")
+          finalDescription
+        ]);
+        desktopName = toDesktopString finalDesktopName;
+        genericName = if sourceText "GenericName" == null then null else sourceMain.GenericName;
+        categories =
+          if categories != null then
+            categories
+          else if sourceList "Categories" != [ ] then
+            sourceList "Categories"
+          else
+            defaultCategories;
+        mimeTypes = finalMimeTypes;
+        keywords = map toDesktopString (if keywords != null then keywords else sourceList "Keywords");
+        actions = finalActions;
+        # A terminal program started without a terminal would be invisible
+        terminal = sourceMain.Terminal or "false" == "true";
         startupNotify = true;
-        startupWMClass = finalExe;
+        startupWMClass = toDesktopString (firstOf [
+          startupWMClass
+          (sourceText "StartupWMClass")
+          finalExe
+        ]);
       };
 
       # Validation: unfree check for pname mode
@@ -512,14 +743,36 @@ let
             validatedPname
             wrapperScript
             terminalCommand
+            finalExe
+            finalDesktopId
             mode # Force evaluation of mode (triggers validation assertions)
             ;
           iconThemePath = if cliOnlyBool then "" else "${iconThemePackage}/share/icons/${iconThemeName}";
           iconSizes = iconSizesList;
-          userIcon = if iconIsAbsolutePath then icon else "";
+          userIcon = if iconIsAbsolutePath then iconText else "";
           createTerminal = if createTerminalCommand then "1" else "";
-          inherit iconName iconNameFallback;
+          # One name per line
+          iconNames = lib.concatLines iconNames;
           cliOnlyStr = if cliOnlyBool then "1" else "";
+          manifestJson = builtins.toJSON manifest;
+          passAsFile = [ "manifestJson" ];
+
+          meta = {
+            description = toDesktopString finalDescription;
+            # A real installation of the same app wins over the wrapper, in any
+            # order and without a file collision
+            priority = lib.meta.defaultPriority + 5;
+          }
+          // lib.optionalAttrs (sourcePackage != null && sourcePackage ? meta.homepage) {
+            inherit (sourcePackage.meta) homepage;
+          }
+          // lib.optionalAttrs createTerminalCommand { mainProgram = terminalCommand; };
+
+          # The manifest, for other Nix code. `package` is the real package, or
+          # null in pname mode; using it as a string pulls it into the closure.
+          passthru.deferred = manifest // {
+            inherit package;
+          };
         }
       )
       ''
@@ -556,16 +809,26 @@ let
         if [ -n "$cliOnlyStr" ]; then
           :
         elif [ -n "$userIcon" ]; then
-          # User provided absolute path - use as-is (they control the dependency)
-          RESOLVED_ICON="$userIcon"
+          if [[ "$userIcon" == "$NIX_STORE"/* && -f "$userIcon" ]]; then
+            # Copy it, a reference would add the whole package of the icon
+            iconFile=$(basename "$userIcon")
+            case "$iconFile" in
+              *.*) RESOLVED_ICON="$out/share/icons/$validatedPname.''${iconFile##*.}" ;;
+              *) RESOLVED_ICON="$out/share/icons/$validatedPname" ;;
+            esac
+            cp "$userIcon" "$RESOLVED_ICON"
+          else
+            # Outside the store the path only has to exist at runtime
+            RESOLVED_ICON="$userIcon"
+          fi
         else
           # Try to find icon in theme
           THEME_ICON=""
-          if THEME_ICON=$(find_icon "$iconName"); then
-            :
-          elif THEME_ICON=$(find_icon "$iconNameFallback"); then
-            :
-          fi
+          while IFS= read -r icon_name && [ -n "$icon_name" ]; do
+            if THEME_ICON=$(find_icon "$icon_name"); then
+              break
+            fi
+          done <<<"$iconNames"
 
           if [ -n "$THEME_ICON" ]; then
             # Copy icon to our output to avoid depending on the entire theme package
@@ -575,8 +838,8 @@ let
             cp "$THEME_ICON" "$RESOLVED_ICON"
           else
             # No icon found - use name and hope DE can resolve it
-            echo "WARNING: Icon '$iconName' not found in theme. Desktop may show missing icon." >&2
-            RESOLVED_ICON="$iconName"
+            RESOLVED_ICON="''${iconNames%%$'\n'*}"
+            echo "WARNING: Icon '$RESOLVED_ICON' not found in theme. Desktop may show missing icon." >&2
           fi
         fi
 
@@ -593,17 +856,17 @@ let
         # Create the .desktop file
         # ===========================================================================
         if [ -z "$cliOnlyStr" ]; then
-          cp "$desktopItem/share/applications/$validatedPname.desktop" \
-             "$out/share/applications/$validatedPname.desktop"
-
-          substitute "$out/share/applications/$validatedPname.desktop" \
-                     "$out/share/applications/$validatedPname.desktop.tmp" \
+          substitute "$desktopItem/share/applications/$finalDesktopId.desktop" \
+                     "$out/share/applications/$finalDesktopId.desktop" \
             --replace-fail '@out@' "$out" \
             --replace-fail '@icon@' "$RESOLVED_ICON"
-
-          mv "$out/share/applications/$validatedPname.desktop.tmp" \
-             "$out/share/applications/$validatedPname.desktop"
         fi
+
+        # ===========================================================================
+        # Create the manifest
+        # ===========================================================================
+        mkdir -p "$out/share/deferred-apps/apps.d"
+        cp "$manifestJsonPath" "$out/share/deferred-apps/apps.d/$validatedPname.json"
 
         # ===========================================================================
         # Create terminal command symlink (optional)
@@ -611,88 +874,151 @@ let
         if [ -n "$createTerminal" ]; then
           mkdir -p "$out/bin"
           ln -s "$out/libexec/deferred-$validatedPname" "$out/bin/$terminalCommand"
+          # Scripts and documentation use the original spelling (Telegram)
+          if [ "$finalExe" != "$terminalCommand" ]; then
+            ln -s "$out/libexec/deferred-$validatedPname" "$out/bin/$finalExe"
+          fi
         fi
       '';
 
-  # Detect duplicate terminal commands in a list of apps
-  # Returns an error message if duplicates found, null otherwise
+  # ===========================================================================
+  # Collision Detection
+  # ===========================================================================
   #
-  # Each app in the list can be:
+  # Each app in a list can be:
   #   - A string (package name)
-  #   - An attrset with { pname?, package?, pnameOverride?, exe?, createTerminalCommand? }
+  #   - An attrset with { pname?, package?, pnameOverride?, exe?, desktopId?,
+  #     cliOnly?, createTerminalCommand? }, and `source`: where the app was
+  #     configured, for the error message
   #
-  # Note: exe can be null (from module submodule defaults), which means "auto-detect"
-  detectTerminalCollisions =
-    apps:
+  # Values can be null (from module submodule defaults), which means "auto-detect"
+
+  # What an app is called in all the places where names can clash
+  getAppNames =
+    app:
     let
-      # Get all (pname, terminalCommand, source) tuples where terminal command is enabled
-      terminalApps = builtins.filter (app: app.createTerminalCommand or true) apps;
-      terminalCommands = map (
-        app:
-        let
-          # Handle both pname and package modes
-          hasPackage = (app.package or null) != null;
-          hasPnameOverride = (app.pnameOverride or null) != null;
-          # pname for display: pnameOverride > pname > derived from package
-          pname =
-            if hasPnameOverride then
-              app.pnameOverride
-            else if hasPackage then
-              getPnameFromPackage app.package
-            else
-              app.pname or app;
-          # Get exe from: explicit > package metadata > pname lookup
-          appExe = app.exe or null;
-          exe =
-            if appExe != null then
-              appExe
-            else if hasPackage then
-              getMainProgramFromPackage app.package
-            else
-              getMainProgram pname;
-          # Terminal command is lowercase for Unix convention
-          terminalCommand = lib.toLower exe;
-          # Track source for better error messages
-          source =
-            if hasPnameOverride then
-              "extraApps (package)"
-            else if hasPackage then
-              "package"
-            else
-              "pname";
-        in
-        {
-          inherit pname terminalCommand source;
-        }
-      ) terminalApps;
+      hasPackage = (app.package or null) != null;
+      hasPnameOverride = (app.pnameOverride or null) != null;
+      # pnameOverride > pname > derived from package
+      pname =
+        if hasPnameOverride then
+          app.pnameOverride
+        else if hasPackage then
+          getPnameFromPackage app.package
+        else
+          app.pname or app;
+      # explicit > package metadata > pname lookup
+      exe =
+        if (app.exe or null) != null then
+          app.exe
+        else if hasPackage then
+          getMainProgramFromPackage app.package
+        else
+          getMainProgram pname;
+    in
+    {
+      inherit pname;
+      # The lowercase name. If the original spelling clashes, this clashes too.
+      terminalCommand = lib.toLower exe;
+      desktopId =
+        if (app.desktopId or null) != null then lib.removeSuffix ".desktop" app.desktopId else pname;
+      source =
+        app.source or (
+          if hasPnameOverride && hasPackage then
+            "extraApps (package)"
+          else if hasPackage then
+            "package"
+          else
+            "pname"
+        );
+    };
 
-      # Group by terminal command name
-      grouped = builtins.groupBy (x: x.terminalCommand) terminalCommands;
-
-      # Find duplicates
-      duplicates = lib.filterAttrs (_: v: builtins.length v > 1) grouped;
+  # List the names in `apps` that several apps share, null if there are none
+  formatDuplicates =
+    field: apps:
+    let
+      grouped = builtins.groupBy (names: names.${field}) (map getAppNames apps);
+      duplicates = lib.filterAttrs (_: names: lib.length names > 1) grouped;
+      formatApp = names: "'${names.pname}' (${names.source})";
     in
     if duplicates == { } then
       null
     else
-      let
-        # Format each app with its source type for clarity
-        formatApp = a: "'${a.pname}' (${a.source})";
-        formatDup = cmd: apps': "  '${cmd}' -> ${lib.concatMapStringsSep ", " formatApp apps'}";
-        dupList = lib.mapAttrsToList formatDup duplicates;
-      in
+      lib.concatStringsSep "\n" (
+        lib.mapAttrsToList (
+          name: names: "  '${name}' -> ${lib.concatMapStringsSep ", " formatApp names}"
+        ) duplicates
+      );
+
+  # Detect duplicate terminal commands in a list of apps
+  # Returns an error message if duplicates found, null otherwise
+  detectTerminalCollisions =
+    apps:
+    let
+      duplicates = formatDuplicates "terminalCommand" (
+        lib.filter (app: app.createTerminalCommand or true) apps
+      );
+    in
+    if duplicates == null then
+      null
+    else
       ''
         deferred-apps: Terminal command collision detected!
         Multiple packages would create the same terminal command:
-        ${lib.concatStringsSep "\n" dupList}
+        ${duplicates}
         Fix: Set 'createTerminalCommand = false' for some packages, or use 'exe' to override.
       '';
+
+  # The same for wrapper names, which also name the manifest and the GC root
+  detectNameCollisions =
+    apps:
+    let
+      duplicates = formatDuplicates "pname" apps;
+    in
+    if duplicates == null then
+      null
+    else
+      ''
+        deferred-apps: App name collision detected!
+        Multiple packages would create a wrapper with the same name:
+        ${duplicates}
+        Fix: Remove one of them, or give it a name of its own with 'extraApps.<name>.package'.
+      '';
+
+  # The same for .desktop files
+  detectDesktopCollisions =
+    apps:
+    let
+      isDesktopApp = app: (app.cliOnly or null) != true;
+      duplicates = formatDuplicates "desktopId" (lib.filter isDesktopApp apps);
+    in
+    if duplicates == null then
+      null
+    else
+      ''
+        deferred-apps: Desktop file collision detected!
+        Multiple packages would create the same .desktop file:
+        ${duplicates}
+        Fix: Set another 'desktopId' for one of them.
+      '';
+
+  # Returns the first error message of all checks, null if there are no
+  # collisions. Apps with the same name usually clash everywhere, so the name
+  # comes first.
+  detectCollisions =
+    apps:
+    lib.findFirst (message: message != null) null [
+      (detectNameCollisions apps)
+      (detectTerminalCollisions apps)
+      (detectDesktopCollisions apps)
+    ];
 
 in
 {
   inherit
     mkDeferredApp
     detectTerminalCollisions
+    detectCollisions
     # Export helper functions for advanced use cases
     getPnameFromPackage
     getMainProgramFromPackage
@@ -701,12 +1027,12 @@ in
     ;
 
   # Create multiple deferred apps from a list of package names
-  # Validates that no terminal command collisions exist
+  # Validates that no collisions exist
   mkDeferredApps =
     pnames:
     let
       appConfigs = map (pname: { inherit pname; }) pnames;
-      collision = detectTerminalCollisions appConfigs;
+      collision = detectCollisions appConfigs;
     in
     assert lib.assertMsg (collision == null) collision;
     map (pname: mkDeferredApp { inherit pname; }) pnames;
@@ -716,7 +1042,7 @@ in
     flakeRef: pnames:
     let
       appConfigs = map (pname: { inherit pname; }) pnames;
-      collision = detectTerminalCollisions appConfigs;
+      collision = detectCollisions appConfigs;
     in
     assert lib.assertMsg (collision == null) collision;
     map (pname: mkDeferredApp { inherit pname flakeRef; }) pnames;
@@ -726,19 +1052,19 @@ in
   mkDeferredAppsAdvanced =
     appConfigs:
     let
-      collision = detectTerminalCollisions appConfigs;
+      collision = detectCollisions appConfigs;
     in
     assert lib.assertMsg (collision == null) collision;
     map mkDeferredApp appConfigs;
 
   # Create multiple deferred apps from a list of package derivations
   # This is the package-mode equivalent of mkDeferredApps
-  # Validates that no terminal command collisions exist
+  # Validates that no collisions exist
   mkDeferredPackages =
     packages:
     let
       appConfigs = map (package: { inherit package; }) packages;
-      collision = detectTerminalCollisions appConfigs;
+      collision = detectCollisions appConfigs;
     in
     assert lib.assertMsg (collision == null) collision;
     map (package: mkDeferredApp { inherit package; }) packages;

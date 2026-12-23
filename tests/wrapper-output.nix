@@ -1,0 +1,361 @@
+# Wrapper output tests
+#
+# Tests for the files of a wrapper besides the script: manifest, desktop entry,
+# icon, commands, and for its meta and passthru.
+#
+{
+  pkgs,
+  lib,
+  helpers,
+}:
+
+let
+  inherit (helpers)
+    deferredAppsLib
+    mkBuildCheck
+    mkCheck
+    mkClosureCheck
+    testShouldFail
+    ;
+  inherit (deferredAppsLib) mkDeferredApp;
+
+  # Compare a manifest with the expected fields
+  mkManifestCheck =
+    name: app: expected:
+    mkBuildCheck name app ''
+      ${lib.getExe pkgs.jq} -S . "$drvPath/share/deferred-apps/apps.d/${expected.name}.json" > actual
+      ${lib.getExe pkgs.jq} -S . ${pkgs.writeText "expected.json" (builtins.toJSON expected)} > expected
+      diff -u expected actual || { echo "FAIL: wrong manifest"; exit 1; }
+    '';
+
+  plain = builtins.unsafeDiscardStringContext;
+
+  # Compare a whole desktop entry, except for the paths of the wrapper
+  mkDesktopCheck =
+    name: app: id: expected:
+    mkBuildCheck name app ''
+      file="$drvPath/share/applications/${id}.desktop"
+      ${lib.getExe' pkgs.desktop-file-utils "desktop-file-validate"} "$file"
+      sed "s|$drvPath|OUT|" "$file" | sed '/^$/d' > actual
+      sed '/^$/d' ${pkgs.writeText "expected.desktop" expected} > expected
+      diff -u expected actual || { echo "FAIL: wrong desktop entry"; exit 1; }
+    '';
+
+  withDesktopItems =
+    attrs:
+    {
+      type = "derivation";
+      pname = "fancy-app";
+      name = "fancy-app-1.0";
+      outPath = "/fake/fancy-out";
+      drvPath = "/fake/fancy.drv";
+      meta = {
+        mainProgram = "Fancy";
+        description = "From meta";
+        homepage = "https://example.org";
+      };
+    }
+    // attrs;
+
+  fancyPackage = withDesktopItems {
+    desktopItems = [
+      (pkgs.makeDesktopItem {
+        name = "fancy-url-handler";
+        desktopName = "Hidden";
+        noDisplay = true;
+      })
+      (pkgs.makeDesktopItem {
+        name = "org.example.Fancy";
+        desktopName = "Fancy!";
+        genericName = "Example";
+        comment = "From the desktop entry";
+        # In the real package this path is only known after the download
+        exec = "/fake/fancy-out/bin/Fancy --name x %F";
+        icon = "utilities-terminal";
+        categories = [
+          "Development"
+          "IDE"
+        ];
+        mimeTypes = [
+          "text/plain"
+          "x-scheme-handler/fancy"
+        ];
+        keywords = [ "word" ];
+        startupWMClass = "fancy-window";
+        actions = {
+          new-window = {
+            name = "New Window";
+            exec = "Fancy --new-window %U";
+          };
+          # Would start another program than the wrapper does
+          repair = {
+            name = "Repair";
+            exec = "fancy-repair";
+          };
+        };
+      })
+    ];
+  };
+
+  iconFile = pkgs.runCommand "icon-package" { } ''
+    mkdir -p "$out/share"
+    printf '\211PNG' > "$out/share/logo.png"
+  '';
+in
+{
+  # ===========================================================================
+  # MANIFEST
+  # ===========================================================================
+
+  output-manifest-package =
+    mkManifestCheck "output-manifest-package"
+      (mkDeferredApp {
+        package = pkgs.hello;
+        gcRoot = true;
+      })
+      {
+        schema = 1;
+        name = "hello";
+        displayName = "Hello";
+        mode = "package";
+        outPath = plain pkgs.hello.outPath;
+        drvPath = plain pkgs.hello.drvPath;
+        flakeRef = null;
+        attr = null;
+        exe = "hello";
+        desktopId = "hello";
+        cliOnly = false;
+        gcRoot = true;
+      };
+
+  output-manifest-pname =
+    mkManifestCheck "output-manifest-pname"
+      (mkDeferredApp {
+        pname = "python313Packages.numpy";
+        cliOnly = true;
+        flakeRef = "github:example/repo";
+      })
+      {
+        schema = 1;
+        name = "python313Packages.numpy";
+        displayName = "Python313Packages.numpy";
+        mode = "pname";
+        outPath = null;
+        drvPath = null;
+        flakeRef = "github:example/repo";
+        attr = "python313Packages.numpy";
+        exe = pkgs.python313Packages.numpy.meta.mainProgram or "python313Packages.numpy";
+        desktopId = null;
+        cliOnly = true;
+        gcRoot = false;
+      };
+
+  # ===========================================================================
+  # META AND PASSTHRU
+  # ===========================================================================
+
+  output-meta =
+    let
+      app = mkDeferredApp { package = fancyPackage; };
+      noCommand = mkDeferredApp {
+        pname = "hello";
+        createTerminalCommand = false;
+      };
+    in
+    mkCheck "output-meta" (
+      app.meta.description == "From meta"
+      && app.meta.homepage == "https://example.org"
+      && app.meta.mainProgram == "fancy"
+      # A higher number is a lower priority
+      && app.meta.priority > lib.meta.defaultPriority
+      && !(noCommand.meta ? mainProgram)
+    );
+
+  output-passthru =
+    let
+      inherit (mkDeferredApp { package = pkgs.hello; }) deferred;
+    in
+    mkCheck "output-passthru" (
+      deferred.schema == 1
+      && deferred.exe == "hello"
+      && !builtins.hasContext deferred.outPath
+      && !builtins.hasContext deferred.drvPath
+      && deferred.package.outPath == pkgs.hello.outPath
+      && (mkDeferredApp { pname = "hello"; }).deferred.package == null
+    );
+
+  # ===========================================================================
+  # DESKTOP ENTRY
+  # ===========================================================================
+
+  # The entry of the package is known without the package itself: its paths do
+  # not even exist here
+  output-desktop-from-package =
+    mkDesktopCheck "output-desktop-from-package" (mkDeferredApp { package = fancyPackage; }) "fancy-app"
+      ''
+        [Desktop Entry]
+        Actions=new-window
+        Categories=Development;IDE
+        Comment=From the desktop entry
+        Exec=OUT/libexec/deferred-fancy-app --name x %F
+        GenericName=Example
+        Icon=OUT/share/icons/fancy-app.svg
+        Keywords=word
+        MimeType=text/plain;x-scheme-handler/fancy
+        Name=Fancy!
+        StartupNotify=true
+        StartupWMClass=fancy-window
+        Terminal=false
+        Type=Application
+        Version=1.5
+        [Desktop Action new-window]
+        Exec=OUT/libexec/deferred-fancy-app --new-window %U
+        Name=New Window
+      '';
+
+  # Explicit values win, and any text gives a valid entry
+  output-desktop-explicit =
+    mkDesktopCheck "output-desktop-explicit"
+      (mkDeferredApp {
+        package = fancyPackage;
+        desktopId = "org.example.Other.desktop";
+        desktopName = "Own\nName";
+        description = "line1\nExec=evil\r\n\tline2 C:\\new ";
+        icon = "/opt/icon.png";
+        categories = [ "Game" ];
+        mimeTypes = [ ];
+        keywords = [
+          "one"
+          "two"
+        ];
+        startupWMClass = "Own";
+        actions.play = {
+          name = "Play";
+          args = [
+            "--file"
+            "a b$"
+            "%U"
+          ];
+        };
+      })
+      "org.example.Other"
+      ''
+        [Desktop Entry]
+        Actions=play
+        Categories=Game
+        Comment=line1 Exec=evil  line2 C:\\new
+        Exec=OUT/libexec/deferred-fancy-app --name x %F
+        GenericName=Example
+        Icon=/opt/icon.png
+        Keywords=one;two
+        Name=Own Name
+        StartupNotify=true
+        StartupWMClass=Own
+        Terminal=false
+        Type=Application
+        Version=1.5
+        [Desktop Action play]
+        Exec=OUT/libexec/deferred-fancy-app --file "a b\\$" %U
+        Name=Play
+      '';
+
+  # Without data from the package
+  output-desktop-generated =
+    mkDesktopCheck "output-desktop-generated"
+      (mkDeferredApp {
+        package = withDesktopItems {
+          # Broken or unusual values must not break the evaluation
+          desktopItem = throw "no desktop item";
+          desktopItems = [ "/some/file.desktop" ];
+        };
+      })
+      "fancy-app"
+      ''
+        [Desktop Entry]
+        Categories=Utility
+        Comment=From meta
+        Exec=OUT/libexec/deferred-fancy-app %U
+        Icon=fancy-app
+        Name=Fancy App
+        StartupNotify=true
+        StartupWMClass=Fancy
+        Terminal=false
+        Type=Application
+        Version=1.5
+      '';
+
+  # Two versions of an app have to be distinguishable in the launcher
+  output-desktop-renamed =
+    mkBuildCheck "output-desktop-renamed"
+      (mkDeferredApp {
+        package = fancyPackage;
+        pnameOverride = "fancy-unstable";
+      })
+      ''
+        grep -qx 'Name=Fancy Unstable' "$drvPath/share/applications/fancy-unstable.desktop" || \
+          { echo "FAIL: renamed app should have its own name"; exit 1; }
+      '';
+
+  # A real package, by name
+  output-desktop-firefox =
+    mkBuildCheck "output-desktop-firefox" (mkDeferredApp { pname = "firefox"; })
+      ''
+        file="$drvPath/share/applications/firefox.desktop"
+        grep -q '^MimeType=.*text/html' "$file" || { echo "FAIL: no file types"; exit 1; }
+        grep -qx "Exec=$drvPath/libexec/deferred-firefox --private-window %U" "$file" || \
+          { echo "FAIL: no private window action"; exit 1; }
+      '';
+
+  output-desktop-id-invalid = testShouldFail "output-desktop-id-invalid" (mkDeferredApp {
+    pname = "hello";
+    desktopId = "../evil";
+  });
+
+  # Data of the package must not pull in the package
+  output-desktop-closure =
+    mkClosureCheck "output-desktop-closure" (mkDeferredApp { package = pkgs.firefox; })
+      {
+        maxPaths = 1;
+      };
+
+  # ===========================================================================
+  # ICONS
+  # ===========================================================================
+
+  # An icon file from a package, without the rest of that package
+  output-icon-store-path =
+    let
+      app = mkDeferredApp {
+        pname = "hello";
+        icon = "${iconFile}/share/logo.png";
+      };
+    in
+    mkBuildCheck "output-icon-store-path" app ''
+      grep -qx "Icon=$drvPath/share/icons/hello.png" "$drvPath/share/applications/hello.desktop" || \
+        { echo "FAIL: icon not copied"; exit 1; }
+      test -f "$drvPath/share/icons/hello.png" || { echo "FAIL: icon missing"; exit 1; }
+    '';
+
+  output-icon-store-path-closure =
+    mkClosureCheck "output-icon-store-path-closure"
+      (mkDeferredApp {
+        pname = "hello";
+        icon = "${iconFile}/share/logo.png";
+      })
+      {
+        maxPaths = 1;
+      };
+
+  # ===========================================================================
+  # COMMANDS
+  # ===========================================================================
+
+  output-command-spelling =
+    mkBuildCheck "output-command-spelling" (mkDeferredApp { package = fancyPackage; })
+      ''
+        for command in fancy Fancy; do
+          test "$(readlink "$drvPath/bin/$command")" = "$drvPath/libexec/deferred-fancy-app" || \
+            { echo "FAIL: command $command missing"; exit 1; }
+        done
+      '';
+}

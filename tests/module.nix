@@ -595,3 +595,4 @@ in
       '';
     };
 }
+// import ./wrapper-output.nix { inherit pkgs lib helpers; }
