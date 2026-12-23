@@ -53,21 +53,31 @@ This does not include the theme itself, which v0.3.0 also [installs by default](
 
 We took the list of paths from `nix-store --realise --dry-run --store <empty directory>` and added up the sizes as above. Nothing was built from it.
 
+What opening all three apps downloads after that:
+
+| | v0.3.0: later | v0.3.0: rebuild and later | v0.4.0: later | v0.4.0: rebuild and later |
+|---|--:|--:|--:|--:|
+| Empty store | 1,269 MB | 1,496 MB | 1,421 MB | 1,476 MB |
+| Next to GNOME | 1,046 MB | 1,113 MB | 1,069 MB | 1,102 MB |
+| Next to KDE | 1,032 MB | 1,077 MB | 1,033 MB | 1,065 MB |
+
+These are calculated from the same metadata, not observed launches. "Later" can be less than a normal install, because the rebuild already downloaded some paths the apps need. If garbage collection removes those in between, it can be as much as the normal install.
+
 These paths are only needed while building. Afterwards garbage collection can remove them, and the next rebuild that changes a wrapper downloads them again.
 
 ## Wrappers
 
 | Wrapper | v0.3.0 | v0.4.0 |
 |---|--:|--:|
-| Spotify | 6,392 B | 39,072 B |
-| Blender | 7,952 B | 40,608 B |
-| OBS Studio | 8,664 B | 41,336 B |
-| Discord | 9,696 B | 42,632 B |
-| GIMP | 14,896 B | 47,536 B |
-| Spotify through `apps` | 5,000 B | 41,208 B |
-| OBS Studio through `apps` | 7,304 B | 43,512 B |
-| ripgrep through `cliPackages` | | 36,496 B |
-| ripgrep through `cliApps` | | 38,688 B |
+| Spotify | 6,392 B | 39,208 B |
+| Blender | 7,952 B | 40,736 B |
+| OBS Studio | 8,664 B | 41,472 B |
+| Discord | 9,696 B | 42,760 B |
+| GIMP | 14,896 B | 47,672 B |
+| Spotify through `apps` | 5,000 B | 41,336 B |
+| OBS Studio through `apps` | 7,304 B | 43,648 B |
+| ripgrep through `cliPackages` | | 36,624 B |
+| ripgrep through `cliApps` | | 38,816 B |
 
 v0.4.0 is larger because each wrapper contains the code for progress, error messages and download rules. Two options add more: a `preDownloadCheck` that refers to packages, and [`keepDrv`](options.md#packages-that-no-cache-has).
 
