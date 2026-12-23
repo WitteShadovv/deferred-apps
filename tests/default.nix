@@ -17,6 +17,7 @@
 #   error        - Error case validation
 #   compat       - default.nix compatibility tests (structure only, see limitations)
 #   wrapper      - Wrapper scripts run against fake nix commands, and shellcheck
+#   cli          - The "deferred-apps" command, with fake nix commands and a real Nix
 #
 # =============================================================================
 # TESTING LIMITATIONS
@@ -83,6 +84,7 @@ let
   compatTests = import ./compat.nix { inherit pkgs; };
   cliModeTests = import ./cli-mode.nix { inherit helpers pkgs; };
   wrapperTests = import ./wrapper.nix { inherit pkgs lib helpers; };
+  cliTests = import ./cli.nix { inherit pkgs helpers; };
 
   # Meta test for infrastructure validation
 in
@@ -102,3 +104,4 @@ in
 // compatTests
 // cliModeTests
 // wrapperTests
+// cliTests
