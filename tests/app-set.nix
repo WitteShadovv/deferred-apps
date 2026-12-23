@@ -78,7 +78,7 @@ in
       {
         packages = [
           pkgs.hello
-          (pkgs.hello.overrideAttrs { version = "0"; })
+          (pkgs.hello.overrideAttrs { postPatch = "true"; })
         ];
       }
     ]
