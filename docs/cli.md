@@ -1,7 +1,8 @@
 # The `deferred-apps` command
 
 An optional command that shows which deferred apps are downloaded, downloads them
-ahead of time, and helps to free space again.
+ahead of time, and helps to free space again. It needs v0.4.0, which is
+[not released yet](../README.md#v030-and-v040).
 
 ```console
 $ deferred-apps status
@@ -22,7 +23,7 @@ Set `programs.deferredApps.cli.enable = true`, in NixOS or Home Manager. To try 
 without changing your configuration:
 
 ```console
-$ nix run github:WitteShadovv/deferred-apps#deferred-apps -- status
+$ nix run github:WitteShadovv/deferred-apps/development#deferred-apps -- status
 ```
 
 ## Commands

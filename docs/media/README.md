@@ -32,6 +32,7 @@ These variables change what is recorded:
 
 - Recorded on 2026-12-23 at 1120x700, with deferred-apps `2bf0cd8` and nixpkgs `4bd9165a9165`.
 - Pinta 3.1.2 came from cache.nixos.org, not from a local cache: 4 store paths, 34 MB to download and 125 MB unpacked. Pinta also needs GTK and other libraries, which the Xfce desktop already had.
+- This version is older than v0.4.0: the notification does not show the size and the progress yet.
 - The first launch took 13 seconds from Enter to the drawn window, the second one 3 seconds.
 - This was the fastest of the recordings made with this script. The slowest, on a machine overloaded with other work, took 80 seconds for the first launch and 25 for the second. The times depend on the connection and the machine.
 - `record.py` has changed slightly since: it now drops identical frames to save memory and stops the VM when it is terminated.

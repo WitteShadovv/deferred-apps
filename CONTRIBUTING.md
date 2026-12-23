@@ -77,7 +77,7 @@ Documentation is part of the product.
 
 If your change affects user-visible behavior, also update the relevant docs in the same PR:
 
-- `README.md` for user-facing configuration and behavior
+- `README.md` and `docs/` for user-facing configuration and behavior
 - `TESTING.md` for contributor-facing test guidance
 - inline code comments where they explain non-obvious design constraints
 
@@ -137,7 +137,7 @@ GitHub reads `dependabot.yml` and the schedules from `main`, so changes to them 
 
 ## Releases
 
-1. Run the `Prepare release` workflow with the version, for example `0.4.0`. It opens a pull request against `development` that updates the tarball hash in `README.md` and moves the changelog fragments into `CHANGELOG.md`.
+1. Run the `Prepare release` workflow with the version, for example `0.4.0`. It opens a pull request against `development` that updates the tarball hash in `README.md` and moves the changelog fragments into `CHANGELOG.md`. Add what it does not do to that pull request: the version in the flake examples of `README.md`, and notes in `README.md` and `docs/` that say what the new release brings.
 2. Approve its CI run, review it, and merge it. Merge `development` into `main`.
 3. Tag that commit on `main` and push the tag: `git tag v0.4.0 && git push origin v0.4.0`. The `Release` workflow runs all of CI, checks the hash and the changelog, and publishes the release.
 

@@ -150,7 +150,7 @@ Usually update one or more of:
 
 - `module.nix`
 - `home-manager.nix`
-- docs in `README.md`
+- docs in `docs/options.md` (and `README.md` if the basics change)
 
 ### If you change closure-sensitive behavior
 
