@@ -8,7 +8,6 @@ Deferred Apps is a small project with a strict bar for correctness: wrappers mus
 
 - Read the [README](README.md) for user-facing behavior and examples.
 - Read [TESTING.md](TESTING.md) before changing code or tests.
-- If you are changing core behavior, skim `AGENTS.md` for architecture notes and common pitfalls.
 - Keep changes focused. Small, reviewable patches are preferred.
 
 ## Development Setup
