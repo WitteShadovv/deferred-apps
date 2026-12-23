@@ -1,3 +1,5 @@
+<img src="docs/images/icon.svg" width="96" height="96" alt="">
+
 # Deferred Apps
 
 [![CI](https://github.com/WitteShadovv/deferred-apps/actions/workflows/ci.yml/badge.svg)](https://github.com/WitteShadovv/deferred-apps/actions/workflows/ci.yml)
