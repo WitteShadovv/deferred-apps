@@ -56,7 +56,7 @@ jobs:
       - if: matrix.nixpkgs == 'stable'
         run: ./scripts/check-stable.sh
 
-  # x86_64 only: GitHub's arm64 runners have no KVM
+  # x86_64 only: GitHub does not document KVM on its arm64 Linux runners
   vm-test:
     name: VM test
     runs-on: ubuntu-latest
