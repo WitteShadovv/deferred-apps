@@ -50,11 +50,15 @@ open_log() {
   fi
 }
 
+# Remove the progress line, so that other output starts on an empty line
+clear_progress() {
+  [ -n "$_deferred_BAR_SHOWN" ] || return 0
+  printf '\r\033[K' >&2 || true
+  _deferred_BAR_SHOWN=""
+}
+
 say() {
-  if [ -n "$_deferred_BAR_SHOWN" ]; then
-    printf '\r\033[K' >&2
-    _deferred_BAR_SHOWN=""
-  fi
+  clear_progress
   printf '%s\n' "$1" >&2 || true
   if [ -n "$_deferred_LOG_FILE" ]; then
     printf '%s\n' "$1" >>"$_deferred_LOG_FILE" || true
@@ -765,6 +769,7 @@ run_app() {
 Available: $_deferred_programs"
   fi
 
+  clear_progress
   release_lock
   trap - HUP INT TERM EXIT
   # Try it even if it looks forbidden, so that the refusal is logged

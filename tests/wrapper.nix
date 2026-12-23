@@ -878,6 +878,12 @@ in
     # 4000 bytes are expected in the end, but the bar never goes back
     [ "$progress" = "25 50 75 " ] || fail "progress is: $progress"
 
+    # The app's own output starts on an empty line
+    uninstall
+    sed -i '/"action":"msg"/d' log
+    launch_tty ""
+    grep -q $'75%\r\033\\[K' stdout || fail "the progress line is still there when the app starts"
+
     # Without awk there is no progress, but it still works
     uninstall
     sed 's|command -v awk|false|' wrapper > wrapper2 && cat wrapper2 > wrapper
