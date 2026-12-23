@@ -1,0 +1,60 @@
+name: An app does not fit
+description: One app has a wrong name, icon, command or window, but the rest works
+title: "app: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Deferred Apps guesses the name, icon and program of an app from its package, before the app is downloaded. Some guesses are wrong. You can often correct them for yourself with `extraApps.<name>`. Reports help to improve the guess for everyone.
+  - type: input
+    id: app
+    attributes:
+      label: Package
+      description: The name in nixpkgs, and the version if you know it.
+      placeholder: kdePackages.kate 25.12.3
+    validations:
+      required: true
+  - type: checkboxes
+    id: problem
+    attributes:
+      label: What is wrong?
+      options:
+        - label: Name in the menu
+        - label: Icon in the menu
+        - label: Menu category
+        - label: The app downloads, but the wrong program or no program starts
+        - label: The open window has a different icon, or shows up as a second entry in the dock or taskbar
+        - label: Something else
+  - type: textarea
+    id: details
+    attributes:
+      label: What do you see, and what would be right?
+      description: A screenshot helps for names, icons and windows. Check that it shows nothing private.
+    validations:
+      required: true
+  - type: dropdown
+    id: list
+    attributes:
+      label: Which option lists the app?
+      options:
+        - packages
+        - apps
+        - cliPackages
+        - cliApps
+        - extraApps
+        - Library functions
+    validations:
+      required: true
+  - type: input
+    id: desktop
+    attributes:
+      label: Desktop and session
+      placeholder: KDE Plasma, Wayland
+  - type: input
+    id: version
+    attributes:
+      label: Version of Deferred Apps
+      placeholder: v0.3.0, or a commit
+    validations:
+      required: true

@@ -1,0 +1,82 @@
+name: Bug report
+description: Something fails, or does not do what the documentation says
+title: "bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Only the fields marked with a star are required. A short report is better than none.
+
+        Your configuration and error output are public here. Remove names, paths and tokens you do not want to share.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      placeholder: I clicked Blender in the menu. A notification appeared, then nothing happened. I expected Blender to start.
+    validations:
+      required: true
+  - type: dropdown
+    id: when
+    attributes:
+      label: When does it happen?
+      options:
+        - During the rebuild or evaluation
+        - First launch of an app, when it downloads
+        - Later launches, when the app is already downloaded
+        - The menu entry, icon or command is wrong or missing
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Error output
+      description: If a launch fails, run the app's command in a terminal, for example `blender`. The desktop does not show the full error. Paste all of the output.
+      render: text
+  - type: textarea
+    id: config
+    attributes:
+      label: Your Deferred Apps settings
+      description: The `programs.deferredApps` part of your configuration is usually enough.
+      placeholder: |
+        programs.deferredApps = {
+          enable = true;
+          packages = [ pkgs.blender ];
+        };
+      render: nix
+    validations:
+      required: true
+  - type: dropdown
+    id: target
+    attributes:
+      label: How do you use Deferred Apps?
+      options:
+        - NixOS module
+        - Home Manager on NixOS
+        - Home Manager on another Linux distribution
+        - Library functions or overlay
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Deferred Apps
+      description: The release or commit you use. With flakes, `nix flake metadata` lists the commit of each input.
+      placeholder: v0.3.0, or a commit
+    validations:
+      required: true
+  - type: textarea
+    id: system
+    attributes:
+      label: Your system
+      description: The output of `nix --version`, the NixOS version or distribution, and the desktop if the problem is about a menu entry or a notification.
+      placeholder: |
+        nix (Nix) 2.34.6
+        NixOS 26.11, x86_64
+        GNOME
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Does the app work when you install it normally? Did it work before an update?

@@ -1,0 +1,36 @@
+# Getting help
+
+Deferred Apps has one maintainer, who works on it in spare time. There is no chat and no guaranteed response time.
+
+## Look here first
+
+- [When a launch fails](docs/limits.md#when-a-launch-fails): how to see the real error
+- [Limits](docs/limits.md): what Deferred Apps does not do, for example offline first launches
+- [Options](docs/options.md): all settings
+- [Open and closed issues](https://github.com/WitteShadovv/deferred-apps/issues?q=is%3Aissue)
+
+## Then open an issue
+
+[Choose a form](https://github.com/WitteShadovv/deferred-apps/issues/new/choose):
+
+| You have | Form |
+|---|---|
+| A question, also a basic one | Question |
+| An error, or behaviour that differs from the documentation | Bug report |
+| One app with a wrong name, icon, program or window | An app does not fit |
+| A wish | Idea |
+
+**Security problems do not belong in an issue.** [SECURITY.md](SECURITY.md) has the email address and the response times for those.
+
+## Is it a Deferred Apps problem?
+
+Install the app the normal way, or run it once with `nix run`, for example `nix run nixpkgs#blender`.
+
+- It fails there too: report it to [nixpkgs](https://github.com/NixOS/nixpkgs/issues) or to the app's own project.
+- It works there but not with Deferred Apps: open an issue here.
+
+Note that `nix run nixpkgs#...` can start another version than your configuration does. If you are unsure, open an issue here.
+
+## Versions
+
+Fixes go into the next release. Older releases get none, so please try the latest one before you report a bug.
