@@ -229,7 +229,8 @@ let
       #!${pkgs.runtimeShell} -p
       # flatnix's launcher runs nix-store
       [ "''${NIX_USER_CONF_FILES-}" = /dev/null ] || printf 'USER-SETTINGS '
-      printf 'SANDBOXED'; printf '<%s>' "$@"; echo
+      # In one write, because several of these can run at the same time
+      printf -v args '<%s>' "$@"; printf 'SANDBOXED%s\n' "$args"
       FAKE
       # What an attacker wants to run
       printf '#!${pkgs.runtimeShell}\necho UNSANDBOXED\n' > evil/app
