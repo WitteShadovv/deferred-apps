@@ -160,7 +160,7 @@ We have not compared download sizes with Flatpak.
 
 Its overlay offers a wrapped version, without a menu entry, of every nixpkgs package that names its main program.
 
-Its README calls Lazy Apps experimental, and its author [wrote in May 2025](https://discourse.nixos.org/t/63769) that he will not develop it further and that others are welcome to take it over. The last change we saw is from December 2025. Deferred Apps is young as well: first released in December 2025, one maintainer.
+Its README calls Lazy Apps experimental, and its author [wrote in May 2025](https://discourse.nixos.org/t/63769) that they will not develop it further and that others are welcome to take it over. The last change we saw is from December 2025. Deferred Apps is young as well: first released in December 2025, one maintainer.
 
 **Pick Lazy Apps when** you want to defer a few packages, prefer little code, or want to write the menu entries yourself.
 
