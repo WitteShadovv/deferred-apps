@@ -138,7 +138,7 @@ This is a small project with one maintainer. The automated tests check evaluatio
 
 <img src="docs/images/flow.svg" width="880" alt="Diagram. 1. Rebuild: installs a small wrapper with launcher entry, icon and terminal command; the app is not downloaded. 2. First launch: Nix downloads or builds the app, then it starts; this needs a network. 3. Later launches: the app starts from the Nix store without a download. After garbage collection or an update, the next launch downloads again.">
 
-1. **Rebuild.** Nix evaluates your packages as usual, but only builds a small wrapper for each: 35 to 42 KB for the three apps above with v0.4.0, 8 to 15 KB with v0.3.0. The wrapper stores the package's exact store path as plain text, so the package does not become a dependency of your system. Evaluation takes as much work as installing the apps normally.
+1. **Rebuild.** Nix evaluates your packages as usual, but only builds a small wrapper for each: 41 to 48 KB for the three apps above with v0.4.0, 8 to 15 KB with v0.3.0. The wrapper stores the package's exact store path as plain text, so the package does not become a dependency of your system. Evaluation takes as much work as installing the apps normally.
 2. **First launch.** The wrapper runs `nix-store -r` on that path, which fetches it from your binary caches. If no cache has it, Nix builds it locally.
 3. **Later launches.** The wrapper checks that the path exists and starts the app. This added roughly 10 to 20 ms per launch on a busy machine, with v0.3.0 5 to 10 ms.
 
