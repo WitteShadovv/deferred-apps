@@ -5,7 +5,7 @@
 
 **For large Nix apps you rarely open but still want in your menu.**
 
-A module for NixOS and Home Manager. Each package you list gets a menu entry, an icon and a terminal command. The app itself downloads when you first open it.
+A module for NixOS and Home Manager. Each package you list gets a menu entry, usually with an icon, and a terminal command. The app itself downloads when you first open it.
 
 Next to a GNOME-like set of packages, installing Blender adds a 709 MB download. Deferred, the rebuild downloads 67 MB with v0.3.0, the latest release, and 32 MB with v0.4.0, which is [not released yet](#v030-and-v040). Updates skip Blender until you open it, but may download the icons and build tools again.
 
@@ -104,17 +104,17 @@ The latest release is v0.3.0, and the examples on this page use it. **v0.4.0 is 
 | | v0.3.0 | v0.4.0 (not released yet) |
 |---|---|---|
 | During a download | one notification | size and progress, in the notification and in a terminal |
-| When a launch fails | message in the terminal only, without the reason | notification with the reason, details in the terminal or a log file |
+| When a launch fails | message in the terminal only; for a failed download without the reason | notification with the reason, details in the terminal or a log file |
 | Whole icon theme in your system | yes, unless `iconTheme.enable = false` | no, unless `iconTheme.enable = true` |
 | Files and links open with a deferred app | no | [for some packages, or for the types you list](docs/options.md#desktop-entries) |
 | Apps without a launcher entry | no | [`cliPackages`, `cliApps`](#command-line-tools) |
 | Download together with the rebuild | no | [`preload`](#apps-that-must-work-offline) |
 | Rules for downloads | no | [offline mode, confirmation with the size, your own check, minimum free space](docs/options.md#when-an-app-may-be-downloaded) |
 | Build unfree apps after a garbage collection | only if their build recipe is still there | [`keepDrv`](docs/options.md#packages-that-no-cache-has) |
-| `gcRoot` after an update | protects the old version | protects the new version |
+| `gcRoot` after an update, with `packages` | protects the old version | protects the new version |
 | See, fetch and clean up apps | no | [`deferred-apps` command](docs/cli.md) |
 
-To try v0.4.0 before its release, use the development branch: `github:WitteShadovv/deferred-apps/development` instead of `github:WitteShadovv/deferred-apps/v0.3.0`. It can change at any time. `flake.lock` keeps the revision you got until you update it.
+To try v0.4.0 before its release, use the development branch: `github:WitteShadovv/deferred-apps/development` instead of `github:WitteShadovv/deferred-apps/v0.3.0`. It can change at any time. `flake.lock` keeps the revision you got until you update it. With v0.3.0, an option that needs v0.4.0 stops the rebuild with "The option ... does not exist".
 
 To look at a launcher script first, [build one for a small package](docs/faq-and-trust.md#what-runs-on-your-machine).
 
@@ -164,7 +164,7 @@ Deferred Apps takes a list of packages from your own nixpkgs and generates the m
 
 ### Home Manager
 
-Import `deferred-apps.homeManagerModules.default` instead of the NixOS module; the options are the same. Complete flakes: [standalone](docs/home-manager.md#standalone), [as a NixOS module](docs/home-manager.md#as-a-nixos-module).
+Import `deferred-apps.homeManagerModules.default` instead of the NixOS module; the options are the same, except [two for restricted users](docs/selinux.md) that only NixOS has. Complete flakes: [standalone](docs/home-manager.md#standalone), [as a NixOS module](docs/home-manager.md#as-a-nixos-module).
 
 ### Unfree apps
 
@@ -183,7 +183,7 @@ Allow them in nixpkgs, as you would for a normal install. Without this, evaluati
 }
 ```
 
-With standalone Home Manager, pass `pkgs = import nixpkgs { system = "x86_64-linux"; config.allowUnfree = true; };` instead. With Home Manager as a NixOS module, also set `home-manager.useGlobalPkgs = true;` so that it uses the same setting.
+With standalone Home Manager, pass `pkgs = import nixpkgs { system = "x86_64-linux"; config.allowUnfree = true; };` instead. With Home Manager as a NixOS module, put `nixpkgs.config.allowUnfree = true;` and `home-manager.useGlobalPkgs = true;` in the NixOS configuration, not in `home-manager.users.<name>`. Only `programs.deferredApps` goes there.
 
 cache.nixos.org has no builds of Spotify, Discord, Steam or VS Code. Unless you use another cache that does, the first launch downloads the vendor's files and builds the package on your machine. That needs the package's build recipe (its `.drv` file), which **garbage collection may delete and which is missing on a machine that got its system from another one**. The launch then fails. With v0.4.0, `keepDrv = true` [keeps the recipe](docs/options.md#packages-that-no-cache-has). [How to recover](docs/limits.md#unfree-and-custom-packages-can-lose-their-build-recipe).
 
@@ -272,7 +272,7 @@ in {
 
 ## Reference
 
-- [Options](docs/options.md): every option, `packages` or `apps`, per-app settings, file associations, rules for downloads, another nixpkgs, icons, notifications, garbage collection
+- [Options](docs/options.md): all options except the experimental ones, `packages` or `apps`, per-app settings, file associations, rules for downloads, another nixpkgs, icons, notifications, garbage collection
 - [Home Manager](docs/home-manager.md): complete flakes
 - [The `deferred-apps` command](docs/cli.md) (v0.4.0): see, fetch and clean up deferred apps
 - [Library and flake outputs](docs/library.md): build wrappers without the module
@@ -289,16 +289,16 @@ in {
 Only for apps you do not open, or that you open and later garbage collect. Three unopened apps can save gigabytes. One small app can cost more than it saves: building its wrapper downloads icons and build tools, which then stay until the next garbage collection.
 
 **Can I download an app ahead of time, for example before a trip?**
-Yes. With v0.4.0, set `programs.deferredApps.cli.enable = true` and run `deferred-apps fetch blender`, or `deferred-apps fetch --all`. [`preload`](#apps-that-must-work-offline) does it at every rebuild. Without the command, take the store path from the wrapper:
+Yes. With v0.4.0, set `programs.deferredApps.cli.enable = true` and run `deferred-apps fetch blender`, or `deferred-apps fetch --all`. [`preload`](#apps-that-must-work-offline) does it at every rebuild. Without the command, take the store path from the wrapper. This works with both versions:
 
 ```bash
-nix-store -r "$(sed -n 's/^ *OUT_PATH="\(.*\)"$/\1/p' "$(command -v blender)")"
+nix-store -r "$(sed -n 's/^ *\(_deferred_\)\{0,1\}OUT_PATH="\(.*\)"$/\2/p' "$(command -v blender)")"
 ```
 
 The app stays in the store until the next garbage collection. For apps no cache has, [build them instead](docs/limits.md#unfree-and-custom-packages-can-lose-their-build-recipe).
 
 **NixOS module or Home Manager module?**
-The NixOS module adds the apps for all users, the Home Manager module for one user and without root access. Options and wrappers are the same.
+The NixOS module adds the apps for all users, the Home Manager module for one user and without root access. The wrappers are the same, and so are the options, except those for [restricted users](docs/selinux.md).
 
 **A clicked entry does nothing. What now?**
 It may still be downloading, which is easy to miss, above all with v0.3.0. Otherwise see [When a launch fails](docs/limits.md#when-a-launch-fails).

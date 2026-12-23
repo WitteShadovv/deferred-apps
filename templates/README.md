@@ -57,7 +57,7 @@ nix flake init -t github:WitteShadovv/deferred-apps/development#nixos
 cp /etc/nixos/configuration.nix /etc/nixos/hardware-configuration.nix .
 ```
 
-Copy any other files your configuration imports, too.
+Copy any other files your configuration imports, too. Imports in angle brackets, such as `<home-manager/nixos>`, do not work in a flake: add them as inputs instead.
 
 **On a stable release, change the `nixpkgs` input in `flake.nix` now**, for example to `github:NixOS/nixpkgs/nixos-26.11`. The template follows nixos-unstable, so the next command would move your whole system there.
 
