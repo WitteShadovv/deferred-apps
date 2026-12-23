@@ -84,6 +84,8 @@ let
   compatTests = import ./compat.nix { inherit pkgs; };
   cliModeTests = import ./cli-mode.nix { inherit helpers pkgs; };
   wrapperTests = import ./wrapper.nix { inherit pkgs lib helpers; };
+  wrapperOutputTests = import ./wrapper-output.nix { inherit pkgs lib helpers; };
+  appSetTests = import ./app-set.nix { inherit pkgs lib helpers; };
   cliTests = import ./cli.nix { inherit pkgs helpers; };
 
   # Meta test for infrastructure validation
@@ -104,4 +106,6 @@ in
 // compatTests
 // cliModeTests
 // wrapperTests
+// wrapperOutputTests
+// appSetTests
 // cliTests

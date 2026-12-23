@@ -279,23 +279,6 @@ let
       shellcheck ${drv}/libexec/deferred-*
       touch $out
     '';
-
-  mkManifestCheck =
-    name: drv: expected:
-    pkgs.runCommand "check-${name}"
-      {
-        nativeBuildInputs = [ pkgs.jq ];
-        # Not toJSON of the whole set: a set with an outPath becomes just that path
-        expected = lib.concatLines (
-          lib.mapAttrsToList (name: value: "${name}=${builtins.toJSON value}") expected
-        );
-      }
-      ''
-        jq -r 'to_entries | sort_by(.key)[] | "\(.key)=\(.value | tojson)"' \
-          ${drv}/share/deferred-apps/apps.d/${expected.name}.json > actual
-        diff <(printf '%s' "$expected") actual
-        touch $out
-      '';
 in
 {
   # ===========================================================================
@@ -921,53 +904,6 @@ in
         minFreeSpaceMb = 1;
       }
     );
-
-  # ===========================================================================
-  # MANIFEST
-  # ===========================================================================
-
-  wrapper-manifest-package =
-    mkManifestCheck "wrapper-manifest-package"
-      (deferredAppsLib.mkDeferredApp {
-        package = pkgs.hello;
-        gcRoot = true;
-      })
-      {
-        schema = 1;
-        name = "hello";
-        displayName = "Hello";
-        mode = "package";
-        outPath = builtins.unsafeDiscardStringContext pkgs.hello.outPath;
-        drvPath = builtins.unsafeDiscardStringContext pkgs.hello.drvPath;
-        flakeRef = null;
-        attr = null;
-        exe = "hello";
-        desktopId = "hello.desktop";
-        cliOnly = false;
-        gcRoot = true;
-      };
-
-  wrapper-manifest-pname =
-    mkManifestCheck "wrapper-manifest-pname"
-      (deferredAppsLib.mkDeferredApp {
-        pname = "python313Packages.numpy";
-        exe = "f2py";
-        cliOnly = true;
-      })
-      {
-        schema = 1;
-        name = "python313Packages.numpy";
-        displayName = "Python313Packages.numpy";
-        mode = "pname";
-        outPath = null;
-        drvPath = null;
-        flakeRef = "nixpkgs";
-        attr = "python313Packages.numpy";
-        exe = "f2py";
-        desktopId = null;
-        cliOnly = true;
-        gcRoot = false;
-      };
 
   # ===========================================================================
   # REAL NIX

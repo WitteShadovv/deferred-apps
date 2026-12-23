@@ -11,6 +11,17 @@
 
 let
   inherit (helpers) evalModule forceEvalPackages mkCheck;
+
+  evalNixos =
+    deferredApps:
+    evalModule {
+      programs.deferredApps = {
+        enable = true;
+      }
+      // deferredApps;
+    };
+
+  deferredFrom = builtins.filter (pkg: lib.hasPrefix "deferred-" (pkg.name or ""));
 in
 {
   # ===========================================================================
@@ -312,39 +323,57 @@ in
     in
     mkCheck "module-iconTheme-custom-package" (forceEvalPackages eval && hasAdwaita && !hasPapirus);
 
-  # Test: Pure CLI-only module config should not set GTK_ICON_THEME
-  module-no-environment-variables-for-cli-only =
+  # Test: the icon theme (about 1 GB) is only installed on request
+  module-iconTheme-default-off =
     let
-      eval = evalModule {
-        programs.deferredApps = {
-          enable = true;
-          cliPackages = [ pkgs.ripgrep ];
-          cliApps = [ "hello" ];
-          extraApps.cowsay.cliOnly = true;
-        };
-      };
-      hasIconThemeVar = eval.config.environment.variables ? GTK_ICON_THEME;
+      packages = (evalNixos { apps = [ "hello" ]; }).config.environment.systemPackages;
     in
-    mkCheck "module-no-environment-variables-for-cli-only" (!hasIconThemeVar);
-
-  # Test: Mixed GUI + CLI module config should still set GTK_ICON_THEME
-  module-environment-variables-retained-for-mixed =
-    let
-      eval = evalModule {
-        programs.deferredApps = {
-          enable = true;
-          packages = [ pkgs.hello ];
-          cliPackages = [ pkgs.ripgrep ];
-          extraApps.cowsay.cliOnly = true;
-          iconTheme.name = "Papirus-Dark";
-        };
-      };
-      hasIconThemeVar = eval.config.environment.variables ? GTK_ICON_THEME;
-      iconThemeValue = eval.config.environment.variables.GTK_ICON_THEME or "";
-    in
-    mkCheck "module-environment-variables-retained-for-mixed" (
-      hasIconThemeVar && iconThemeValue == "Papirus-Dark"
+    mkCheck "module-iconTheme-default-off" (
+      !lib.any (pkg: lib.hasInfix "papirus" (pkg.name or "")) packages
     );
+
+  # Test: GTK does not read GTK_ICON_THEME, so do not pretend to select a theme
+  module-no-icon-theme-variable =
+    let
+      eval = evalNixos {
+        apps = [ "hello" ];
+        iconTheme.enable = true;
+      };
+    in
+    mkCheck "module-no-icon-theme-variable" (!(eval.config.environment.variables ? GTK_ICON_THEME));
+
+  # ===========================================================================
+  # PROFILE CONTENTS
+  # ===========================================================================
+
+  # Test: what ends up in the system profile. Uses the same function and
+  # settings as nixos/modules/config/system-path.nix, without the base system.
+  module-profile =
+    let
+      eval = evalNixos {
+        packages = [ pkgs.hello ];
+        cliApps = [ "tree" ];
+        preload = [ "hello" ];
+      };
+      profile = pkgs.buildEnv {
+        name = "module-profile";
+        # The wrapper comes first, the real package must still win
+        paths = deferredFrom eval.config.environment.systemPackages ++ [ pkgs.hello ];
+        inherit (eval.config.environment) pathsToLink;
+        ignoreCollisions = true;
+      };
+    in
+    pkgs.runCommand "check-module-profile" { } ''
+      cd ${profile}
+      fail() { echo "FAIL: $1"; exit 1; }
+      test -f share/applications/hello.desktop || fail "desktop file not linked"
+      test -f share/deferred-apps/apps.d/hello.json || fail "manifest of hello not linked"
+      test -f share/deferred-apps/apps.d/tree.json || fail "manifest of tree not linked"
+      test "$(readlink -f share/deferred-apps/preload/hello)" = ${pkgs.hello} || fail "hello not preloaded"
+      test "$(readlink -f bin/hello)" = ${pkgs.hello}/bin/hello || fail "the wrapper hides the real hello"
+      test "$(basename "$(readlink -f bin/tree)")" = deferred-tree || fail "tree is not deferred"
+      touch $out
+    '';
 
   # ===========================================================================
   # MODULE ENABLE/DISABLE TESTS
@@ -595,3 +624,5 @@ in
       '';
     };
 }
+// import ./app-set.nix { inherit pkgs lib helpers; }
+// import ./wrapper-output.nix { inherit pkgs lib helpers; }
