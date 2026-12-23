@@ -297,9 +297,8 @@ in
       '';
 
       environment.systemPackages = [ client ];
-      # For the launchers, which compare the path with their own. The service
-      # reads the same file by its store path, and this one after a download to
-      # notice a switch in the meantime.
+      # The service reads the same file by its store path, and this one after a
+      # download to notice a switch in the meantime.
       environment.etc."deferred-apps/registry".source = registry;
 
       systemd = {
