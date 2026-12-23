@@ -4,6 +4,7 @@
 - A dangling or outdated GC root no longer counts as a downloaded package; the
   root of an older version is replaced.
 - Packages with several outputs get GC roots in pname mode too.
-- Download errors are shown, and a failed launch sends a notification.
+- Download errors are shown, and a failed launch sends a notification with the likely
+  reason, such as an interrupted download or a full disk.
 - Programs in the `bin` output of a package are found in package mode.
 - Option values are no longer expanded by the shell.

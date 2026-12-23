@@ -8,6 +8,8 @@
 #   FAKE_FAIL=1       every download fails with $FAKE_ERROR
 #   FAKE_REFUSED=1    the Nix daemon refuses every connection
 #   FAKE_UNCACHED=1   output paths are in no cache, only derivations work
+#   FAKE_WARNING=...  Nix warns about something before it fails
+#   FAKE_DRV_ERROR=...  derivations fail with this error
 #   FAKE_SLEEP=n      a download takes n seconds
 #   FAKE_NO_EVAL=1    `nix build` only works with --offline
 #
@@ -95,7 +97,9 @@ let
     export -f install_fake
 
     cat > fakes/notify-send <<'FAKE'
-    echo "notify-send $*" >> "$CALLS"
+    # One line for each call, also if the text has several
+    line="$*"
+    echo "notify-send ''${line//$'\n'/ | }" >> "$CALLS"
     echo "fake notify-send noise" >&2
     case "$*" in *--print-id*) echo 7 ;; esac
     FAKE
@@ -142,12 +146,17 @@ let
       if [ "''${FAKE_UNCACHED:-}" = 1 ] && [[ $path != *.drv* ]]; then
         log 3 "don't know how to build these paths:"
         [ "$action" = realise ] || exit 0
+        [ -z "''${FAKE_WARNING:-}" ] || log 1 "$FAKE_WARNING"
         log 0 "error: path '$path' is required, but there is no substituter that can build it"
         exit 1
       fi
       log 3 "these 2 paths will be fetched (8.1 MiB download, 1.5 GiB unpacked):"
     fi
     [ "$action" = realise ] || exit 0
+    if [ -n "''${FAKE_DRV_ERROR:-}" ] && [[ $path == *.drv* ]]; then
+      log 0 "$FAKE_DRV_ERROR"
+      exit 1
+    fi
     if [ "''${FAKE_FAIL:-}" = 1 ]; then
       log 0 "''${FAKE_ERROR:-error: fake download failure}"
       exit 1
@@ -718,10 +727,11 @@ in
     launch
     expect "it could not be built"
     grep -q "could not be reached.*http://dead:9$" stderr || fail "should name the cache"
-    export FAKE_ERROR="$dead\\nerror: path '/x' is required, but there is no substituter that can build it"
-    launch
+    unset FAKE_ERROR FAKE_FAIL
+    FAKE_UNCACHED=1 FAKE_WARNING="$dead" launch
     expect "no binary cache that could be reached has it. No connection to: http://dead:9"
     grep -q keepDrv stderr || fail "should give advice"
+    export FAKE_FAIL=1
     export FAKE_ERROR="$failed\\n       > curl: (6) Could not resolve host: example.org"
     launch
     expect "no network connection to the server"
@@ -742,6 +752,58 @@ in
     touch flatpak-info
     FAKE_REFUSED=1 launch
     expect "it runs inside a sandbox"
+  '';
+
+  # Nix ends every failed download with the same words as a cache miss. The reason
+  # is in the messages before them.
+  wrapper-failure-cached = mkRuntimeCheck "wrapper-failure-cached" (packageApp { }) ''
+    expect() {
+      [ "$status" = 1 ] || fail "should exit with 1, got $status"
+      grep -q "Could not download fake: $1" stderr || fail "stderr should say: $1"
+      called "Could not download fake: $1" || fail "notification should say: $1"
+      ! grep -q "keepDrv\|own binary cache" stderr || fail "wrong advice"
+    }
+    missing="error: path '/x' is required, but there is no substituter that can build it"
+    nar="unable to download 'http://c/nar/x.nar'"
+    export FAKE_FAIL=1
+    for error in \
+      "$nar: HTTP error 200 (curl error: Transferred a partial file)" \
+      "$nar: HTTP error 500" \
+      "$nar: Failure when receiving data from the peer (56) Recv failure: Connection reset by peer"; do
+      FAKE_ERROR="error: $error\\n$missing" launch
+      expect "the download was interrupted, or the server reported an error"
+      grep -q "Try again" stderr || fail "should say what to do"
+    done
+    for error in \
+      "hash mismatch importing path '/x';\\n         specified: sha256-a\\n         got:       sha256-b" \
+      "failed to read compressed data (Lzma library error: No progress is possible)"; do
+      FAKE_ERROR="error: $error\\n$missing" launch
+      expect "the downloaded data is damaged"
+    done
+    # A cache has offered the package, so it is there, whatever else happened
+    FAKE_ERROR="$missing" launch
+    expect "Nix reported an error"
+    FAKE_ERROR="warning: $nar: Could not connect to server (7)\\n$missing" launch
+    expect "no network connection to the server"
+    unset FAKE_FAIL
+
+    # Nobody offered it, but maybe only because something else is wrong
+    export FAKE_UNCACHED=1
+    FAKE_WARNING="warning: creating directory '/x/.cache/nix': Permission denied" launch
+    expect "Nix reported an error"
+    FAKE_WARNING="warning: unable to download 'http://c/x.narinfo': HTTP error 503" launch
+    expect "the download was interrupted, or the server reported an error"
+    FAKE_WARNING="warning: you don't have Internet access; disabling some network-dependent features" launch
+    expect "no network connection to the server"
+    FAKE_WARNING="warning: unknown setting 'x'" launch
+    grep -q "it is not in any binary cache" stderr || fail "this warning does not matter"
+    unset FAKE_UNCACHED
+
+    # Nix does not know the derivation although the file exists
+    touch "$STORE/fake.drv"
+    export FAKE_DRV_ERROR="error: failed to obtain derivation of '/x.drv'"
+    FAKE_FAIL=1 FAKE_ERROR="error: $nar: HTTP error 500\\n$missing" launch
+    expect "the download was interrupted"
   '';
 
   wrapper-failure-refused-exec = mkRuntimeCheck "wrapper-failure-refused-exec" (packageApp { }) ''
@@ -1112,6 +1174,102 @@ in
         [ "$status" = 1 ] || fail "should exit with 1, got $status"
         grep -q "unable to download 'http://127.0.0.1:9" log || fail "the cache should be unreachable"
         grep -q "Could not download cowsay: .*it could not be built" log || fail "wrong cause"
+        touch $out
+      '';
+
+  # A binary cache that has the package but does not deliver it
+  wrapper-real-nix-broken-cache =
+    pkgs.runCommand "check-wrapper-real-nix-broken-cache"
+      {
+        nativeBuildInputs = [
+          pkgs.nix
+          pkgs.python3Minimal
+        ];
+        drvPath = packageApp { };
+        server = pkgs.writeText "server.py" ''
+          import http.server, pathlib
+
+          class Handler(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  file = pathlib.Path("cache" + self.path)
+                  mode = pathlib.Path("mode").read_text().strip()
+                  if not file.is_file():
+                      return self.send_error(404)
+                  data = file.read_bytes()
+                  size = len(data)
+                  if self.path.startswith("/nar/"):
+                      if mode == "error":
+                          return self.send_error(500)
+                      if mode == "partial":
+                          data = data[: size // 2]
+                      if mode == "damaged":
+                          data = data.replace(b"started", b"damaged")
+                  self.send_response(200)
+                  self.send_header("Content-Length", str(size))
+                  self.end_headers()
+                  self.wfile.write(data)
+
+          server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+          pathlib.Path("port").write_text(str(server.server_port))
+          server.serve_forever()
+        '';
+      }
+      ''
+        fail() { echo "FAIL: $1"; cat log; exit 1; }
+        export HOME="$PWD/home" NIX_REMOTE=local NIX_STORE_DIR="$PWD/nix/store"
+        export NIX_STATE_DIR="$PWD/nix/var" NIX_LOG_DIR="$PWD/nix/log" NIX_CONF_DIR="$PWD/nix/etc"
+        unset XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR NIX_BUILD_TOP
+        mkdir -p "$HOME" app/bin
+        settings="experimental-features = nix-command
+        require-sigs = false
+        build-users-group =
+        download-attempts = 1
+        substitute = true"
+        export NIX_CONFIG="$settings
+        substituters ="
+
+        # Put a package into the cache and forget it
+        printf '#!%s\necho started\n' "$BASH" > app/bin/fake
+        chmod +x app/bin/fake
+        path=$(nix-store --add app)
+        nix copy --to "file://$PWD/cache?compression=none" "$path"
+        nix-store --delete "$path"
+        sed "s|/@store@/fake-out|$path|g" "$drvPath"/libexec/deferred-fake > wrapper
+        chmod +x wrapper
+
+        echo partial > mode
+        python3 "$server" 2> server.log &
+        for _ in $(seq 100); do [ -s port ] && break; sleep 0.1; done
+        export NIX_CONFIG="$settings
+        substituters = http://127.0.0.1:$(cat port)"
+
+        expect() {
+          status=0
+          ./wrapper > stdout 2> log || status=$?
+          cat log
+          [ "$status" = 1 ] || fail "should exit with 1, got $status"
+          grep -q "Downloading fake" log || fail "the cache should offer the package"
+          grep -qF "Could not download fake: $1" log || fail "should say: $1"
+        }
+        expect "the download was interrupted"
+        echo error > mode
+        expect "the download was interrupted"
+        echo damaged > mode
+        expect "the downloaded data is damaged"
+
+        # The same cache without the package
+        mv cache/*.narinfo .
+        mkdir empty-home
+        status=0
+        HOME="$PWD/empty-home" ./wrapper > stdout 2> log || status=$?
+        cat log
+        grep -q "it is not in any binary cache" log || fail "wrong cause"
+
+        # And everything in order
+        mv ./*.narinfo cache/
+        echo fine > mode
+        [ "$(./wrapper 2> log)" = started ] || fail "app did not start"
+        kill %1
         touch $out
       '';
 

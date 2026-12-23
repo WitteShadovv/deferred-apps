@@ -72,8 +72,12 @@ fetch() {
     if realise "$_deferred_DRV_PATH"; then
       return 0
     fi
-    # What went wrong here matters more than the cache miss before
-    errors="$_deferred_NIX_ERRORS"
+    # What went wrong here matters more than the cache miss before, unless Nix does
+    # not know the derivation although its file exists
+    case "$_deferred_NIX_ERRORS" in
+      *"failed to obtain derivation of"*) ;;
+      *) errors="$_deferred_NIX_ERRORS" ;;
+    esac
   fi
   die_download "$errors" "$_deferred_OUT_PATH"
 }

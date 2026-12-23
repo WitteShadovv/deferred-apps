@@ -616,20 +616,36 @@ _deferred_CACHE_URL="'([a-z0-9+]+://[^']*)/([a-z0-9]+\\.narinfo|nix-cache-info)"
 # Nix does not even try to use the network
 _deferred_NO_NETWORK="have Internet access"
 
+# A server answered, but did not deliver
+_deferred_INTERRUPTED="unable to download '|\(curl error: |Connection reset by peer"
+_deferred_DAMAGED="(hash|size) mismatch importing|failed to read compressed data|bad archive:"
+# How Nix ends if no cache has a package, but also after every failed download
+_deferred_CACHE_MISS="no substituter that can build it|build these paths|is not valid"
+# Warnings that are about something else
+_deferred_HARMLESS="unknown (setting|experimental feature)|ignoring the client-specified setting|"
+_deferred_HARMLESS+="is a restricted setting|is dirty"
+
 # Nix goes on after a warning, for example without a cache that does not answer.
 # So the errors tell the reason, and the warnings at most a part of it.
 #
 # Usage: split_messages <messages of Nix>
-# Results: _deferred_ERRORS, _deferred_WARNINGS (with the lines that belong to them), _deferred_UNREACHABLE
-# (binary caches that did not answer)
+# Results:
+#   _deferred_ERRORS
+#   _deferred_WARNINGS      with the lines that belong to them
+#   _deferred_UNREACHABLE   binary caches that did not answer
+#   _deferred_UNEXPLAINED   1 if Nix said more than that no cache has the package
 split_messages() {
   local line kind=error
-  _deferred_ERRORS="" _deferred_WARNINGS="" _deferred_UNREACHABLE=""
+  _deferred_ERRORS="" _deferred_WARNINGS="" _deferred_UNREACHABLE="" _deferred_UNEXPLAINED=""
   while IFS= read -r line; do
     case "$line" in
       warning:*) kind=warning ;;
       error:*) kind=error ;;
     esac
+    if [[ $line =~ ^(warning|error):.*[^[:space:]] &&
+      ! $line =~ $_deferred_CACHE_MISS|$_deferred_HARMLESS ]]; then
+      _deferred_UNEXPLAINED=1
+    fi
     if [ "$kind" = error ]; then
       _deferred_ERRORS+="$line"$'\n'
       continue
@@ -640,6 +656,11 @@ split_messages() {
       _deferred_UNREACHABLE+="${_deferred_UNREACHABLE:+ }${BASH_REMATCH[1]}"
     fi
   done <<<"$1"
+}
+
+blame_server() {
+  _deferred_CAUSE="the download was interrupted, or the server reported an error."
+  _deferred_ADVICE="Try again, or later if the server has a problem."
 }
 
 # Find the reason in the messages of Nix
@@ -665,10 +686,16 @@ $(selinux_hint)"
     fi
   elif [[ $1 =~ "No space left on device"|"Disk quota exceeded"|"disk is full" ]]; then
     _deferred_CAUSE="the disk is full."
-    _deferred_ADVICE="Free some space, for example with: nix-collect-garbage"
+    _deferred_ADVICE="Free some space on the disk that Nix names above. If it is the one with
+the Nix store, this helps: nix-collect-garbage"
   # Also if the source code for a build could not be downloaded
   elif [[ $_deferred_ERRORS =~ $_deferred_NETWORK_ERROR ]]; then
     _deferred_CAUSE="no network connection to the server."
+  elif [[ $_deferred_ERRORS =~ $_deferred_INTERRUPTED ]]; then
+    blame_server
+  elif [[ $_deferred_ERRORS =~ $_deferred_DAMAGED ]]; then
+    _deferred_CAUSE="the downloaded data is damaged."
+    _deferred_ADVICE="Try again. If that does not help, the copy in the binary cache is damaged."
   elif [[ $_deferred_ERRORS =~ "lacks a signature"|"lacks a valid signature"|"not signed by" ]]; then
     _deferred_CAUSE="its signature is not trusted."
   elif [[ $_deferred_ERRORS =~ "Build failed"|"Cannot build"|builder\ for\ .*\ failed ]]; then
@@ -678,13 +705,20 @@ $(selinux_hint)"
       _deferred_CAUSE="it could not be built."
     fi
     _deferred_ADVICE="${_deferred_UNREACHABLE:+These servers could not be reached, they may have it: $_deferred_UNREACHABLE}"
-  elif [[ $_deferred_ERRORS =~ "no substituter that can build it"|"build these paths"|"is not valid" ]]; then
+  elif [[ $_deferred_ERRORS =~ $_deferred_CACHE_MISS ]]; then
     if [[ $_deferred_WARNINGS =~ "lacks a valid signature"|"not signed by" ]]; then
       _deferred_CAUSE="its signature is not trusted."
-    elif [ -n "$_deferred_UNREACHABLE" ]; then
+    elif [ -n "$_deferred_UNREACHABLE" ] && [ -z "$_deferred_DOWNLOAD_SIZE" ]; then
       _deferred_CAUSE="no binary cache that could be reached has it. No connection to: $_deferred_UNREACHABLE"
       _deferred_ADVICE="Try again when the connection works. If that does not help:
 $(cache_advice)"
+    elif [[ $_deferred_WARNINGS =~ $_deferred_NETWORK_ERROR|$_deferred_NO_NETWORK ]]; then
+      _deferred_CAUSE="no network connection to the server."
+    elif [[ $_deferred_WARNINGS =~ $_deferred_INTERRUPTED ]]; then
+      blame_server
+    # If Nix knows the size, a cache has the package
+    elif [ -n "$_deferred_UNEXPLAINED$_deferred_DOWNLOAD_SIZE" ]; then
+      _deferred_CAUSE="Nix reported an error."
     else
       _deferred_CAUSE="it is not in any binary cache."
       _deferred_ADVICE=$(cache_advice)
