@@ -45,6 +45,7 @@ jobs:
               - '.github/ISSUE_TEMPLATE/**'
               - '.github/workflows/**'
               - 'scripts/**'
+              - 'wrappers/**'
               - '.pre-commit-config.yaml'
 
   # ===========================================================================
