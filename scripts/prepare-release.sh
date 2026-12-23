@@ -88,8 +88,10 @@ fi
 
 if [[ "$check_only" != '1' ]]; then
   "$scripts_dir/update-readme-release-snippets.py" "${update_args[@]}"
+  "$scripts_dir/changelog.py" release "$tag"
 fi
 "$scripts_dir/update-readme-release-snippets.py" "${update_args[@]}" --check
+"$scripts_dir/changelog.py" released "$tag"
 
 hash=$("$scripts_dir/compute-release-nix-hash.sh" --tarball "$tarball_path")
 mode='Prepared'

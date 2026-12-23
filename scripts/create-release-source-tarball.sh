@@ -73,7 +73,11 @@ tmp_output="${output}.tmp"
 prefix="deferred-apps-${tag}/"
 
 rm -f "$tmp_output"
-git -C "$repo_root" archive --format=tar --prefix="$prefix" "$ref" | gzip -n > "$tmp_output"
+# The README shows the hash of this tarball, so it cannot be in it. The changelog
+# is written after the hash too. GitHub's own source archives have them.
+git -C "$repo_root" archive --format=tar --prefix="$prefix" "$ref" -- \
+  . ':(exclude)README.md' ':(exclude)CHANGELOG.md' ':(exclude)changelog.d' |
+  gzip -n > "$tmp_output"
 mv "$tmp_output" "$output"
 
 printf '%s\n' "$output"

@@ -10,11 +10,12 @@ normalize_release_tag() {
     return 1
   fi
 
-  if [[ "$version" == v* ]]; then
-    printf '%s\n' "$version"
-  else
-    printf 'v%s\n' "$version"
+  version="v${version#v}"
+  if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+    printf 'not a release version (such as 0.4.0 or v0.4.0-rc.1): %s\n' "$version" >&2
+    return 1
   fi
+  printf '%s\n' "$version"
 }
 
 release_version_from_tag() {
