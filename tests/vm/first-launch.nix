@@ -76,6 +76,7 @@ pkgs.testers.runNixOSTest {
         gcRoot = true;
       };
       iconTheme.package = iconTheme;
+      cli.enable = true;
     };
 
     users.users.alice.isNormalUser = true;
@@ -98,6 +99,8 @@ pkgs.testers.runNixOSTest {
   };
 
   testScript = ''
+    import json
+
     DEMO = "${plain demo.outPath}"
     DEMO_DRV = "${plain demo.drvPath}"
     ROOTED = "${plain rooted.outPath}"
@@ -122,6 +125,11 @@ pkgs.testers.runNixOSTest {
         assert f"Could not download {app}" in out, out
         assert path in out, out
         assert "message from" not in out, out
+
+
+    def status() -> dict:
+        out = machine.succeed("su - alice -c 'deferred-apps status --json'")
+        return {app["name"]: app for app in json.loads(out)["apps"]}
 
 
     def cache_on() -> None:
@@ -155,6 +163,15 @@ pkgs.testers.runNixOSTest {
         launch_must_fail("vm-demo", DEMO)
         assert_absent(DEMO)
 
+    with subtest("The deferred-apps command finds the apps"):
+        apps = status()
+        assert set(apps) == {"vm-demo", "vm-rooted"}, apps
+        assert all(app["state"] == "not-downloaded" for app in apps.values()), apps
+        assert not any(app["protected"] for app in apps.values()), apps
+        out = machine.succeed(as_alice("deferred-apps doctor"))
+        assert "2 app(s) found" in out, out
+        assert "the Nix store answers" in out, out
+
     with subtest("First launch as an unprivileged user fetches and runs the app"):
         cache_on()
         launch("vm-demo")
@@ -163,6 +180,11 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"nix-store --check-validity {ROOTED}")
         # Only the launched apps were fetched, not built: no .drv appeared.
         assert_absent(DEMO_DRV)
+        apps = status()
+        assert all(app["state"] == "downloaded" for app in apps.values()), apps
+        assert not apps["vm-demo"]["protected"], apps
+        assert apps["vm-rooted"]["protected"], apps
+        machine.succeed(as_alice("deferred-apps doctor"))
 
     with subtest("Second launch works with the cache switched off"):
         cache_off()

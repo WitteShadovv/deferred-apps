@@ -228,6 +228,122 @@ in
     );
 
   # ===========================================================================
+  # DOWNLOADS
+  # ===========================================================================
+
+  # Each app takes the global settings, unless it has its own
+  app-set-download-options =
+    let
+      global = {
+        offline = true;
+        preDownloadCheck = "global-check";
+        confirmDownload = "ask";
+        minFreeSpaceMb = 100;
+        notificationDetail = "generic";
+      };
+      apps.apps = [ "hello" ];
+      values = script: lib.filter (lib.hasInfix "=") (lib.splitString "\n" script);
+      has = script: lib.all (line: lib.elem line (values script));
+    in
+    mkCheck "app-set-download-options" (
+      has (scriptOf apps) [
+        ''OFFLINE="0"''
+        ''PRE_DOWNLOAD_CHECK=""''
+        ''CONFIRM_DOWNLOAD="never"''
+        ''MIN_FREE_SPACE_MB="0"''
+        ''NOTIFICATION_DETAIL="full"''
+      ]
+      && has (scriptOf (apps // global // { extraApps.hello = { }; })) [
+        ''OFFLINE="1"''
+        ''PRE_DOWNLOAD_CHECK="global-check"''
+        ''CONFIRM_DOWNLOAD="ask"''
+        ''MIN_FREE_SPACE_MB="100"''
+        ''NOTIFICATION_DETAIL="generic"''
+      ]
+      &&
+        has
+          (scriptOf (
+            apps
+            // global
+            // {
+              extraApps.hello = {
+                offline = false;
+                preDownloadCheck = "";
+                confirmDownload = "never";
+                minFreeSpaceMb = 0;
+                notificationDetail = "full";
+              };
+            }
+          ))
+          [
+            ''OFFLINE="0"''
+            ''PRE_DOWNLOAD_CHECK=""''
+            ''CONFIRM_DOWNLOAD="never"''
+            ''MIN_FREE_SPACE_MB="0"''
+            ''NOTIFICATION_DETAIL="full"''
+          ]
+      && fails [ (apps // { confirmDownload = "always"; }) ]
+      && fails [ (apps // { minFreeSpaceMb = -1; }) ]
+    );
+
+  # Only with keepDrv does a wrapper refer to the derivation of its package
+  app-set-keepDrv =
+    let
+      keeps = module: builtins.hasContext (lib.head (wrappersOf [ module ])).wrapperScript.text;
+      packages.packages = [ pkgs.hello ];
+    in
+    mkCheck "app-set-keepDrv" (
+      !keeps packages
+      && keeps (packages // { keepDrv = true; })
+      && keeps (packages // { extraApps.hello.keepDrv = true; })
+      && !keeps (
+        packages
+        // {
+          keepDrv = true;
+          extraApps.hello.keepDrv = false;
+        }
+      )
+      # Has no meaning without a package, and must not be an error
+      && !keeps {
+        apps = [ "hello" ];
+        keepDrv = true;
+      }
+    );
+
+  # ===========================================================================
+  # COMMAND AND ICONS
+  # ===========================================================================
+
+  app-set-cli =
+    let
+      hasCli = modules: lib.any (pkg: pkg.meta.mainProgram or "" == "deferred-apps") (packagesOf modules);
+    in
+    mkCheck "app-set-cli" (!hasCli [ ] && hasCli [ { cli.enable = true; } ]);
+
+  app-set-iconTheme-resolve =
+    let
+      themeOf =
+        iconTheme:
+        (lib.head (wrappersOf [
+          {
+            apps = [ "hello" ];
+            inherit iconTheme;
+          }
+        ])).iconThemePath;
+    in
+    mkCheck "app-set-iconTheme-resolve" (
+      themeOf { resolve = false; } == ""
+      && lib.hasSuffix "/Papirus-Light" (themeOf {
+        name = "Papirus-Light";
+      })
+      &&
+        themeOf {
+          package = pkgs.adwaita-icon-theme;
+          name = "Adwaita";
+        } == "${pkgs.adwaita-icon-theme}/share/icons/Adwaita"
+    );
+
+  # ===========================================================================
   # PRELOAD
   # ===========================================================================
 

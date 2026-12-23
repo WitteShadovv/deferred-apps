@@ -285,6 +285,44 @@ in
       touch $out
     '';
 
+  # Test: with useUserPackages, NixOS builds the profile and does not link the
+  # manifests, so they have to be somewhere else
+  hm-real-user-packages =
+    let
+      user =
+        useUserPackages:
+        (helpers.evalModule {
+          imports = [ "${homeManagerSource}/nixos" ];
+          users.users.alice.isNormalUser = true;
+          home-manager = {
+            inherit useUserPackages;
+            useGlobalPkgs = true;
+            users.alice = {
+              imports = [ ../modules/home-manager.nix ];
+              home.stateVersion = "25.11";
+              manual.manpages.enable = false;
+              programs.man.enable = false;
+              programs.deferredApps = {
+                enable = true;
+                packages = [ pkgs.hello ];
+                cliApps = [ "tree" ];
+              };
+            };
+          };
+        }).config.home-manager.users.alice;
+      file = "${(user true).xdg.dataHome}/deferred-apps/apps.d";
+      files =
+        lib.mapAttrs' (_: file: lib.nameValuePair (toString file.target) file.source)
+          (user true).home.file;
+      target = lib.removePrefix "/home/alice/" file;
+    in
+    assert !(lib.any (lib.hasInfix "deferred-apps") (lib.attrNames (user false).home.file));
+    pkgs.runCommand "check-hm-real-user-packages" { } ''
+      test "$(ls ${files.${target}} | tr '\n' ' ')" = "hello.json tree.json " || \
+        { echo "FAIL: manifests missing"; exit 1; }
+      touch $out
+    '';
+
   # ===========================================================================
   # MODULE ENABLE/DISABLE TESTS
   # ===========================================================================

@@ -26,6 +26,7 @@ assert builtins.elem target [
 
 {
   config,
+  options,
   lib,
   pkgs,
   ...
@@ -42,11 +43,43 @@ let
     inherit pkgs lib;
     iconThemePackage = cfg.iconTheme.package;
     iconThemeName = cfg.iconTheme.name;
+    resolveIcons = cfg.iconTheme.resolve;
   };
+
+  cli = pkgs.callPackage ../cli { };
 
   # ===========================================================================
   # Shared Options (identical for NixOS and Home Manager)
   # ===========================================================================
+
+  # Types of the options that exist globally and for each app
+  downloadTypes = {
+    offline = lib.types.bool;
+    preDownloadCheck = lib.types.str;
+    confirmDownload = lib.types.enum [
+      "never"
+      "ask"
+    ];
+    minFreeSpaceMb = lib.types.ints.unsigned;
+    notificationDetail = lib.types.enum [
+      "full"
+      "generic"
+    ];
+    keepDrv = lib.types.bool;
+  };
+
+  # The option of an app for a global setting
+  mkOverride =
+    name: note:
+    lib.mkOption {
+      type = lib.types.nullOr downloadTypes.${name};
+      default = null;
+      description = ''
+        Override the global `${name}` setting for this specific app.
+
+        If null (default), uses the global `${name}` option.${note}
+      '';
+    };
 
   # Submodule for extraApps configuration
   extraAppModule = lib.types.submodule (
@@ -334,6 +367,13 @@ let
             `cliPackages` and `cliApps`, false otherwise.
           '';
         };
+
+        offline = mkOverride "offline" "";
+        preDownloadCheck = mkOverride "preDownloadCheck" " Set to `\"\"` for no check.";
+        confirmDownload = mkOverride "confirmDownload" "";
+        minFreeSpaceMb = mkOverride "minFreeSpaceMb" "";
+        notificationDetail = mkOverride "notificationDetail" "";
+        keepDrv = mkOverride "keepDrv" "\n\nNote: This has no effect on apps that are configured by name only.";
       };
     }
   );
@@ -392,6 +432,11 @@ let
       showNotification = setting "showNotification";
       notificationTitle = setting "notificationTitle";
       notificationBody = setting "notificationBody";
+      offline = setting "offline";
+      preDownloadCheck = setting "preDownloadCheck";
+      confirmDownload = setting "confirmDownload";
+      minFreeSpaceMb = setting "minFreeSpaceMb";
+      notificationDetail = setting "notificationDetail";
     }
     // (
       if package != null then
@@ -400,6 +445,7 @@ let
           # Name the desktop file etc. after the key in extraApps, so the same
           # package can be used under several names (spotify-unstable)
           pnameOverride = app.name;
+          keepDrv = setting "keepDrv";
         }
       else
         {
@@ -482,10 +528,13 @@ let
   # CLI-only apps do not need an icon theme
   hasDesktopApps = lib.any (app: !app.cliOnly) (lib.attrValues finalApps);
 
+  wrappers = map deferredAppsLib.mkDeferredApp (lib.attrValues finalApps);
+
   # All packages for the profile (shared between NixOS and HM)
   deferredPackages =
-    map deferredAppsLib.mkDeferredApp (lib.attrValues finalApps)
+    wrappers
     ++ preloadPackages
+    ++ lib.optional cfg.cli.enable cli
     ++ lib.optional (cfg.iconTheme.enable && hasDesktopApps) cfg.iconTheme.package
     ++ [
       pkgs.libnotify # Required for notifications
@@ -608,6 +657,100 @@ in
       '';
     };
 
+    notificationDetail = lib.mkOption {
+      type = downloadTypes.notificationDetail;
+      default = "full";
+      description = ''
+        What notifications and download dialogs show: `"full"`, or `"generic"` to
+        leave out the name and icon of the app, for example because others can see
+        the screen.
+
+        This is only about the screen. Logs, the Nix store and network traffic
+        still show which app was started.
+      '';
+    };
+
+    offline = lib.mkOption {
+      type = downloadTypes.offline;
+      default = false;
+      description = ''
+        Never download on launch, only start apps that are there already.
+
+        To do the same for a single launch or session, set the environment
+        variable `DEFERRED_APPS_OFFLINE=1`.
+      '';
+    };
+
+    preDownloadCheck = lib.mkOption {
+      type = lib.types.nullOr downloadTypes.preDownloadCheck;
+      default = null;
+      example = lib.literalExpression ''
+        # Not over a connection that is paid by volume
+        "! ''${pkgs.networkmanager}/bin/nmcli -t -f GENERAL.METERED device show | grep -q yes"
+      '';
+      description = ''
+        Shell command that decides if an app may be downloaded. The launch stops
+        if it fails. It does not run for apps that are there already.
+
+        It runs with `/bin/sh` as the user who starts the app, and gets
+        `DEFERRED_APP_NAME` and, if it is known, the store path in
+        `DEFERRED_APP_PATH`. Packages it refers to become dependencies of the
+        launchers.
+      '';
+    };
+
+    confirmDownload = lib.mkOption {
+      type = downloadTypes.confirmDownload;
+      default = "never";
+      description = ''
+        Set to `"ask"` to be asked before each download, with its size.
+
+        The question appears in the terminal, or in a dialog if the app was
+        started from the desktop. Dialogs need `zenity` or `kdialog`, which you
+        have to install yourself; without them the app is not downloaded.
+      '';
+    };
+
+    minFreeSpaceMb = lib.mkOption {
+      type = downloadTypes.minFreeSpaceMb;
+      default = 0;
+      example = 2048;
+      description = ''
+        Do not download an app if less than this many MiB would be free in the Nix
+        store afterwards. 0 (default) turns this off.
+      '';
+    };
+
+    keepDrv = lib.mkOption {
+      type = downloadTypes.keepDrv;
+      default = false;
+      description = ''
+        Keep what is needed to build the packages of `packages`, `cliPackages` and
+        `extraApps.<name>.package`, but not the packages themselves.
+
+        Packages that are in no binary cache, such as Spotify, Discord and other
+        unfree ones, are built on first launch. That needs their `.drv` files,
+        which the garbage collector removes. Without them, such an app can only be
+        started again after the next rebuild of your configuration.
+
+        This is off because of its size: 12 to 19 MiB for one app and about 20 MiB
+        for several, in thousands of small files that become part of every system
+        generation. To pay this only where it helps, set
+        `extraApps.<name>.keepDrv`. Apps that are configured by name do not need
+        it: they are evaluated on each launch.
+      '';
+    };
+
+    cli.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      example = true;
+      description = ''
+        Whether to install the `deferred-apps` command. It shows which apps are
+        downloaded, downloads them ahead of time and helps to free space again.
+      '';
+    };
+
     preload = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
@@ -641,6 +784,20 @@ in
             else
               "your desktop's settings"
           }.
+        '';
+      };
+
+      resolve = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        example = false;
+        description = ''
+          Whether to copy the icons of deferred apps from the icon theme into the
+          launchers.
+
+          If false, launchers only name their icon. They do not need the icon theme
+          to be built, but icons that the theme of your desktop does not have are
+          missing. An `extraApps.<name>.icon` that is a file is still used.
         '';
       };
 
@@ -827,6 +984,21 @@ in
         # Home Manager links everything in home.packages into the profile, so
         # no equivalent of pathsToLink is needed.
         home.packages = deferredPackages;
+      }
+      # Except with home-manager.useUserPackages: NixOS builds the profile, and
+      # links only what its own pathsToLink names. A Home Manager module cannot
+      # change that, so put the manifests where the deferred-apps command finds
+      # them, too.
+      // lib.optionalAttrs (options ? xdg.dataFile && options ? submoduleSupport.externalPackageInstall) {
+        xdg.dataFile = lib.mkIf config.submoduleSupport.externalPackageInstall {
+          "deferred-apps/apps.d".source = "${
+            pkgs.buildEnv {
+              name = "deferred-apps-manifests";
+              paths = wrappers;
+              pathsToLink = [ "/share/deferred-apps/apps.d" ];
+            }
+          }/share/deferred-apps/apps.d";
+        };
       }
   );
 }

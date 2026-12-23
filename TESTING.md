@@ -56,6 +56,9 @@ The test suite is organized in `tests/`.
 | `compat.nix` | `default.nix` compatibility checks |
 | `cli-mode.nix` | CLI-only wrappers, `cliPackages`, and `cliApps` |
 | `wrapper.nix` | wrapper scripts run against fake `nix` commands, and shellcheck |
+| `wrapper-output.nix` | manifest, desktop entry, icon and commands of a wrapper |
+| `app-set.nix` | how the modules combine the app lists, `extraApps` and global settings |
+| `cli.nix` | the `deferred-apps` command |
 
 ## VM Tests
 
@@ -65,7 +68,7 @@ The test suite is organized in `tests/`.
 nix build .#vmTests.first-launch -L
 ```
 
-`first-launch` covers package mode: the app is absent from the store and the system closure at boot, is fetched from a local binary cache on first launch by an unprivileged user, runs again with the cache off, fails with a clear error when the cache is unreachable, and survives `nix-collect-garbage` when `gcRoot = true`.
+`first-launch` covers package mode: the app is absent from the store and the system closure at boot, is fetched from a local binary cache on first launch by an unprivileged user, runs again with the cache off, fails with a clear error when the cache is unreachable, and survives `nix-collect-garbage` when `gcRoot = true`. It also checks what `deferred-apps status` and `deferred-apps doctor` say about this.
 
 ## Test Helpers
 

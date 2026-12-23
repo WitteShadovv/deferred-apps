@@ -17,6 +17,8 @@
 #   error        - Error case validation
 #   compat       - default.nix compatibility tests (structure only, see limitations)
 #   wrapper      - Wrapper scripts run against fake nix commands, and shellcheck
+#   wrapper-output - Manifest, desktop entry, icon and commands of a wrapper
+#   app-set      - How the module combines its lists, extraApps and global settings
 #   cli          - The "deferred-apps" command, with fake nix commands and a real Nix
 #
 # =============================================================================
