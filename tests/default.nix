@@ -59,6 +59,8 @@ let
   wrapperOutputTests = import ./wrapper-output.nix { inherit pkgs lib helpers; };
   appSetTests = import ./app-set.nix { inherit pkgs lib helpers; };
   cliTests = import ./cli.nix { inherit pkgs helpers; };
+  flatnixTests = import ./flatnix-recipe.nix { inherit pkgs lib helpers; };
+  systemFetchTests = import ./system-fetch.nix { inherit pkgs lib helpers; };
 
   # Meta test for infrastructure validation
 in
@@ -81,3 +83,5 @@ in
 // wrapperOutputTests
 // appSetTests
 // cliTests
+// flatnixTests
+// systemFetchTests

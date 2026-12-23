@@ -39,11 +39,16 @@ let
   # Icon resolution happens at BUILD TIME (inside derivations) to:
   # 1. Avoid derivation references at evaluation time (CI/CD compatible)
   # 2. Produce absolute icon paths that work regardless of user's DE theme
-  deferredAppsLib = import ../package.nix {
+  baseLib = import ../package.nix {
     inherit pkgs lib;
     iconThemePackage = cfg.iconTheme.package;
     iconThemeName = cfg.iconTheme.name;
     resolveIcons = cfg.iconTheme.resolve;
+  };
+
+  # With flatnix's recipe mode, see ./flatnix.nix, launchers start apps in a sandbox
+  deferredAppsLib = baseLib // {
+    mkDeferredApp = args: cfg.flatnix.finishLauncher args (baseLib.mkDeferredApp args);
   };
 
   cli = pkgs.callPackage ../cli { };
@@ -546,6 +551,8 @@ in
   # Options (shared between NixOS and Home Manager)
   # ===========================================================================
 
+  imports = [ (import ./flatnix.nix { inherit target; }) ];
+
   options.programs.deferredApps = {
     enable = lib.mkEnableOption "deferred applications that download on first launch";
 
@@ -964,45 +971,55 @@ in
   # ===========================================================================
 
   config = lib.mkIf cfg.enable (
-    if target == "nixos" then
-      # -------------------------------------------------------------------------
-      # NixOS Configuration
-      # -------------------------------------------------------------------------
+    lib.mkMerge [
       {
-        environment = {
-          systemPackages = deferredPackages;
+        programs.deferredApps.flatnix.launchers = lib.mapAttrsToList (name: app: {
+          inherit name;
+          cli = app.cliOnly;
+        }) finalApps;
+      }
+      (
+        if target == "nixos" then
+          # -------------------------------------------------------------------------
+          # NixOS Configuration
+          # -------------------------------------------------------------------------
+          {
+            environment = {
+              systemPackages = deferredPackages;
 
-          # Link desktop entries, icons and manifests into the system profile
-          pathsToLink = [
-            "/share/applications"
-            "/share/icons"
-            "/share/deferred-apps"
-          ];
-        };
-      }
-    else
-      # -------------------------------------------------------------------------
-      # Home Manager Configuration
-      # -------------------------------------------------------------------------
-      {
-        # Home Manager links everything in home.packages into the profile, so
-        # no equivalent of pathsToLink is needed.
-        home.packages = deferredPackages;
-      }
-      # Except with home-manager.useUserPackages: NixOS builds the profile, and
-      # links only what its own pathsToLink names. A Home Manager module cannot
-      # change that, so put the manifests where the deferred-apps command finds
-      # them, too.
-      // lib.optionalAttrs (options ? xdg.dataFile && options ? submoduleSupport.externalPackageInstall) {
-        xdg.dataFile = lib.mkIf config.submoduleSupport.externalPackageInstall {
-          "deferred-apps/apps.d".source = "${
-            pkgs.buildEnv {
-              name = "deferred-apps-manifests";
-              paths = wrappers;
-              pathsToLink = [ "/share/deferred-apps/apps.d" ];
-            }
-          }/share/deferred-apps/apps.d";
-        };
-      }
+              # Link desktop entries, icons and manifests into the system profile
+              pathsToLink = [
+                "/share/applications"
+                "/share/icons"
+                "/share/deferred-apps"
+              ];
+            };
+          }
+        else
+          # -------------------------------------------------------------------------
+          # Home Manager Configuration
+          # -------------------------------------------------------------------------
+          {
+            # Home Manager links everything in home.packages into the profile, so
+            # no equivalent of pathsToLink is needed.
+            home.packages = deferredPackages;
+          }
+          # Except with home-manager.useUserPackages: NixOS builds the profile, and
+          # links only what its own pathsToLink names. A Home Manager module cannot
+          # change that, so put the manifests where the deferred-apps command finds
+          # them, too.
+          // lib.optionalAttrs (options ? xdg.dataFile && options ? submoduleSupport.externalPackageInstall) {
+            xdg.dataFile = lib.mkIf config.submoduleSupport.externalPackageInstall {
+              "deferred-apps/apps.d".source = "${
+                pkgs.buildEnv {
+                  name = "deferred-apps-manifests";
+                  paths = wrappers;
+                  pathsToLink = [ "/share/deferred-apps/apps.d" ];
+                }
+              }/share/deferred-apps/apps.d";
+            };
+          }
+      )
+    ]
   );
 }

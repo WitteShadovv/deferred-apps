@@ -1,0 +1,1 @@
+Experimental: `flatnix.enable` starts deferred apps in the sandbox of [flatnix](https://github.com/WitteShadovv/flatnix). Without it, a warning names the launchers that do not work together with flatnix. See [docs/flatnix.md](docs/flatnix.md).

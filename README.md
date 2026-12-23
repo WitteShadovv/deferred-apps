@@ -142,7 +142,7 @@ This is a small project with one maintainer. The automated tests check evaluatio
 2. **First launch.** The wrapper runs `nix-store -r` on that path, which fetches it from your binary caches. If no cache has it, Nix builds it locally.
 3. **Later launches.** The wrapper checks that the path exists and starts the app. This added roughly 10 to 20 ms per launch on a busy machine, with v0.3.0 5 to 10 ms.
 
-The version is the one in your `flake.lock`, and overlays apply, because the wrapper is made from your own package. The app runs with your full user rights, like any installed app; deferring adds no sandbox.
+The version is the one in your `flake.lock`, and overlays apply, because the wrapper is made from your own package. The app runs with your full user rights, like any installed app; deferring adds no sandbox. On NixOS or Home Manager with [flatnix](https://github.com/WitteShadovv/flatnix), an experimental option [starts deferred apps in its sandbox](docs/flatnix.md).
 
 This describes the `packages` option. The `apps` option takes names instead and [works differently](docs/options.md#packages-or-apps).
 

@@ -58,7 +58,11 @@ jobs:
 
   # x86_64 only: GitHub does not document KVM on its arm64 Linux runners
   vm-test:
-    name: VM test
+    name: VM test (${{ matrix.test }})
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [first-launch, system-fetch]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -66,7 +70,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      - run: nix build --print-build-logs --no-link .#vmTests.first-launch
+      - run: nix build --print-build-logs --no-link .#vmTests.${{ matrix.test }}
 
   # The one check to require in the branch rules. A skipped or cancelled job
   # counts as a failure.

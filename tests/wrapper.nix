@@ -1084,6 +1084,8 @@ in
 
   # The fakes only know what this file tells them about Nix. This check runs the
   # wrapper with the real one, in a store of its own inside the build directory.
+  # The builders end with `exit`: Nix kills a builder that has closed its output, and
+  # chmod as the last process closes it shortly before it exits.
   wrapper-real-nix =
     pkgs.runCommand "check-wrapper-real-nix"
       {
@@ -1133,7 +1135,7 @@ in
                 };
               in
               {
-                hello = app "hello" "[ ! -e /build/no-builds ] && mkdir -p \$out/bin && printf '#!$BASH\necho started\n' > \$out/bin/hello && chmod +x \$out/bin/hello";
+                hello = app "hello" "[ ! -e /build/no-builds ] && mkdir -p \$out/bin && printf '#!$BASH\necho started\n' > \$out/bin/hello && chmod +x \$out/bin/hello && exit 0";
                 cowsay = app "cowsay" "exit 1";
               };
           };

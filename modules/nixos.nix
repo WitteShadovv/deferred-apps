@@ -10,4 +10,10 @@
 #     allowUnfree = true;  # Required for spotify, discord
 #   };
 #
-import ./shared.nix { target = "nixos"; }
+{
+  imports = [
+    (import ./shared.nix { target = "nixos"; })
+    ./system-fetch.nix
+    ./confined-logins.nix
+  ];
+}

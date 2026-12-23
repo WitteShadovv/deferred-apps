@@ -4,10 +4,12 @@
 # `nix flake check`. Run them explicitly (needs KVM):
 #
 #   nix build .#vmTests.first-launch -L
+#   nix build .#vmTests.system-fetch -L
 #
 # They are exposed as legacyPackages.<system>.vmTests.
 { pkgs, self }:
 
 {
   first-launch = import ./first-launch.nix { inherit pkgs self; };
+  system-fetch = import ./system-fetch.nix { inherit pkgs self; };
 }

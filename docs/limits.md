@@ -32,7 +32,8 @@ This page describes v0.4.0, which is [not released yet](../README.md#v030-and-v0
 
 ## Security
 
-- **No sandbox.** The app runs with your full user rights, like any app installed with Nix.
+- **No sandbox.** The app runs with your full user rights, like any app installed with Nix. The experimental [flatnix integration](flatnix.md) changes that for apps in `packages`.
+- **Users who may not use Nix cannot download.** This includes confined SELinux logins. An experimental, opt-in service on NixOS [downloads the apps that you list for them](selinux.md).
 - `packages` runs exactly the store path fixed at evaluation, and Nix verifies what it downloads as usual.
 - `apps` runs whatever `flakeRef` points to at launch, with `--impure` for unfree packages.
 - **The offline mode and the questions before a download only bind the wrapper.** They do not limit what the app itself or other programs download.

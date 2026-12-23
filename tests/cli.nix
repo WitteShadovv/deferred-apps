@@ -125,7 +125,10 @@ let
     case "$mode" in
       --check-validity)
         for p in "''${paths[@]}"; do grep -qxF "$p" "$VALID" || echo "$p"; done ;;
-      -qR) printf '%s\n' "''${paths[@]}" "$SHARED" ;;
+      -qR)
+        printf '%s\n' "''${paths[@]}" "$SHARED"
+        # flatnix's recipe mode: the launch command depends on the app
+        [ "''${paths[0]}" != "''${LAUNCH-}" ] || echo "$LAUNCHES" ;;
       --size) for p in "''${paths[@]}"; do echo 1048576; done ;;
       --dry-run)
         n=0
@@ -604,6 +607,22 @@ in
     grep -vxF "$GAMMA_MAN" "$VALID" > tmp && cp tmp "$VALID"
     run clean --stale --yes
     [ "$(links)" = "file foreign gamma" ] || fail "links: $(links)"
+
+    # flatnix's recipe mode: the link leads to a launch command of the app
+    export LAUNCH="/nix/store/00000000000000000000000000000001-deferred-launch-alpha"
+    echo "$LAUNCH" >> "$VALID"
+    echo "$ALPHA" >> "$VALID"
+    root alpha "$LAUNCH"
+    export LAUNCHES="$ALPHA"
+    run clean --stale --yes
+    [ -L "$ROOTS/alpha" ] || fail "removed the link of a working launch command"
+    run status alpha
+    grep -q "protected" stdout || fail "the launch command protects the app"
+    export LAUNCHES="$ALPHA_OLD"
+    run status alpha
+    ! grep -q "protected" stdout || fail "protected by another version"
+    run clean --stale --yes
+    [ ! -L "$ROOTS/alpha" ] || fail "kept the launch command of another version"
 
     # Without manifests, no app may look uninstalled
     root other "$OTHER"

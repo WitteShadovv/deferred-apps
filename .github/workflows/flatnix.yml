@@ -1,0 +1,42 @@
+# The experimental flatnix integration, against the real flatnix that is pinned in
+# tests/flatnix/flake.lock. Separate from CI, because flatnix is built from source
+# and a problem there must not block other changes.
+
+name: flatnix
+
+on:
+  push:
+    branches: [main, development]
+    paths: &paths
+      - ".github/workflows/flatnix.yml"
+      - "flake.*"
+      - "lib/**"
+      - "modules/**"
+      - "package.nix"
+      - "tests/flatnix/**"
+      - "wrappers/**"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+  schedule:
+    - cron: "41 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flatnix-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  flatnix:
+    name: Sandboxed launch
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: nix flake check --print-build-logs ./tests/flatnix
+      - run: nix build --print-build-logs --no-link ./tests/flatnix#vmTests.recipe

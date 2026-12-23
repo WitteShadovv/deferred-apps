@@ -570,8 +570,21 @@ def root_owner(root_name, apps):
     return apps[base] if base in apps and root_belongs_to(root_name, base) else None
 
 
-def is_protected(paths, roots):
-    return set(paths) <= {root.target for root in roots if root.registered is not False}
+def root_keeps(root, app, nix):
+    """What a root of this app protects. In flatnix's recipe mode, the root leads
+    to the launch command, and the app is one of its dependencies."""
+    if root.target.partition("-")[2] == f"deferred-launch-{app.name}":
+        if nix.invalid([root.target]):
+            return set()
+        return nix.closure([root.target])
+    return {root.target}
+
+
+def is_protected(app, paths, roots, nix):
+    kept = [
+        root_keeps(root, app, nix) for root in roots if root.registered is not False
+    ]
+    return set(paths) <= set().union(*kept)
 
 
 def roots_of(app, roots, apps):
@@ -596,7 +609,7 @@ def stale_roots(manifests, roots, nix):
             stale.append((root, "gcRoot is off for this app"))
         else:
             paths = nix.evaluate(owner).paths
-            if paths is not None and root.target not in paths:
+            if paths is not None and not root_keeps(root, owner, nix) & set(paths):
                 stale.append((root, "not the installed version"))
     return stale
 
@@ -641,7 +654,7 @@ def cmd_status(args):
                 "state": state,
                 "protected": state == "downloaded"
                 and is_protected(
-                    evaluation.paths, roots_of(app, roots, manifests.apps)
+                    app, evaluation.paths, roots_of(app, roots, manifests.apps), nix
                 ),
                 "gcRoot": app.gc_root,
                 "diskSize": None,
@@ -808,7 +821,7 @@ def fetch_app(nix, app, manifests):
 
     if app.gc_root:
         roots, _ = scan_roots()
-        if not is_protected(paths, roots_of(app, roots, manifests.apps)):
+        if not is_protected(app, paths, roots_of(app, roots, manifests.apps), nix):
             try:
                 os.makedirs(gc_root_dir(), exist_ok=True)
             except OSError as error:
