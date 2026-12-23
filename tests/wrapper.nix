@@ -5,8 +5,13 @@
 #
 # The fakes append their arguments to $CALLS. What they do is controlled by
 # environment variables:
-#   FAKE_PRESENT=1  the pname-mode package is already in the store
-#   FAKE_FAIL=1     every download fails with "error: fake download failure"
+#   FAKE_FAIL=1       every download fails with $FAKE_ERROR
+#   FAKE_REFUSED=1    the Nix daemon refuses every connection
+#   FAKE_UNCACHED=1   output paths are in no cache, only derivations work
+#   FAKE_SLEEP=n      a download takes n seconds
+#   FAKE_NO_EVAL=1    `nix build` only works with --offline
+#
+# A path is valid if it is listed in $VALID, whether it exists or not.
 #
 # Package-mode wrappers are generated for a mock package whose store paths start
 # with /@store@. `useWrapper` rewrites that prefix to a writable directory, so a
@@ -70,73 +75,120 @@ let
     called() { grep -qF -- "$1" "$CALLS"; }
     count() { grep -cF -- "$1" "$CALLS" || true; }
 
-    export HOME="$PWD/home" CALLS="$PWD/calls" STORE="$PWD/store"
-    unset XDG_DATA_HOME
+    export HOME="$PWD/home" CALLS="$PWD/calls" STORE="$PWD/store" VALID="$PWD/valid"
+    export XDG_RUNTIME_DIR="$PWD/session"
+    unset XDG_DATA_HOME XDG_STATE_HOME
     ROOTS="$HOME/.local/share/deferred-apps/gcroots"
-    mkdir -p "$HOME" "$STORE" fakes
-    touch "$CALLS"
+    LOGS="$HOME/.local/state/deferred-apps/log"
+    mkdir -p "$HOME" "$STORE" "$XDG_RUNTIME_DIR" fakes
+    touch "$CALLS" "$VALID"
 
     # Put a package into the fake store
     install_fake() {
       mkdir -p "$1/bin"
-      printf '#!%s\necho "launched: $*"\n' "$BASH" > "$1/bin/fake"
-      chmod +x "$1/bin/fake"
+      for name in fake hello; do
+        printf '#!%s\necho "launched: $*"\n' "$BASH" > "$1/bin/$name"
+        chmod +x "$1/bin/$name"
+      done
+      echo "$1" >> "$VALID"
     }
     export -f install_fake
 
     cat > fakes/notify-send <<'FAKE'
     echo "notify-send $*" >> "$CALLS"
     echo "fake notify-send noise" >&2
+    case "$*" in *--print-id*) echo 7 ;; esac
     FAKE
 
     cat > fakes/nix-store <<'FAKE'
     echo "nix-store $*" >> "$CALLS"
-    root=""
+    if [ "''${FAKE_REFUSED:-}" = 1 ]; then
+      echo "error: cannot connect to socket at '/nix/var/nix/daemon-socket/socket': Permission denied" >&2
+      exit 1
+    fi
+    root="" action=realise json=""
     paths=()
     while [ $# -gt 0 ]; do
       case "$1" in
         --add-root) root="$2"; shift ;;
+        --check-validity) action=check ;;
+        --dry-run) action=size ;;
+        --log-format) json=1; shift ;;
         --*|-r) ;;
         *) paths+=("$1") ;;
       esac
       shift
     done
+    if [ "$action" = check ]; then
+      for path in "''${paths[@]}"; do
+        grep -qxF "$path" "$VALID" || { echo "error: path '$path' is not valid" >&2; exit 1; }
+      done
+      exit 0
+    fi
+
+    log() {
+      if [ -n "$json" ]; then
+        echo "@nix {\"action\":\"msg\",\"level\":$1,\"msg\":\"$2\"}" >&2
+      else
+        echo "$2" >&2
+      fi
+    }
+    missing=()
+    for path in "''${paths[@]}"; do
+      case "$path" in *$'\n'*) log 0 "error: bad path"; exit 1 ;; esac
+      grep -qxF "$path" "$VALID" || missing+=("$path")
+    done
+    if [ "''${#missing[@]}" -gt 0 ]; then
+      if [ "''${FAKE_UNCACHED:-}" = 1 ] && [[ $path != *.drv* ]]; then
+        log 3 "don't know how to build these paths:"
+        [ "$action" = realise ] || exit 0
+        log 0 "error: path '$path' is required, but there is no substituter that can build it"
+        exit 1
+      fi
+      log 3 "these 2 paths will be fetched (8.1 MiB download, 1.5 GiB unpacked):"
+    fi
+    [ "$action" = realise ] || exit 0
     if [ "''${FAKE_FAIL:-}" = 1 ]; then
-      echo "error: fake download failure" >&2
+      log 0 "''${FAKE_ERROR:-error: fake download failure}"
       exit 1
     fi
+    if [ "''${#missing[@]}" -gt 0 ] && [ -n "''${FAKE_SLEEP:-}" ]; then
+      trap 'echo "nix-store stopped" >> "$CALLS"; exit 1' TERM
+      sleep "$FAKE_SLEEP" >/dev/null 2>&1 & wait $!
+    fi
+    if [ "''${#missing[@]}" -gt 0 ] && [ -n "$json" ] && [ -n "''${FAKE_LOG:-}" ]; then
+      cat "$FAKE_LOG" >&2
+    fi
+
+    link() { if [ -n "$root" ]; then ln -sfn "$1" "$root$2"; fi; }
     n=1
     for path in "''${paths[@]}"; do
-      case "$path" in *$'\n'*) echo "error: bad path" >&2; exit 1 ;; esac
-      [ -n "$root" ] || install_fake "$path"
-      if [ -n "$root" ]; then
-        if [ "$n" = 1 ]; then ln -sfn "$path" "$root"; else ln -sfn "$path" "$root-$n"; fi
-        n=$((n + 1))
-      fi
+      case "$path" in
+        *hello.drv*)
+          install_fake "$STORE/hello"
+          install_fake "$STORE/hello-man"
+          link "$STORE/hello" ""
+          link "$STORE/hello-man" "-man"
+          ;;
+        *.drv) install_fake "$STORE/fake-out"; link "$STORE/fake-out" "" ;;
+        *)
+          grep -qxF "$path" "$VALID" || install_fake "$path"
+          if [ "$n" = 1 ]; then link "$path" ""; else link "$path" "-$n"; fi
+          n=$((n + 1))
+          ;;
+      esac
       echo "$path"
     done
     FAKE
 
     cat > fakes/nix <<'FAKE'
     echo "nix $*" >> "$CALLS"
-    case "$1" in
-      path-info)
-        [ "''${FAKE_PRESENT:-}" = 1 ] || { echo "error: not valid" >&2; exit 1; }
-        echo "$STORE/hello"
-        ;;
-      build)
-        if [ "''${FAKE_FAIL:-}" = 1 ]; then
-          echo "error: fake download failure" >&2
-          exit 1
-        fi
-        printf '%s\n' "$STORE/hello" "$STORE/hello-man"
-        ;;
-      shell)
-        while [ "$1" != --command ]; do shift; done
-        shift 2
-        echo "launched: $*"
-        ;;
-    esac
+    if [ "''${FAKE_NO_EVAL:-}" = 1 ] && [[ $* != *--offline* ]]; then
+      echo "error: unable to download 'x': Could not resolve hostname (6)" >&2
+      exit 1
+    fi
+    [ "$1" = build ] || exit 1
+    echo '[{"drvPath":"'"$STORE"'/hello.drv","outputs":{"man":"'"$STORE"'/hello-man","out":"'"$STORE"'/hello"}}]'
     FAKE
 
     for fake in fakes/*; do
@@ -144,11 +196,12 @@ let
       cat tmp-fake > "$fake"
       chmod +x "$fake"
     done
-    export PATH="$PWD/fakes:$PATH"
+    export PATH="$PWD/fakes:$PATH:${pkgs.util-linux}/bin"
 
     # Copy the wrapper and point it at the fake store
     useWrapper() {
-      sed "s|/@store@|$STORE|g" "$1" > wrapper
+      sed "s|/@store@|$STORE|g; s|/.flatpak-info|$PWD/flatpak-info|g; s|/sys/fs/selinux/enforce|$PWD/enforce|g" \
+        "$1" > wrapper
       chmod +x wrapper
     }
 
@@ -157,9 +210,20 @@ let
       status=0
       : > "$CALLS"
       ./wrapper "$@" > stdout 2> stderr || status=$?
-      # Notifications are sent in the background
-      sleep 0.2
     }
+    # The same in a terminal. $1 is what the user types
+    launch_tty() {
+      status=0
+      : > "$CALLS"
+      printf '%s' "$1" | TERM=xterm script -qec ./wrapper /dev/null > stdout 2> stderr || status=$?
+    }
+    # Forget the package
+    uninstall() {
+      rm -rf "$STORE"/* && : > "$VALID"
+    }
+    # Notifications that are new, not updates of one that is on the screen
+    count_new() { grep -F notify-send "$CALLS" | grep -vcF -- --replace-id || true; }
+    downloads() { grep -cE -- '^nix-store --realise [^ ]+( --add-root [^ ]+ --indirect)?( --log-format internal-json)?$' "$CALLS" || true; }
     launched() {
       [ "$status" = 0 ] || fail "wrapper exited with $status"
       [ "$(cat stdout)" = "launched: $1" ] || fail "stdout should only be the app's output"
@@ -198,6 +262,7 @@ let
       shellcheck ${drv}/libexec/deferred-*
       touch $out
     '';
+
   mkManifestCheck =
     name: drv: expected:
     pkgs.runCommand "check-${name}"
@@ -250,7 +315,7 @@ in
   wrapper-notify-package = mkRuntimeCheck "wrapper-notify-package" (packageApp { }) ''
     launch
     launched ""
-    [ "$(count notify-send)" = 1 ] || fail "first launch should notify once"
+    [ "$(count_new)" = 1 ] || fail "first launch should notify once"
     launch
     launched ""
     [ "$(count notify-send)" = 0 ] || fail "second launch should not notify"
@@ -259,8 +324,8 @@ in
   wrapper-notify-pname = mkRuntimeCheck "wrapper-notify-pname" (pnameApp { }) ''
     launch
     launched ""
-    [ "$(count notify-send)" = 1 ] || fail "first launch should notify once"
-    export FAKE_PRESENT=1
+    [ "$(count_new)" = 1 ] || fail "first launch should notify once"
+    [ "$(count "nix build")" = 1 ] || fail "should evaluate once"
     launch
     launched ""
     [ "$(count notify-send)" = 0 ] || fail "should not notify when the package is present"
@@ -271,6 +336,7 @@ in
       ''
         launch
         launched ""
+        uninstall
         FAKE_FAIL=1 launch
         [ "$status" != 0 ] || fail "should fail"
         ! called notify-send || fail "notifications are disabled"
@@ -285,7 +351,7 @@ in
     [ "$status" = 1 ] || fail "should exit with 1, got $status"
     grep -q "fake download failure" stderr || fail "error of nix-store is hidden"
     [ ! -s stdout ] || fail "stdout should stay clean"
-    [ "$(count notify-send)" = 2 ] || fail "expected a start and a failure notification"
+    [ "$(count_new)" = 1 ] || fail "the failure should replace the start notification"
     ! grep -q "notify-send noise" stderr || fail "notify-send should be silent"
     called "Failed to start fake" || fail "no failure notification"
   '';
@@ -296,7 +362,6 @@ in
     grep -q "fake download failure" stderr || fail "error of nix build is hidden"
     [ ! -s stdout ] || fail "stdout should stay clean"
     called "Failed to start hello" || fail "no failure notification"
-    ! called "nix shell" || fail "should not go on after a failed download"
   '';
 
   # The package has no executable with the configured name
@@ -319,7 +384,7 @@ in
     ln -s "$STORE/fake-out" "$ROOTS/fake"
     launch
     launched ""
-    [ "$(count notify-send)" = 1 ] || fail "dangling root counted as available"
+    [ "$(count_new)" = 1 ] || fail "dangling root counted as available"
     called "--add-root" || fail "root should be registered again after a download"
 
     launch
@@ -339,12 +404,418 @@ in
     ln -s "$STORE/gone" "$ROOTS/hello"
     launch
     launched ""
-    [ "$(count notify-send)" = 1 ] || fail "dangling root counted as available"
+    [ "$(count_new)" = 1 ] || fail "dangling root counted as available"
 
-    # `nix build` prints one line for each output
-    [ "$(readlink "$ROOTS/hello")" = "$STORE/hello" ] || fail "no root for the first output"
-    [ "$(readlink "$ROOTS/hello-2")" = "$STORE/hello-man" ] || fail "no root for the second output"
+    # One root for each output, and none of the temporary ones
+    [ "$(readlink "$ROOTS/hello")" = "$STORE/hello-man" ] || fail "no root for the first output"
+    [ "$(readlink "$ROOTS/hello-2")" = "$STORE/hello" ] || fail "no root for the second output"
+    [ "$(ls -A "$ROOTS" | wc -l)" = 2 ] || fail "left something behind: $(ls -A "$ROOTS")"
   '';
+
+  # The root is created by the download itself, so nothing can collect it between
+  wrapper-gcroot-with-download =
+    mkRuntimeCheck "wrapper-gcroot-with-download" (packageApp { gcRoot = true; })
+      ''
+        launch
+        launched ""
+        grep -q -- "--realise $STORE/fake-out --add-root $ROOTS/fake " "$CALLS" || fail "root is not part of the download"
+        [ "$(count --add-root)" = 1 ] || fail "root was added twice"
+
+        # A derivation: temporary root first, then the final one
+        uninstall
+        rm "$ROOTS/fake"
+        touch "$STORE/fake.drv"
+        FAKE_UNCACHED=1 launch
+        launched ""
+        grep -q -- "--realise $STORE/fake.drv --add-root $ROOTS/.download-" "$CALLS" || fail "build has no root"
+        [ "$(readlink "$ROOTS/fake")" = "$STORE/fake-out" ] || fail "no final root"
+        [ "$(ls -A "$ROOTS")" = fake ] || fail "left something behind: $(ls -A "$ROOTS")"
+      '';
+
+  # ===========================================================================
+  # PRESENCE
+  # ===========================================================================
+
+  # A failed build or an interrupted download leaves a directory behind
+  wrapper-invalid-directory = mkRuntimeCheck "wrapper-invalid-directory" (packageApp { }) ''
+    mkdir -p "$STORE/fake-out/bin"
+    launch
+    launched ""
+    [ "$(downloads)" = 1 ] || fail "invalid directory counted as installed"
+
+    # The answer of Nix is remembered, but not for a directory that was replaced
+    launch
+    launched ""
+    ! called nix-store || fail "should not ask Nix again"
+    uninstall
+    mkdir -p "$STORE/fake-out/bin"
+    touch -d 2001-01-01 "$STORE/fake-out"
+    launch
+    launched ""
+    [ "$(downloads)" = 1 ] || fail "remembered the validity of another directory"
+  '';
+
+  # Users that may not talk to Nix can start what is installed already
+  wrapper-daemon-refused-present =
+    mkRuntimeCheck "wrapper-daemon-refused-present" (packageApp { gcRoot = true; })
+      ''
+        install_fake "$STORE/fake-out"
+        FAKE_REFUSED=1 launch
+        launched ""
+        [ ! -s stderr ] || fail "should be quiet"
+      '';
+
+  # Two launches at once: one download, both start the app
+  wrapper-parallel = mkRuntimeCheck "wrapper-parallel" (packageApp { gcRoot = true; }) ''
+    export FAKE_SLEEP=2
+    ./wrapper one > stdout1 2> stderr1 &
+    first=$!
+    ./wrapper two > stdout2 2> stderr2 &
+    second=$!
+    wait "$first" || fail "first launch"
+    wait "$second" || fail "second launch"
+    [ "$(cat stdout1 stdout2 | sort | tr '\n' ' ')" = "launched: one launched: two " ] || fail "both should start"
+    [ "$(downloads)" = 1 ] || fail "should download once"
+    grep -q "Waiting for another launch" stderr1 stderr2 || fail "should say why it waits"
+  '';
+
+  # The app must not hold the lock, or a second launch would wait for its end
+  wrapper-lock-released = mkRuntimeCheck "wrapper-lock-released" (packageApp { }) ''
+    launch
+    launched ""
+    sed -i 's|^echo.*|ls -l /proc/$$/fd|' "$STORE/fake-out/bin/fake"
+    launch
+    ! grep -q "fake.lock" stdout || fail "the app inherited the lock"
+    uninstall
+    printf '%s\n' '[ -e "$STORE/fake-out/bin/fake" ] && sed -i "s|^echo.*|ls -l /proc/\$\$/fd|" "$STORE/fake-out/bin/fake"' 'true' >> fakes/nix-store
+    launch
+    grep -q "stdout" stdout || fail "app did not list its files"
+    ! grep -q "lock\|pipe:" stdout || fail "the app inherited files of the download"
+  '';
+
+  # ===========================================================================
+  # SIGNALS AND ENVIRONMENT
+  # ===========================================================================
+
+  wrapper-signal = mkRuntimeCheck "wrapper-signal" (packageApp { }) ''
+    for signal in TERM HUP; do
+      : > "$CALLS"
+      FAKE_SLEEP=30 ./wrapper > stdout 2> stderr &
+      wrapper=$!
+      for _ in $(seq 100); do called "--realise" && break; sleep 0.1; done
+      sleep 0.5
+      kill -"$signal" "$wrapper"
+      status=0
+      wait "$wrapper" || status=$?
+      [ "$status" -gt 128 ] || fail "should end by the signal, got $status"
+      [ "$(kill -l "$status")" = "$signal" ] || fail "ended by $(kill -l "$status")"
+      for _ in $(seq 50); do called "nix-store stopped" && break; sleep 0.1; done
+      called "nix-store stopped" || fail "download goes on"
+      [ ! -s stdout ] || fail "app was started"
+      # The lock is free again
+      launch
+      launched ""
+      uninstall
+    done
+  '';
+
+  wrapper-no-home = mkRuntimeCheck "wrapper-no-home" (packageApp { gcRoot = true; }) ''
+    unset HOME XDG_RUNTIME_DIR
+    launch "a b"
+    launched "a b"
+    grep -q "No GC root" stderr || fail "should say that there is no GC root"
+  '';
+
+  wrapper-no-home-pname = mkRuntimeCheck "wrapper-no-home-pname" (pnameApp { }) ''
+    unset HOME XDG_RUNTIME_DIR
+    launch "a b"
+    launched "a b"
+  '';
+
+  # ===========================================================================
+  # CAUSES OF FAILURES
+  # ===========================================================================
+
+  wrapper-failure-causes = mkRuntimeCheck "wrapper-failure-causes" (packageApp { }) ''
+    expect() {
+      [ "$status" = 1 ] || fail "should exit with 1, got $status"
+      grep -q "Could not download fake: $1" stderr || fail "stderr should say: $1"
+      called "Could not download fake: $1" || fail "notification should say: $1"
+      grep -q "$1" "$LOGS/fake.log" || fail "log should say: $1"
+      called "$LOGS/fake.log" || fail "notification should name the log"
+    }
+    export FAKE_FAIL=1
+    launch
+    expect "Nix reported an error"
+    grep -q "fake download failure" "$LOGS/fake.log" || fail "log lacks the error of Nix"
+
+    export FAKE_ERROR="warning: unable to download 'http://x': Could not resolve hostname (6) Could not resolve host: x"
+    launch
+    expect "no network connection"
+    export FAKE_ERROR="error: writing to file: No space left on device"
+    launch
+    expect "the disk is full"
+    export FAKE_ERROR="error: cannot add path because it lacks a signature by a trusted key"
+    launch
+    expect "its signature is not trusted"
+    unset FAKE_ERROR FAKE_FAIL
+
+    FAKE_UNCACHED=1 launch
+    expect "it is not in any binary cache"
+    grep -q keepDrv stderr || fail "should give advice"
+
+    FAKE_REFUSED=1 launch
+    expect "the Nix daemon refused this user"
+    ! grep -q SELinux stderr || fail "no SELinux here"
+    touch enforce
+    FAKE_REFUSED=1 launch
+    grep -q SELinux stderr || fail "should mention SELinux"
+    touch flatpak-info
+    FAKE_REFUSED=1 launch
+    expect "it runs inside a sandbox"
+  '';
+
+  wrapper-failure-refused-exec = mkRuntimeCheck "wrapper-failure-refused-exec" (packageApp { }) ''
+    launch
+    chmod -x "$STORE/fake-out/bin/fake"
+    launch
+    [ "$status" = 126 ] || fail "should exit with 126, got $status"
+    called "may not run it" || fail "no failure notification"
+    ! grep -q "'exe' option" stderr || fail "wrong advice"
+  '';
+
+  # Nix failed because of the root, the package itself is there
+  wrapper-failure-only-root =
+    mkRuntimeCheck "wrapper-failure-only-root" (packageApp { gcRoot = true; })
+      ''
+        mkdir -p "$(dirname "$ROOTS")"
+        touch "$ROOTS"
+        launch
+        launched ""
+        grep -q "Could not create a GC root" stderr || fail "should warn"
+      '';
+
+  # ===========================================================================
+  # SIZE AND PROGRESS
+  # ===========================================================================
+
+  wrapper-progress = mkRuntimeCheck "wrapper-progress" (packageApp { }) ''
+    # Lines as Nix 2.35 prints them
+    {
+      echo '@nix {"action":"start","id":1,"level":0,"parent":0,"text":"","type":102}'
+      echo '@nix {"action":"result","fields":[101,1000],"id":1,"type":106}'
+      echo '@nix {"action":"result","fields":[100,2000],"id":1,"type":106}'
+      for id in 21 22; do
+        echo '@nix {"action":"start","fields":["/nix/store/x","https://cache.nixos.org","local"],"id":'$id',"level":3,"parent":1,"text":"copying path","type":100}'
+      done
+      echo '@nix {"action":"result","fields":[500,1000,0,0],"id":99,"type":105}'
+      echo '@nix {"action":"result","fields":[500,1000,0,0],"id":21,"type":105}'
+      echo '@nix {"action":"result","fields":[500,1000,0,0],"id":22,"type":105}'
+      echo '@nix {"action":"result","fields":[1000,1000,0,0],"id":21,"type":105}'
+      echo '@nix {"action":"result","fields":[100,4000],"id":1,"type":106}'
+      echo '@nix {"action":"result","fields":[1000,1000,0,0],"id":22,"type":105}'
+      echo '@nix {"action":"msg","column":null,"level":1,"msg":"\u001b[35;1mwarning:\u001b[0m a \"quoted\" \\ message\nsecond line","raw_msg":"x"}'
+    } > log
+    export FAKE_LOG="$PWD/log"
+
+    launch
+    launched ""
+    grep -q "Downloading fake: 8.1 MiB (1.5 GiB unpacked)" stderr || fail "size is missing"
+    called "Download size: 8.1 MiB" || fail "size is missing in the notification"
+    grep -qxF 'warning: a "quoted" \ message' stderr || fail "message was not decoded"
+    grep -qx 'second line' stderr || fail "second line was not decoded"
+    ! grep -q "%\|@nix" stderr || fail "no progress bar without a terminal"
+
+    uninstall
+    launch_tty ""
+    progress=$(tr '\r' '\n' < stdout | sed -n 's/.*fake: \([0-9]*\)%$/\1/p' | tr '\n' ' ')
+    # 4000 bytes are expected in the end, but the bar never goes back
+    [ "$progress" = "25 50 75 " ] || fail "progress is: $progress"
+
+    # Without awk there is no progress, but it still works
+    uninstall
+    sed 's|command -v awk|false|' wrapper > wrapper2 && cat wrapper2 > wrapper
+    launch
+    launched ""
+    FAKE_FAIL=1 launch
+    launched ""
+    uninstall
+    FAKE_FAIL=1 launch
+    grep -q "fake download failure" stderr || fail "error is hidden"
+  '';
+
+  # Launches in a terminal write no log
+  wrapper-log-terminal = mkRuntimeCheck "wrapper-log-terminal" (packageApp { }) ''
+    launch_tty ""
+    [ ! -e "$LOGS" ] || fail "should not write a log"
+    launch
+    [ ! -e "$LOGS" ] || fail "nothing to log when the app is present"
+    uninstall
+    launch
+    [ -s "$LOGS/fake.log" ] || fail "log is missing"
+  '';
+
+  # ===========================================================================
+  # OPTIONS
+  # ===========================================================================
+
+  wrapper-offline = mkRuntimeCheck "wrapper-offline" (packageApp { offline = true; }) ''
+    launch
+    [ "$status" = 1 ] || fail "should exit with 1, got $status"
+    [ "$(downloads)" = 0 ] || fail "should not download"
+    grep -q "offline mode is on" stderr || fail "should say why"
+    install_fake "$STORE/fake-out"
+    launch
+    launched ""
+  '';
+
+  wrapper-offline-env = mkRuntimeCheck "wrapper-offline-env" (pnameApp { }) ''
+    export DEFERRED_APPS_OFFLINE=1
+    launch
+    [ "$status" = 1 ] || fail "should exit with 1, got $status"
+    [ "$(downloads)" = 0 ] || fail "should not download"
+    [ "$(count "nix build")" = "$(count " --offline ")" ] || fail "nix should be offline"
+    DEFERRED_APPS_OFFLINE="" launch
+    launched ""
+    launch
+    launched ""
+    ! called notify-send || fail "nothing to say"
+  '';
+
+  # No network: an installed app still starts from the known version of the flake
+  wrapper-pname-no-network = mkRuntimeCheck "wrapper-pname-no-network" (pnameApp { }) ''
+    launch
+    FAKE_NO_EVAL=1 launch
+    launched ""
+  '';
+
+  wrapper-pre-download-check =
+    mkRuntimeCheck "wrapper-pre-download-check"
+      (packageApp {
+        preDownloadCheck = ''echo "check $DEFERRED_APP_NAME $DEFERRED_APP_PATH" >> "$CALLS"; echo noise; [ -e allowed ]'';
+      })
+      ''
+        launch
+        [ "$status" = 1 ] || fail "should exit with 1, got $status"
+        called "check fake $STORE/fake-out" || fail "check did not run"
+        ! called "nix-store --realise" || fail "should not contact a cache"
+        [ ! -s stdout ] || fail "stdout should stay clean"
+        touch allowed
+        launch
+        launched ""
+        rm allowed
+        launch
+        launched ""
+        ! called check || fail "no download, no check"
+      '';
+
+  wrapper-pre-download-check-pname =
+    mkRuntimeCheck "wrapper-pre-download-check-pname" (pnameApp { preDownloadCheck = "false"; })
+      ''
+        launch
+        [ "$status" = 1 ] || fail "should exit with 1, got $status"
+        [ "$(count "nix build")" = "$(count " --offline ")" ] || fail "network before the check"
+        [ "$(downloads)" = 0 ] || fail "should not download"
+      '';
+
+  wrapper-confirm = mkRuntimeCheck "wrapper-confirm" (packageApp { confirmDownload = "ask"; }) ''
+    # No terminal and no dialog program
+    launch
+    [ "$status" = 1 ] || fail "should exit with 1, got $status"
+    [ "$(downloads)" = 0 ] || fail "should not download"
+    called "no way to ask" || fail "should say why"
+
+    launch_tty $'n\n'
+    [ "$status" = 1 ] || fail "should exit with 1, got $status"
+    [ "$(downloads)" = 0 ] || fail "downloaded without consent"
+    grep -q "Download fake (8.1 MiB)?" stdout || fail "should ask with the size"
+    launch_tty $'y\n'
+    [ "$status" = 0 ] || fail "should start, got $status"
+    [ "$(downloads)" = 1 ] || fail "should download"
+    launch_tty ""
+    ! grep -q "Download fake" stdout || fail "nothing to ask"
+
+    uninstall
+    { echo "#!$BASH"; echo 'echo "zenity $*" >> "$CALLS"; exit "''${ANSWER:-0}"'; } > fakes/zenity
+    chmod +x fakes/zenity
+    ANSWER=1 launch
+    [ "$status" = 1 ] || fail "should exit with 1, got $status"
+    [ "$(downloads)" = 0 ] || fail "downloaded without consent"
+    launch
+    launched ""
+    called "Download fake (8.1 MiB)?" || fail "should ask with the size"
+  '';
+
+  wrapper-free-space-refused =
+    mkRuntimeCheck "wrapper-free-space-refused" (packageApp { minFreeSpaceMb = 999999999; })
+      ''
+        launch
+        [ "$status" = 1 ] || fail "should exit with 1, got $status"
+        [ "$(downloads)" = 0 ] || fail "should not download"
+        called "not enough free disk space" || fail "should say why"
+        grep -q "It needs 1.5 GiB" stderr || fail "should say how much"
+      '';
+
+  # 1.5 GiB unpacked plus the floor of 1000 MiB
+  wrapper-free-space-sum =
+    mkRuntimeCheck "wrapper-free-space-sum" (packageApp { minFreeSpaceMb = 1000; })
+      ''
+        fake_df() {
+          { echo "#!$BASH"; echo "echo Filesystem; echo fs 9 9 $(($1 * 1024)) 1% /"; } > fakes/df
+          chmod +x fakes/df
+        }
+        fake_df 2500
+        launch
+        [ "$status" = 1 ] || fail "2500 MiB are not enough"
+        fake_df 2700
+        launch
+        launched ""
+      '';
+
+  wrapper-generic-notification =
+    mkRuntimeCheck "wrapper-generic-notification" (packageApp { notificationDetail = "generic"; })
+      ''
+        launch
+        launched ""
+        called notify-send || fail "should notify"
+        uninstall
+        FAKE_UNCACHED=1 launch
+        called "Failed to start an application" || fail "no failure notification"
+        ! grep notify-send "$CALLS" | grep -i "fake\|--icon" || fail "notification names the app"
+      '';
+
+  # The derivation is a dependency of the wrapper, the package itself is not. So
+  # only the derivation is available in the build sandbox of this check.
+  wrapper-keep-drv =
+    let
+      neverBuilt = pkgs.runCommand "never-built-1.0" { } "mkdir $out";
+      plain = builtins.unsafeDiscardStringContext;
+    in
+    mkBuildCheck "wrapper-keep-drv"
+      (deferredAppsLib.mkDeferredApp {
+        package = neverBuilt;
+        keepDrv = true;
+      })
+      ''
+        grep -qF 'DRV_PATH="${plain neverBuilt.drvPath}"' "$drvPath/libexec/deferred-never-built"
+        test -e ${plain neverBuilt.drvPath} || { echo "FAIL: derivation is not kept"; exit 1; }
+        ! test -e ${plain neverBuilt.outPath} || { echo "FAIL: package was built"; exit 1; }
+      '';
+
+  wrapper-option-values =
+    let
+      fails = args: !(builtins.tryEval (packageApp args).drvPath).success;
+    in
+    mkCheck "wrapper-option-values" (
+      fails { confirmDownload = "maybe"; }
+      && fails { notificationDetail = "none"; }
+      && fails { minFreeSpaceMb = -1; }
+      && !fails {
+        confirmDownload = "ask";
+        notificationDetail = "generic";
+        minFreeSpaceMb = 1;
+      }
+    );
 
   # ===========================================================================
   # MANIFEST

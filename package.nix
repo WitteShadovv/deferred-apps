@@ -319,6 +319,23 @@ let
   #   allowUnfree           - allow unfree packages (enables --impure for pname mode, defaults to false)
   #   gcRoot                - create GC root to prevent garbage collection (defaults to false)
   #   cliOnly               - skip desktop file and icon generation (defaults to false)
+  #   keepDrv               - keep the .drv closure of the package, so that it can be built again
+  #                           after a garbage collection (only used with package, defaults to false)
+  #
+  # Optional (downloads):
+  #   offline               - never download, only start what is there. Setting
+  #                           DEFERRED_APPS_OFFLINE=1 at runtime does the same (defaults to false)
+  #   preDownloadCheck      - shell command that must exit 0 before a download. It gets
+  #                           DEFERRED_APP_NAME and DEFERRED_APP_PATH (defaults to null)
+  #   confirmDownload       - "never", or "ask" before each download (defaults to "never").
+  #                           Looking up the size contacts the binary cache; use
+  #                           preDownloadCheck to control that, too
+  #   minFreeSpaceMb        - refuse a download that would leave less free space (defaults to 0, off)
+  #
+  # Optional (notifications):
+  #   notificationDetail    - "full", or "generic" to leave out the name and icon of the app
+  #                           (defaults to "full"). This only changes what is on the screen: logs,
+  #                           the Nix store and network traffic still show which app was started
   #
   # Icon Resolution:
   #   Icons are resolved at BUILD TIME to absolute paths from the configured
@@ -344,7 +361,24 @@ let
       notificationBody ? null,
       showNotification ? true,
       cliOnly ? null,
+      offline ? false,
+      preDownloadCheck ? null,
+      confirmDownload ? "never",
+      minFreeSpaceMb ? 0,
+      notificationDetail ? "full",
+      keepDrv ? false,
     }:
+    assert lib.assertOneOf "deferred-apps: confirmDownload" confirmDownload [
+      "never"
+      "ask"
+    ];
+    assert lib.assertOneOf "deferred-apps: notificationDetail" notificationDetail [
+      "full"
+      "generic"
+    ];
+    assert lib.assertMsg (
+      builtins.isInt minFreeSpaceMb && minFreeSpaceMb >= 0
+    ) "deferred-apps: minFreeSpaceMb must be a whole number of at least 0";
     let
       cliOnlyBool = if cliOnly == null then false else cliOnly;
       showNotificationBool = if showNotification == null then true else showNotification;
@@ -387,6 +421,8 @@ let
       #
       # CRITICAL: We store paths as PLAIN STRINGS (no Nix context).
       # This keeps .drv files OUT of the system closure entirely!
+      # The exception is keepDrv: it makes the .drv and everything needed to build
+      # it part of the closure, but not the outputs, so nothing is built early.
       #
       # How it works at runtime:
       # 1. nix-store -r <outPath> fetches from binary cache (works for nixpkgs)
@@ -457,6 +493,8 @@ let
       # The scripts live in ./wrappers, see ./wrappers/prelude.sh for how the
       # parts fit together. Everything the scripts need to know is passed as a
       # shell variable; to add an option, add a variable here.
+      # Unlike the other values, preDownloadCheck may refer to store paths. They
+      # become dependencies of the wrapper.
       wrapperConfig = {
         PNAME = validatedPname;
         EXE = finalExe;
@@ -468,6 +506,11 @@ let
             notificationBody
           else
             "Downloading application (first run only)...";
+        NOTIFICATION_DETAIL = notificationDetail;
+        OFFLINE = if offline then "1" else "0";
+        PRE_DOWNLOAD_CHECK = if preDownloadCheck == null then "" else toString preDownloadCheck;
+        CONFIRM_DOWNLOAD = confirmDownload;
+        MIN_FREE_SPACE_MB = toString minFreeSpaceMb;
       }
       // (
         if hasPackage then
@@ -476,7 +519,7 @@ let
           # 2. If that fails and the .drv exists locally, nix-store --realise <DRV_PATH>
           # 3. If both fail, show a helpful error
           {
-            DRV_PATH = pkgDrvPath;
+            DRV_PATH = if keepDrv then builtins.unsafeDiscardOutputDependency package.drvPath else pkgDrvPath;
             OUT_PATH = pkgOutPath;
           }
         else
