@@ -682,6 +682,8 @@ in
           gcRoot = true;
         }
         { name = "beta"; } # in no cache
+        # By name: needs flakes, which the settings below do not enable
+        (gamma // { flakeRef = "path:/build/flake"; })
       ];
     in
     mkCliCheck "cli-real-nix"
@@ -703,6 +705,20 @@ in
         sandbox = false
         CONF
 
+        [ "$PWD" = /build ] || ln -s "$PWD" /build
+        mkdir flake
+        cat > flake/flake.nix <<FLAKE
+        {
+          outputs = _: {
+            packages.${pkgs.stdenv.hostPlatform.system}.sets.gamma = derivation {
+              name = "gamma";
+              system = "${pkgs.stdenv.hostPlatform.system}";
+              builder = "/bin/sh";
+            };
+          };
+        }
+        FLAKE
+
         # Fill the cache from a first store
         first="local?root=$PWD/first"
         mkdir -p first/nix/store
@@ -715,7 +731,7 @@ in
         expect 0
         run status --json
         expect 0
-        json '.apps | map(.state) == ["not-downloaded", "not-downloaded"]'
+        json '.apps | map(.state) == ["not-downloaded", "not-downloaded", "not-downloaded"]'
         run size --json
         expect 1
         json '.apps[0].state == "download" and .apps[0].unpackedSize >= 0'
