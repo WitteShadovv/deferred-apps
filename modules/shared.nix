@@ -507,7 +507,7 @@ let
 
   # Packages of the apps in `preload`. The wrappers have no reference to their
   # packages, so this adds one: links in a package that is part of the profile.
-  preloadPackage =
+  preloadLinks =
     name:
     let
       app =
@@ -516,24 +516,38 @@ let
     in
     # What `nix shell` resolves at runtime can differ from anything known here
     if app ? package then
-      # The output that the wrapper runs
-      lib.getBin app.package
+      [
+        {
+          name = "share/deferred-apps/preload/${name}";
+          # The output that the wrapper runs
+          path = lib.getBin app.package;
+        }
+      ]
+      # flatnix's recipe mode needs every output that it wraps
+      ++
+        map
+          (output: {
+            name = "share/deferred-apps/preload/${name}^${output}";
+            path = app.package.${output};
+          })
+          (
+            lib.filter (output: app.package.${output}.outPath != (lib.getBin app.package).outPath) (
+              launchers.${name}.deferredFlatnixRecipe.appOutputs or [ ]
+            )
+          )
     else
       throw "deferred-apps: preload needs the exact package of '${name}', but it is configured by name only. Move it from 'apps' to 'packages', or set 'extraApps.${name}.package'.";
 
   preloadPackages = lib.optional (cfg.preload != [ ]) (
-    pkgs.linkFarm "deferred-apps-preload" (
-      map (name: {
-        name = "share/deferred-apps/preload/${name}";
-        path = preloadPackage name;
-      }) (lib.unique cfg.preload)
-    )
+    pkgs.linkFarm "deferred-apps-preload" (lib.concatMap preloadLinks (lib.unique cfg.preload))
   );
 
   # CLI-only apps do not need an icon theme
   hasDesktopApps = lib.any (app: !app.cliOnly) (lib.attrValues finalApps);
 
-  wrappers = map deferredAppsLib.mkDeferredApp (lib.attrValues finalApps);
+  # name -> launcher
+  launchers = lib.mapAttrs (_: deferredAppsLib.mkDeferredApp) finalApps;
+  wrappers = lib.attrValues launchers;
 
   # All packages for the profile (shared between NixOS and HM)
   deferredPackages =
@@ -597,7 +611,7 @@ in
         system flake's nixpkgs). Pin to a specific revision for reproducibility:
 
         ```nix
-        flakeRef = "github:NixOS/nixpkgs/nixos-25.11";
+        flakeRef = "github:NixOS/nixpkgs/nixos-26.11";
         ```
       '';
     };
@@ -845,7 +859,7 @@ in
       description = ''
         List of package derivations to create deferred launchers for.
 
-        Unlike `apps` (which takes package names and uses `nix shell` at runtime),
+        Unlike `apps` (which takes package names and uses `nix build` at runtime),
         `packages` takes actual package derivations directly. This enables:
 
         - **Custom nixpkgs instances**: Use packages from nixpkgs-unstable or

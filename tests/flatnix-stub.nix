@@ -18,7 +18,10 @@ rec {
         specVersion = 1;
         package = {
           inherit (package) name;
-          outputs.${package.outputName or "out"} = "${package}";
+          # The selected output and those that a profile would install
+          outputs = lib.genAttrs (lib.unique (
+            [ (package.outputName or "out") ] ++ package.meta.outputsToInstall or [ ]
+          )) (output: "${package.${output}}");
         };
         launcher = "${pkgs.bash}/bin/stub-flatnix-run";
         fhsEnv = null;

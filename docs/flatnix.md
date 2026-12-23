@@ -37,7 +37,8 @@ What happens:
    wrapper on your machine, checks it and starts the app through it. The
    download and the build run outside the app's sandbox, the app does not.
 3. **Later launches.** The launcher asks Nix for the wrapper again and starts
-   it. This costs a few tenths of a second each time and needs no network.
+   it. Asking Nix took less than 0.1 s [in our test](measurements.md#flatnix-recipe-mode), and it needs no
+   network.
 
 The app gets the app ID, the permissions and the data directory that flatnix
 gives the installed app. Settings in `security.flatnix.apps.<name>` apply, with
@@ -107,15 +108,19 @@ program. Set another one with
   you run yourself loads what the app put there. Do not give apps such access.
   `preDownloadCheck` runs with your `PATH`, so use absolute paths in it.
 - **More on the disk.** The recipe brings flatnix's build tools into the
-  system: about 290 MiB in total, half of it Python. Most desktop systems have
+  system: [about 290 MiB](measurements.md#flatnix-recipe-mode) in total, half of it Python. Most desktop systems have
   a good part of it already, and all recipes share it.
 - **Local builds must work.** The Nix daemon has to accept your user and build
   on this machine. Remote-only builders and `max-jobs = 0` are not supported.
-- **Desktop integration of the app is missing**: file types, D-Bus activation
-  and search providers, as with every deferred app. Extra entries in the menu of
-  the launcher icon ("New window") are left out, too.
-- **Some launcher options are not supported.** `confirmDownload` and
-  `minFreeSpaceMb` are errors in recipe mode.
+- **Desktop integration of the app is missing**: D-Bus activation and search
+  providers, as with every deferred app. File types are there only if you set
+  `mimeTypes` or if they are [known without a download](options.md#desktop-entries).
+  Extra entries in the menu of the launcher icon ("New window") are left out.
+- **Some launcher options are not supported.** `confirmDownload`,
+  `minFreeSpaceMb` and `actions` are errors in recipe mode.
+
+Apps in [`preload`](../README.md#apps-that-must-work-offline) also start without a
+network the first time: only the sandbox wrapper is still built then.
 
 With `gcRoot = true` one GC root keeps the app and its wrapper.
 

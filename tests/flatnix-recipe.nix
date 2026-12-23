@@ -34,6 +34,13 @@ let
       // args
     ) "echo 'the app was built'; exit 1";
   app = mkApp "guiapp" { };
+  # Profiles also install the "man" output, so flatnix wraps both
+  appWithMan = mkApp "manapp" {
+    outputs = [
+      "out"
+      "man"
+    ];
+  };
 
   # ===========================================================================
   # Recipes
@@ -157,7 +164,7 @@ let
     options = {
       gcRoot = true;
       showNotification = false;
-      preDownloadCheck = ''echo "check $DEFERRED_APP_NAME" >> "$CALLS"; [ -z "''${FAKE_FORBIDDEN-}" ]'';
+      preDownloadCheck = ''echo "check $DEFERRED_APP_NAME $DEFERRED_APP_PATH" >> "$CALLS"; [ -z "''${FAKE_FORBIDDEN-}" ]'';
     };
     recipe = {
       outPath = "/@test@/recipe";
@@ -375,6 +382,41 @@ in
   # Exclusion and recipe come together, for every list
   flatnix-module-recipe-nixos = mkCheck "flatnix-module-recipe-nixos" (recipeModeWorks nixos);
   flatnix-module-recipe-home = mkCheck "flatnix-module-recipe-home" (recipeModeWorks home);
+
+  # A launcher needs all outputs that flatnix wraps. Preloading and the
+  # deferred-apps command have to know them, or the app cannot start offline.
+  flatnix-module-recipe-all-outputs = mkCheck "flatnix-module-recipe-all-outputs" (
+    let
+      plain = builtins.unsafeDiscardStringContext;
+      c = nixos {
+        imports = [ recipeOn ];
+        programs.deferredApps = {
+          packages = [ appWithMan ];
+          preload = [ "manapp" ];
+        };
+      };
+      launcher = find c "manapp";
+      wanted = lib.sort lib.lessThan [
+        (plain appWithMan.out.outPath)
+        (plain appWithMan.man.outPath)
+      ];
+      sorted = lib.sort lib.lessThan;
+      preloaded = lib.findFirst (p: p.name == "deferred-apps-preload") null (packagesOf c);
+      # The stub wraps this package, too
+      outputs =
+        (builtins.getContext preloaded.unwrapped.buildCommand).${plain appWithMan.drvPath}.outputs;
+      manifest = builtins.fromJSON (plain launcher.manifestJson);
+    in
+    sorted launcher.deferredFlatnixRecipe.appPaths == wanted
+    && sorted manifest.outPaths == wanted
+    && sorted launcher.deferred.outPaths == wanted
+    && manifest.outPath == plain appWithMan.out.outPath
+    &&
+      sorted outputs == [
+        "man"
+        "out"
+      ]
+  );
 
   flatnix-module-recipe-refuses-names = mkCheck "flatnix-module-recipe-refuses-names" (
     lib.all
@@ -595,7 +637,8 @@ in
   # Settings that forbid downloads apply, and only to downloads
   flatnix-launcher-download-settings = mkRuntimeCheck "flatnix-launcher-download-settings" ''
     FAKE_FORBIDDEN=1 refuse "the check before downloads failed" ./launcher
-    grep -qx "check guiapp" calls || fail "check did not run"
+    grep -qx "check guiapp ${builtins.unsafeDiscardStringContext app.outPath}" calls ||
+      fail "check did not run, or got another path"
     DEFERRED_APPS_OFFLINE=1 refuse "downloads are turned off" ./launcher
     ! grep -q -e " -r \|nix-build" calls || fail "Nix was asked to download or build"
     expect 'SANDBOXED<x>' ./launcher x
@@ -618,6 +661,7 @@ in
       [
         { confirmDownload = "ask"; }
         { minFreeSpaceMb = 100; }
+        { actions.new-window.name = "New Window"; }
       ]
   );
 

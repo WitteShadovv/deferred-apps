@@ -14,8 +14,8 @@
 #   - Every Nix command goes through `clean_nix`. The user's nix.conf is in the
 #     home directory, and Nix loads any library that it names (plugin-files).
 #
-# Configuration: PNAME, RECIPE, APP_PATHS, DRV_PATH, STORE_DIR, GC_ROOT, OFFLINE,
-# PRE_DOWNLOAD_CHECK, SHOW_NOTIFICATION, NOTIFICATION_DETAIL, NOTIFICATION_TITLE,
+# Configuration: PNAME, RECIPE, APP_PATH (the output with the program), APP_PATHS
+# (every output that is needed), DRV_PATH, STORE_DIR, GC_ROOT, OFFLINE, PRE_DOWNLOAD_CHECK, SHOW_NOTIFICATION, NOTIFICATION_DETAIL, NOTIFICATION_TITLE,
 # NOTIFICATION_BODY, NIX_BIN, TOOLS_PATH, ICON, and LAUNCH: "terminal" or
 # "desktop".
 
@@ -64,7 +64,7 @@ may_download() {
   fi
   # A command of the configuration, so it gets the PATH of the user
   if [ -n "$PRE_DOWNLOAD_CHECK" ]; then
-    PATH="$USER_PATH" DEFERRED_APP_NAME="$PNAME" DEFERRED_APP_PATH="${APP_PATHS[0]}" \
+    PATH="$USER_PATH" DEFERRED_APP_NAME="$PNAME" DEFERRED_APP_PATH="$APP_PATH" \
       /bin/sh -c "$PRE_DOWNLOAD_CHECK" >&2 </dev/null ||
       die "{app} was not downloaded: the check before downloads failed."
   fi

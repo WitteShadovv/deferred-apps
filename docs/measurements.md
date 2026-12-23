@@ -118,6 +118,14 @@ The two versions were measured at different times, so the difference between the
 
 The [demo recording](media/README.md#about-the-current-recording) is the only first launch with a real download that we have timed: 13 seconds for 34 MB, in a virtual machine.
 
+## flatnix recipe mode
+
+[Recipe mode](flatnix.md#recipe-mode-experimental) with VLC 3.0.24, and the flatnix and nixpkgs revisions in `tests/flatnix/flake.lock`:
+
+- The recipe with everything it needs takes 289 MiB unpacked, 138 MiB of that for Python itself. This does not include VLC. Read with `nix path-info -rsSh`.
+- When the sandbox wrapper exists, asking Nix for it (`nix-build` on the recipe) took 0.04 to 0.07 s in three runs.
+- `vlc --version` through the launcher took 1.8 s the first time, with VLC downloaded but the wrapper not built, and 0.23 to 0.24 s after that. No window was opened.
+
 ## Evaluation
 
 Thunks created while evaluating a minimal NixOS system, a count that does not depend on machine load. The five apps are Spotify, Discord, OBS Studio, Blender and GIMP:

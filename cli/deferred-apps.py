@@ -124,7 +124,8 @@ class App:
     name: str
     display_name: str
     mode: str
-    out_path: str | None
+    # Every output that the launcher needs. Empty in pname mode.
+    out_paths: list
     drv_path: str | None
     flake_ref: str | None
     attr: str | None
@@ -178,6 +179,21 @@ def parse_manifest(data, file_name):
         raise ValueError('\'mode\' must be "package" or "pname"')
     is_package = mode == "package"
 
+    out_path = text("outPath", STORE_PATH_RE, required=is_package)
+    # Only launchers that need more than one output have this
+    out_paths = raw.get("outPaths")
+    if out_paths is None:
+        out_paths = [out_path] if out_path else []
+    elif (
+        not isinstance(out_paths, list)
+        or not out_paths
+        or not all(
+            isinstance(path, str) and STORE_PATH_RE.fullmatch(path)
+            for path in out_paths
+        )
+    ):
+        raise ValueError("'outPaths' has an invalid value")
+
     drv_path = text("drvPath", STORE_PATH_RE)
     if drv_path and not drv_path.endswith(".drv"):
         raise ValueError("'drvPath' has an invalid value")
@@ -186,7 +202,7 @@ def parse_manifest(data, file_name):
         name=name,
         display_name=text("displayName") or name,
         mode=mode,
-        out_path=text("outPath", STORE_PATH_RE, required=is_package),
+        out_paths=out_paths,
         drv_path=drv_path,
         flake_ref=text("flakeRef", FLAKE_REF_RE, required=not is_package),
         attr=text("attr", ATTR_RE, required=not is_package),
@@ -412,7 +428,7 @@ class Nix:
         """Find the store paths of an app without downloading the package."""
         if app.mode == "package":
             return Evaluation(
-                [app.out_path], drv_paths=[app.drv_path] if app.drv_path else []
+                app.out_paths, drv_paths=[app.drv_path] if app.drv_path else []
             )
         key = (app.installable, online)
         if key not in self.evaluations:
@@ -803,7 +819,7 @@ def fetch_app(nix, app, manifests):
         say(f"{app.name}: downloading")
         sys.stdout.flush()
         if app.mode == "package":
-            result = nix.run("nix-store", "-r", app.out_path, show_errors=True)
+            result = nix.run("nix-store", "-r", *paths, show_errors=True)
             if result.returncode != 0 and app.drv_path and os.path.isfile(app.drv_path):
                 result = nix.run(
                     "nix-store", "--realise", app.drv_path, show_errors=True

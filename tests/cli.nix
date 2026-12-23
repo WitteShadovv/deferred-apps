@@ -408,6 +408,10 @@ in
               name = "out3";
               outPath = "${paths.ALPHA}\n--delete";
             })
+            (bad "outs" {
+              name = "outs";
+              outPaths = [ "/etc/passwd" ];
+            })
             (bad "drv" {
               name = "drv";
               drvPath = "--delete";
@@ -463,7 +467,7 @@ in
         run status --json
         expect 0
         json '[.apps[].name] == ["good"]'
-        json '.problems | length == 20'
+        json '.problems | length == 21'
         cp stdout all
 
         echo "$ALPHA" > "$CACHED"
@@ -555,6 +559,37 @@ in
     FAKE_EVAL_FAIL=1 run fetch gamma
     expect 1
   '';
+
+  # Launchers in flatnix's recipe mode need several outputs
+  cli-several-outputs =
+    mkCliCheck "cli-several-outputs"
+      {
+        profiles = [
+          (mkProfile [
+            {
+              name = "delta";
+              outPath = paths.GAMMA;
+              outPaths = [
+                paths.GAMMA_MAN
+                paths.GAMMA
+              ];
+              drvPath = null;
+            }
+          ])
+        ];
+      }
+      ''
+        printf '%s\n' "$GAMMA" "$GAMMA_MAN" > "$CACHED"
+        echo "$GAMMA" > "$VALID"
+        run status --json
+        json '.apps[0].state == "not-downloaded"'
+        run fetch delta
+        expect 0
+        grep -qxF "$GAMMA_MAN" "$VALID" || fail "the second output was not downloaded"
+        run status --json
+        json '.apps[0].state == "downloaded"'
+        json '.apps[0].storePaths | length == 2'
+      '';
 
   cli-clean = mkCliCheck "cli-clean" { packages = [ pkgs.util-linux ]; } ''
     links() { (cd "$ROOTS" && echo *); }

@@ -142,6 +142,8 @@ let
         allowSubstitutes = false;
         passthru = {
           inherit (recipe) appPaths;
+          # Names of the outputs in appPaths
+          appOutputs = lib.attrNames outputPaths;
           # Where flatnix itself takes Nix from: never a path that a user can
           # write to, and never PATH
           nixBin = dirOf spec.profileDefaults.tools.nixStore;
@@ -161,9 +163,8 @@ let
   #
   #   launcher  result of mkDeferredApp
   #   recipe    result of mkRecipe for the same package
-  #   options   the arguments of that mkDeferredApp call. An option that would
-  #             restrict downloads and that recipe mode does not know is an
-  #             error, not ignored.
+  #   options   the arguments of that mkDeferredApp call. An option that recipe
+  #             mode does not support is an error, not ignored.
   useRecipe =
     {
       name,
@@ -181,7 +182,8 @@ let
         if v == null then default else v;
       unsupported =
         lib.optional (option "confirmDownload" "never" != "never") "confirmDownload"
-        ++ lib.optional (option "minFreeSpaceMb" 0 != 0) "minFreeSpaceMb";
+        ++ lib.optional (option "minFreeSpaceMb" 0 != 0) "minFreeSpaceMb"
+        ++ lib.optional (option "actions" { } != { }) "actions";
       flag = b: if b then "1" else "0";
       script = pkgs.writeText "${launcherName name}-flatnix" (
         lib.concatStringsSep "\n" [
@@ -190,6 +192,7 @@ let
           (lib.toShellVars {
             PNAME = name;
             RECIPE = "${recipe}";
+            APP_PATH = launcher.deferred.outPath;
             APP_PATHS = recipe.appPaths;
             DRV_PATH =
               if option "keepDrv" false then
@@ -224,6 +227,9 @@ let
       # lib.getName parses "deferred-2048-in-terminal" as "deferred"; flatnix
       # looks packages up by that name
       pname = launcherName name;
+      # The launcher needs all outputs that flatnix wraps, not just the one with
+      # the program: tell the deferred-apps command
+      manifestJson = "${lib.removeSuffix "}" old.manifestJson},\"outPaths\":${builtins.toJSON recipe.appPaths}}";
       buildCommand = old.buildCommand + ''
 
         # ---- flatnix recipe mode (lib/flatnix-recipe.nix) ----
@@ -260,6 +266,9 @@ let
       '';
       passthru = (old.passthru or { }) // {
         deferredFlatnixRecipe = recipe;
+        deferred = old.passthru.deferred // {
+          outPaths = recipe.appPaths;
+        };
       };
     });
 in
