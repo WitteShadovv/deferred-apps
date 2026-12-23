@@ -122,6 +122,8 @@ To look at a launcher script first, [build one for a small package](docs/faq-and
 
 ## Is it for you?
 
+To see what it would free on your computer, run `nix run github:WitteShadovv/deferred-apps#savings`. It changes nothing. Experimental, needs v0.5.0; see [What would I save?](docs/cli.md#what-would-i-save)
+
 **A good fit:**
 
 - You want large, rarely used apps to be findable in the launcher.

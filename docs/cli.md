@@ -32,12 +32,55 @@ $ nix run github:WitteShadovv/deferred-apps/development#deferred-apps -- status
 |---------|--------------|---------|
 | `status [NAME...] [--json]` | Downloaded or not, protected or not, size on disk. `list` is the same. | no, unless `--online` |
 | `size [NAME...\|--all] [--json]` | Download size, asked from your binary caches. Downloads no package. | yes |
+| `savings [NAME...] [--json]` | What deferring your installed apps would free. Needs v0.5.0. | no, unless `--check-cache` |
 | `fetch NAME...\|--all` | Downloads apps now, for example before a trip. Creates the GC root of apps with `gcRoot = true`. | yes |
 | `clean NAME...\|--stale\|--all` | Removes GC root links. | no |
 | `doctor [--json]` | Looks for problems with Nix, the manifests and the GC roots. | no, unless `--online` |
 
 `deferred-apps COMMAND --help` lists all options. Completions for bash, zsh and
 fish are included.
+
+### What would I save?
+
+Experimental. Needs v0.5.0. `savings` answers this for your own computer, before
+you use Deferred Apps. It does not need the module, root or a configuration. The
+output looks like this, with made-up numbers:
+
+```console
+$ nix run github:WitteShadovv/deferred-apps#savings
+NAME        WOULD FREE  ADVICE
+blender     1.1 GiB     defer if you rarely open it
+obs-studio  350.0 MiB   defer if you rarely open it
+spotify     330.0 MiB   keep, unfree, no binary cache has it
+
+20 other app(s) would free less than 100 MiB each, see: --all
+Deferring 2 large apps frees 1.5 GiB together, which includes libraries that only they share.
+```
+
+It looks at the running system and your own profiles, and only reads. It does not
+know how often you open an app and does not try to find out. After the table comes
+the configuration for the large apps, to copy. For other apps, give their names:
+`savings blender gimp`. If it is not worth it, it says so.
+
+- **What counts:** an app frees only what nothing else in the system or your
+  profiles needs. Libraries that several apps share are freed when all of them are
+  deferred, so the total can be more than the sum.
+- **When the space is free:** after a rebuild, once old generations are deleted and
+  `nix-collect-garbage` has run. A `result` link or a development shell can still
+  keep something. With `auto-optimise-store`, it can be less than shown.
+- **Advice:** `keep` stands for apps that are smaller than `--min-size` (100 MiB),
+  that something else needs, that install services or device rules, or that no
+  binary cache has, such as unfree ones. Those would be built on your computer at
+  the first launch.
+- **`--check-cache`:** without it, Nix's own record of where a package came from
+  decides. With it, your configured binary caches are asked, and they see the
+  hashes of the store paths, as they do when Nix installs something. Nothing else
+  leaves your computer.
+- **Names:** the names in the configuration are looked up in the `nixpkgs` of your
+  flake registry, without a network. `# check this name` marks those that were not
+  found there.
+- **Apps from a module** such as `programs.firefox`: turn that module off, too.
+- The first `nix run` downloads this flake's nixpkgs and a small Python.
 
 ### Free space
 
@@ -91,6 +134,12 @@ without a new number. Sizes are in bytes, unknown values are `null`.
 - `size`: `apps`, `totalDownloadSize`, `totalUnpackedSize` and `problems`. Each
   app has `name`, `state` (`downloaded`, `download`, `build`, `unavailable`,
   `unknown`), `downloadSize`, `unpackedSize` and `reason`.
+- `savings`: `apps`, `chosen` (the names it suggests, or the ones you gave),
+  `chosenFreedSize`, `allFreedSize`, `installedSize`, `deferredApps` (how many
+  launchers are installed), `worthIt` and `config`. Each app has `name`,
+  `storePath`, `desktopIds`, `profiles` (`system`, `user`), `freedSize`, `verdict`
+  (`defer`, `small`, `needed`, `not-cached`, `integration`), `reason`, `neededBy`,
+  `source` (`cache`, `local`, `unknown`), `attr` and `unfree`.
 - `doctor`: `ok` and `checks`. Each check has `id`, `status` (`ok`, `warning`,
   `error`) and `message`. Messages are for people and can change.
 

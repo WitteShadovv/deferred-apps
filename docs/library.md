@@ -12,6 +12,7 @@ This page describes v0.4.0, which is [not released yet](../README.md#v030-and-v0
 | `homeManagerModules.default` | Home Manager module for `programs.deferredApps` |
 | `overlays.default` | Adds the library as `pkgs.deferredApps`, and the command as `pkgs.deferred-apps` (v0.4.0) |
 | `packages.<system>.deferred-apps` | The [`deferred-apps` command](cli.md) (v0.4.0) |
+| `apps.<system>.savings` | [What deferring your installed apps would free](cli.md#what-would-i-save), for `nix run` (v0.5.0) |
 | `lib.<system>` | The library for `x86_64-linux` or `aarch64-linux` |
 
 ## Example

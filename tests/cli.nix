@@ -257,7 +257,7 @@ in
 
         run --help
         expect 0
-        for command in status size fetch clean doctor; do
+        for command in status size savings fetch clean doctor; do
           grep -q "$command" stdout || fail "$command is not in --help"
           deferred-apps "$command" --help > /dev/null
         done

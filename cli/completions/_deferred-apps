@@ -12,6 +12,7 @@ _deferred_apps() {
     'status:show which apps are downloaded'
     'list:show which apps are downloaded'
     'size:ask the binary caches for download sizes'
+    'savings:show what deferring installed apps would free'
     'fetch:download apps now'
     'clean:remove GC roots'
     'doctor:look for problems'
@@ -28,6 +29,8 @@ _deferred_apps() {
       _arguments '--json[print JSON]' '--online[let Nix use the network]' '*:app:_deferred_apps_names' ;;
     size)
       _arguments '--all[all apps]' '--json[print JSON]' '*:app:_deferred_apps_names' ;;
+    savings)
+      _arguments '--all[also list small apps]' '--min-size[size of a large app]:MiB:' '--check-cache[ask the binary caches]' '--json[print JSON]' ;;
     fetch)
       _arguments '--all[all apps]' '*:app:_deferred_apps_names' ;;
     clean)

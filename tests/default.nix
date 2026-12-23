@@ -20,6 +20,7 @@
 #   wrapper-output - Manifest, desktop entry, icon and commands of a wrapper
 #   app-set      - How the module combines its lists, extraApps and global settings
 #   cli          - The "deferred-apps" command, with fake nix commands and a real Nix
+#   cli-savings  - "deferred-apps savings", on a small made-up profile
 #   templates    - Files in ./templates and ./examples
 #
 # Not covered by `nix flake check`: launches on a running system, see the VM tests in
@@ -60,6 +61,14 @@ let
   wrapperOutputTests = import ./wrapper-output.nix { inherit pkgs lib helpers; };
   appSetTests = import ./app-set.nix { inherit pkgs lib helpers; };
   cliTests = import ./cli.nix { inherit pkgs helpers; };
+  cliSavingsTests = import ./cli-savings.nix {
+    inherit
+      pkgs
+      self
+      system
+      helpers
+      ;
+  };
   flatnixTests = import ./flatnix-recipe.nix { inherit pkgs lib helpers; };
   systemFetchTests = import ./system-fetch.nix { inherit pkgs lib helpers; };
   templateTests = import ./templates.nix {
@@ -93,6 +102,7 @@ in
 // wrapperOutputTests
 // appSetTests
 // cliTests
+// cliSavingsTests
 // flatnixTests
 // systemFetchTests
 // templateTests
