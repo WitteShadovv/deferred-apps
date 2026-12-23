@@ -1,6 +1,6 @@
 ## Summary
 
-- 
+-
 
 ## Validation
 
@@ -17,4 +17,4 @@
 
 ## Notes for Reviewers
 
-- 
+-

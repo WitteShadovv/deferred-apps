@@ -20,9 +20,9 @@ Provide the smallest reproduction you can.
 
 Steps:
 
-1. 
-2. 
-3. 
+1.
+2.
+3.
 
 ## Expected Behavior
 
