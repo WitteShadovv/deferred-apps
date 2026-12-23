@@ -362,14 +362,17 @@ show_size() {
 _deferred_LAST_UPDATE=0
 
 show_progress() {
+  local -a bar=(--hint=int:value:"$1")
   if has_terminal && [ "${TERM:-dumb}" != "dumb" ]; then
     printf '\r\033[K%s: %s%%' "$_deferred_PNAME" "$1" >&2
     _deferred_BAR_SHOWN=1
   fi
   if [ $((SECONDS - _deferred_LAST_UPDATE)) -ge 2 ]; then
     _deferred_LAST_UPDATE=$SECONDS
+    # Xfce shows a bar instead of the text, as for the volume
+    case "${XDG_CURRENT_DESKTOP:-}" in *[Xx][Ff][Cc][Ee]*) bar=() ;; esac
     update_notification low "$_deferred_NOTIFICATION_TITLE" \
-      "$_deferred_NOTIFICATION_BODY"$'\n'"$1% done${_deferred_DOWNLOAD_SIZE:+, download size: $_deferred_DOWNLOAD_SIZE}" --hint=int:value:"$1"
+      "$_deferred_NOTIFICATION_BODY"$'\n'"$1% done${_deferred_DOWNLOAD_SIZE:+, download size: $_deferred_DOWNLOAD_SIZE}" "${bar[@]}"
   fi
 }
 

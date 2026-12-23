@@ -884,6 +884,22 @@ in
     launch_tty ""
     grep -q $'75%\r\033\\[K' stdout || fail "the progress line is still there when the app starts"
 
+    # Xfce replaces the text with the bar, so it only gets the text
+    cp wrapper original
+    sed 's|_deferred_LAST_UPDATE)) -ge 2|_deferred_LAST_UPDATE)) -ge 0|' original > wrapper
+    for desktop in GNOME XFCE; do
+      uninstall
+      XDG_CURRENT_DESKTOP=$desktop launch
+      launched ""
+      called "75% done" || fail "no progress in the notification on $desktop"
+      if [ $desktop = XFCE ]; then
+        ! called "int:value" || fail "Xfce would hide the text"
+      else
+        called "--hint=int:value:75" || fail "no progress bar"
+      fi
+    done
+    cat original > wrapper
+
     # Without awk there is no progress, but it still works
     uninstall
     sed 's|command -v awk|false|' wrapper > wrapper2 && cat wrapper2 > wrapper
