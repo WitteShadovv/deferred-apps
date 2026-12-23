@@ -17,7 +17,7 @@ repos:
         name: bash -n
         entry: bash -n
         language: system
-        files: ^scripts/.*\.sh$
+        files: ^(scripts|wrappers)/.*\.sh$
 
       - id: nix-format-check
         name: nix fmt -- --check

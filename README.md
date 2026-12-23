@@ -397,7 +397,7 @@ in {
 | `extraApps.<name>.desktopName` | str | `null` | Override launcher display name |
 | `extraApps.<name>.description` | str | `null` | Override desktop entry description |
 | `extraApps.<name>.icon` | str | `null` | Override icon name or absolute icon path |
-| `extraApps.<name>.categories` | list of str | `[ "Application" ]` | Override desktop entry categories |
+| `extraApps.<name>.categories` | list of str | `[ "Utility" ]` | Override desktop entry categories |
 | `extraApps.<name>.createTerminalCommand` | bool | `true` | Create terminal command symlink |
 | `extraApps.<name>.flakeRef` | str | `null` | Per-app flake reference in pname mode |
 | `extraApps.<name>.allowUnfree` | bool | `null` | Per-app unfree override in pname mode |

@@ -147,11 +147,11 @@ Some important behaviors are not fully covered by `nix flake check`.
 
 ### Runtime wrapper behavior
 
-Manual verification may still be needed for:
+`tests/wrapper.nix` runs the wrapper scripts against fake `nix`, `nix-store` and `notify-send` commands, and lints them with shellcheck. Manual verification may still be needed for:
 
-- first-launch download flow
-- `notify-send` behavior
-- GC root creation at runtime
+- first-launch downloads with a real Nix
+- how notifications look
+- GC root registration with a real Nix
 - real launcher integration in a desktop environment
 
 ### NixOS and Home Manager integration

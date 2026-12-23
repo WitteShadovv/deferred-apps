@@ -112,7 +112,7 @@ let
 
       categories = lib.mkOption {
         type = lib.types.listOf lib.types.str;
-        default = [ "Application" ];
+        default = [ "Utility" ];
         example = [
           "AudioVideo"
           "Audio"
