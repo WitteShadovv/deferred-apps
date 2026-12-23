@@ -127,7 +127,7 @@ pkgs.testers.runNixOSTest {
         assert "message from" not in out, out
 
 
-    def status() -> dict:
+    def app_states() -> dict:
         out = machine.succeed("su - alice -c 'deferred-apps status --json'")
         return {app["name"]: app for app in json.loads(out)["apps"]}
 
@@ -164,7 +164,7 @@ pkgs.testers.runNixOSTest {
         assert_absent(DEMO)
 
     with subtest("The deferred-apps command finds the apps"):
-        apps = status()
+        apps = app_states()
         assert set(apps) == {"vm-demo", "vm-rooted"}, apps
         assert all(app["state"] == "not-downloaded" for app in apps.values()), apps
         assert not any(app["protected"] for app in apps.values()), apps
@@ -180,7 +180,7 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"nix-store --check-validity {ROOTED}")
         # Only the launched apps were fetched, not built: no .drv appeared.
         assert_absent(DEMO_DRV)
-        apps = status()
+        apps = app_states()
         assert all(app["state"] == "downloaded" for app in apps.values()), apps
         assert not apps["vm-demo"]["protected"], apps
         assert apps["vm-rooted"]["protected"], apps
