@@ -36,4 +36,4 @@ These variables change what is recorded:
 - This was the fastest of the recordings made with this script. The slowest, on a machine overloaded with other work, took 80 seconds for the first launch and 25 for the second. The times depend on the connection and the machine.
 - `record.py` has changed slightly since: it now drops identical frames to save memory and stops the VM when it is terminated.
 - From an empty store, Pinta with all its libraries would be about 286 MB to download.
-- The last frame is held for about 2 seconds before the animation repeats.
+- The animation plays once and stops on the last frame.

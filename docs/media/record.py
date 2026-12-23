@@ -317,7 +317,7 @@ def encode(out, work, frames, marks):
         "-compression_level",
         "6",
         "-loop",
-        "0",
+        "1",
         out / "demo.webp",
     )
     for name, moment in {
