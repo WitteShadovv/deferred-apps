@@ -6,13 +6,13 @@ Deferred Apps is a small project with a strict bar for correctness: wrappers mus
 
 ## Your First Contribution
 
-Issues labelled [good first issue](https://github.com/WitteShadovv/deferred-apps/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) say which function to change, which test to write and when the work is done. Leave a comment before you start, so that two people do not do the same work. You do not need permission.
+Look through the [open issues](https://github.com/WitteShadovv/deferred-apps/issues), or fix something that bothers you. If there is an issue for it, leave a comment before you start, so that two people do not do the same work. You do not need permission.
 
 Reports from a real desktop help as much as code, because the automated tests do not cover GNOME or KDE.
 
 If you get stuck, open a draft pull request with what you have and ask there. If you cannot run all checks, say which ones you left out. A half-finished pull request is fine as long as it says so.
 
-One person reviews everything in spare time, so an answer can take a while. A friendly reminder after two weeks is welcome.
+One person reviews everything in spare time, so an answer can take a while. No response time is promised.
 
 ## Before You Start
 
@@ -147,13 +147,32 @@ GitHub reads `dependabot.yml` and the schedules from `main`, so changes to them 
 
 ## Releases
 
-1. Run the `Prepare release` workflow with the version, for example `0.4.0`. It opens a pull request against `development` that updates the tarball hash in `README.md` and moves the changelog fragments into `CHANGELOG.md`. Add what it does not do to that pull request: the version in the flake examples of `README.md`, and notes in `README.md` and `docs/` that say what the new release brings.
-2. Approve its CI run, review it, and merge it. Merge `development` into `main`.
-3. Tag that commit on `main` and push the tag: `git tag v0.4.0 && git push origin v0.4.0`. The `Release` workflow runs all of CI, checks the hash and the changelog, and publishes the release.
+1. Edit the [versions that no script updates](#version-edits-by-hand) and merge that into `development`.
+2. Run the `Prepare release` workflow with the version, for example `0.4.0`. It opens a pull request against `development` that updates the tarball hash in `README.md` and moves the changelog fragments into `CHANGELOG.md`.
+3. Approve its CI run, review it, and merge it. Merge `development` into `main`.
+4. Tag that commit on `main` and push the tag: `git tag v0.4.0 && git push origin v0.4.0`. The `Release` workflow runs all of CI, checks the hash and the changelog, and publishes the release.
 
-The hash covers every file except `README.md`, `CHANGELOG.md` and `changelog.d/`. If any other file changes between steps 1 and 3, the `Release` workflow stops; prepare the release again.
+The hash covers every file except `README.md`, `CHANGELOG.md` and `changelog.d/`. If any other file changes between steps 2 and 4, the `Release` workflow stops; prepare the release again.
 
 A release candidate works the same way, with a version such as `0.4.0-rc.1`; it is published as a prerelease. Preparing `0.4.0` later merges the changelog sections of its candidates into one.
+
+### Version edits by hand
+
+`git grep -nF v0.3.0`, with the version of the last release, finds most of these places. All of them except `README.md` count for the hash, so edit them before you prepare the release:
+
+- `README.md`: the version in the flake examples (the script only updates the `fetchTarball` ones), and the notes on which version has what
+- `docs/`: the same notes, "not released yet", and the version in the flakes of `home-manager.md`. In `docs/images/`, edit the light pictures and run `make-dark.sh`.
+- `templates/`: the version in `README.md` and in each `flake.nix`, and the comments in `deferred-apps.nix`, which must stay the same file in all templates
+- `examples/`: the comments about versions, and the options that only the new release has
+- `flake.nix`: the welcome texts of the templates
+- `scripts/check-templates.sh`: the version it writes into a test flake
+- `SUPPORT.md`, and the placeholders in `.github/ISSUE_TEMPLATE/`
+
+`nix flake init -t` reads the default branch. So for v0.4.0, the first release with templates, also remove `/development` from the commands in `README.md` and `templates/README.md`; both reach `main` in the same merge. After the tag is pushed, run `./scripts/check-templates.sh`: it fetches the new release like a user would. Before that, test the working tree:
+
+```bash
+./scripts/check-templates.sh --override-input deferred-apps "path:$PWD"
+```
 
 ## Issue Reports and Feature Requests
 

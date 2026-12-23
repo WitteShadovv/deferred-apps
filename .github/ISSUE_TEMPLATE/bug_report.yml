@@ -32,7 +32,7 @@ body:
     id: output
     attributes:
       label: Error output
-      description: If a launch fails, run the app's command in a terminal, for example `blender`. The desktop does not show the full error. Paste all of the output.
+      description: If a launch fails, run the app's command in a terminal, for example `blender`. The desktop does not show the full error. Paste all of the output. v0.4.0 also has a log for launches from the desktop, in `~/.local/state/deferred-apps/log/`.
       render: text
   - type: textarea
     id: config

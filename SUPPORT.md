@@ -1,9 +1,10 @@
 # Getting help
 
-Deferred Apps has one maintainer, who works on it in spare time. There is no chat and no guaranteed response time.
+Deferred Apps has one maintainer, who works on it in spare time. There is no chat, and no response time is promised.
 
 ## Look here first
 
+- [FAQ and trust](docs/faq-and-trust.md): what it runs and downloads, what can go wrong, how to remove it
 - [When a launch fails](docs/limits.md#when-a-launch-fails): how to see the real error
 - [Limits](docs/limits.md): what Deferred Apps does not do, for example offline first launches
 - [Options](docs/options.md): all settings
@@ -20,7 +21,7 @@ Deferred Apps has one maintainer, who works on it in spare time. There is no cha
 | One app with a wrong name, icon, program or window | An app does not fit |
 | A wish | Idea |
 
-**Security problems do not belong in an issue.** [SECURITY.md](SECURITY.md) has the email address and the response times for those.
+**Security problems do not belong in an issue.** [SECURITY.md](SECURITY.md) has the email address and says how such reports are handled.
 
 ## Is it a Deferred Apps problem?
 
@@ -33,4 +34,6 @@ Note that `nix run nixpkgs#...` can start another version than your configuratio
 
 ## Versions
 
-Fixes go into the next release. Older releases get none, so please try the latest one before you report a bug.
+The latest release is v0.3.0. v0.4.0 is [not released yet](README.md#v030-and-v040); its code is in the `development` branch. Please say which version you use.
+
+Older releases get no fixes, so please try the latest one before you report a bug. If you can, try the development branch too: the problem may be fixed there.
