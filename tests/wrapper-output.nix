@@ -259,6 +259,44 @@ in
         Name=Play
       '';
 
+  # Packages with entries for several programs, such as weasis
+  output-desktop-several =
+    let
+      item =
+        name: exec:
+        pkgs.makeDesktopItem {
+          inherit name exec;
+          desktopName = name;
+          comment = "About ${name}";
+        };
+      entryOf =
+        desktopItems:
+        (mkDeferredApp { package = withDesktopItems { inherit desktopItems; }; }).desktopItem.text;
+      converter = item "Converter" "converter %f";
+      server = item "Server" "server";
+      main = item "Main" "Fancy %F";
+      matching = entryOf [
+        converter
+        main
+        server
+      ];
+      ambiguous = entryOf [
+        converter
+        server
+      ];
+    in
+    mkCheck "output-desktop-several" (
+      # The entry of the program that the wrapper starts
+      lib.hasInfix "\nName=Main\n" matching
+      && lib.hasInfix "\nComment=About Main\n" matching
+      && lib.hasInfix "deferred-fancy-app %F\n" matching
+      # No guess if none of them starts it
+      && lib.hasInfix "\nName=Fancy App\n" ambiguous
+      && lib.hasInfix "\nComment=From meta\n" ambiguous
+      # A single entry is about the app, even if it starts it another way
+      && lib.hasInfix "\nName=Server\n" (entryOf [ server ])
+    );
+
   # Without data from the package
   output-desktop-generated =
     mkDesktopCheck "output-desktop-generated"
@@ -311,6 +349,27 @@ in
     desktopId = "../evil";
   });
 
+  # Values that would give an invalid entry fail at evaluation
+  output-desktop-values-invalid =
+    let
+      evaluates = args: (builtins.tryEval (mkDeferredApp ({ pname = "hello"; } // args)).drvPath).success;
+      action = arg: {
+        actions.play = {
+          name = "Play";
+          args = [ arg ];
+        };
+      };
+    in
+    mkCheck "output-desktop-values-invalid" (
+      !evaluates { keywords = [ "a;b" ]; }
+      && !evaluates { mimeTypes = [ "text/plain;text/html" ]; }
+      && !evaluates { categories = [ "Game;Utility" ]; }
+      && !evaluates (action "a%b")
+      && !evaluates (action "100%")
+      && evaluates (action "100%%")
+      && evaluates (action "--url=%u")
+    );
+
   # Data of the package must not pull in the package
   output-desktop-closure =
     mkClosureCheck "output-desktop-closure" (mkDeferredApp { package = pkgs.firefox; })
@@ -358,4 +417,19 @@ in
             { echo "FAIL: command $command missing"; exit 1; }
         done
       '';
+
+  # A command is a file name. Without a command, exe may be a path.
+  output-command-path =
+    let
+      app =
+        createTerminalCommand:
+        mkDeferredApp {
+          pname = "hello";
+          exe = "../libexec/hello";
+          inherit createTerminalCommand;
+        };
+    in
+    mkCheck "output-command-path" (
+      !(builtins.tryEval (app true).drvPath).success && (builtins.tryEval (app false).drvPath).success
+    );
 }

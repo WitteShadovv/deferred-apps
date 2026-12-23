@@ -289,9 +289,22 @@ let
   # The reverse, for values that come from a desktop entry
   fromDesktopString = lib.replaceStrings [ "\\\\" "\\s" "\\n" "\\t" "\\r" ] [ "\\" " " " " " " " " ];
 
+  # Desktop entries separate the values of a list with semicolons
+  validateDesktopList =
+    option: values:
+    let
+      invalid = lib.filter (lib.hasInfix ";") values;
+    in
+    assert lib.assertMsg (invalid == [ ])
+      "deferred-apps: ${option} cannot contain ';', use one list item for each value (got: '${lib.head invalid}')";
+    values;
+
   # Arguments for an Exec line. Field codes such as %U keep their meaning.
   toExecArgs = lib.concatMapStrings (
     arg:
+    assert lib.assertMsg (
+      builtins.match "([^%]|%[%fFuUick])*" arg != null
+    ) "deferred-apps: write '%%' for a percent sign in the args of an action (got: '${arg}')";
     " "
     + (
       if builtins.match "[A-Za-z0-9%@_+=:,./-]+" arg != null then
@@ -334,10 +347,13 @@ let
     ).sections;
 
   # The desktop entry that a package generates with makeDesktopItem, parsed.
-  # Its text is known at evaluation, so nothing is built or downloaded. Returns
-  # { } for packages that ship their desktop entry in another way.
+  # Its text is known at evaluation, so nothing is built or downloaded.
+  #
+  # Some packages have entries for several programs, so this prefers the one
+  # that starts exe. Returns { } if it is not clear which entry is the right one,
+  # and for packages that ship their desktop entry in another way.
   getDesktopEntry =
-    pkg:
+    exe: pkg:
     let
       items = lib.toList (pkg.desktopItems or [ ]) ++ lib.toList (pkg.desktopItem or [ ]);
       texts = map (item: builtins.unsafeDiscardStringContext item.text) (
@@ -348,8 +364,11 @@ let
         entry: entry ? "Desktop Entry" && (entry."Desktop Entry".NoDisplay or "false") != "true"
       ) (map parseDesktopEntry texts);
       result = builtins.tryEval (builtins.deepSeq visible visible);
+      entries = if result.success then result.value else [ ];
+      startsExe = entry: getExecArgs exe (entry."Desktop Entry".Exec or "") != null;
+      fallback = if lib.length entries == 1 then lib.head entries else { };
     in
-    if result.success && result.value != [ ] then lib.head result.value else { };
+    lib.findFirst startsExe fallback entries;
 
   # The arguments after the program of an Exec line, or null if the line starts
   # another program than exe
@@ -546,7 +565,8 @@ let
       # ===========================================================================
 
       sourcePackage = if hasPackage then package else getPackage validatedPname;
-      sourceEntry = if cliOnlyBool || sourcePackage == null then { } else getDesktopEntry sourcePackage;
+      sourceEntry =
+        if cliOnlyBool || sourcePackage == null then { } else getDesktopEntry finalExe sourcePackage;
       sourceMain = sourceEntry."Desktop Entry" or { };
       sourceText =
         key: if sourceMain.${key} or "" == "" then null else fromDesktopString sourceMain.${key};
@@ -568,7 +588,8 @@ let
 
       desktopExec = "@out@/libexec/deferred-${validatedPname}";
       sourceExecArgs = getExecArgs finalExe (sourceMain.Exec or "");
-      finalMimeTypes = if mimeTypes != null then mimeTypes else sourceList "MimeType";
+      finalMimeTypes =
+        if mimeTypes != null then validateDesktopList "mimeTypes" mimeTypes else sourceList "MimeType";
       # An app that opens files or URLs has to receive them
       desktopExecArgs =
         if sourceExecArgs == null then
@@ -713,13 +734,15 @@ let
         genericName = if sourceText "GenericName" == null then null else sourceMain.GenericName;
         categories =
           if categories != null then
-            categories
+            validateDesktopList "categories" categories
           else if sourceList "Categories" != [ ] then
             sourceList "Categories"
           else
             defaultCategories;
         mimeTypes = finalMimeTypes;
-        keywords = map toDesktopString (if keywords != null then keywords else sourceList "Keywords");
+        keywords = map toDesktopString (
+          if keywords != null then validateDesktopList "keywords" keywords else sourceList "Keywords"
+        );
         actions = finalActions;
         # A terminal program started without a terminal would be invisible
         terminal = sourceMain.Terminal or "false" == "true";
@@ -735,6 +758,8 @@ let
     in
     assert lib.assertMsg (hasPackage || !packageIsUnfree || allowUnfree)
       "deferred-apps: Package '${validatedPname}' is unfree. Set 'allowUnfree = true' to enable it (uses --impure).";
+    assert lib.assertMsg (!createTerminalCommand || !lib.hasInfix "/" finalExe)
+      "deferred-apps: The executable '${finalExe}' of '${validatedPname}' contains '/', so it cannot be a terminal command. Set 'exe' to a plain name or 'createTerminalCommand = false'.";
     runCommand "deferred-${validatedPname}"
       (
         (lib.optionalAttrs (!cliOnlyBool) { inherit desktopItem; })
@@ -989,7 +1014,12 @@ let
   detectDesktopCollisions =
     apps:
     let
-      isDesktopApp = app: (app.cliOnly or null) != true;
+      isDesktopApp =
+        app:
+        let
+          cliOnly = app.cliOnly or null;
+        in
+        cliOnly == null || !cliOnly;
       duplicates = formatDuplicates "desktopId" (lib.filter isDesktopApp apps);
     in
     if duplicates == null then

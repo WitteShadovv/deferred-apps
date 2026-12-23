@@ -134,6 +134,36 @@ in
       lib.attrNames apps == [ "hello" ] && isPackage pkgs.cowsay apps.hello && !apps.hello.cliOnly
     );
 
+  # Versions of a package share their pname. The names from extraApps keep them
+  # apart, as the error message says.
+  app-set-same-pname =
+    let
+      apps = appsOf [
+        {
+          cliPackages = [ pkgs.python313 ];
+          extraApps.python312 = {
+            package = pkgs.python312;
+            cliOnly = true;
+          };
+        }
+      ];
+    in
+    mkCheck "app-set-same-pname" (
+      fails [
+        {
+          cliPackages = [
+            pkgs.python312
+            pkgs.python313
+          ];
+        }
+      ]
+      &&
+        lib.mapAttrs (_: app: app.exe) apps == {
+          python3 = "python3.13";
+          python312 = "python3.12";
+        }
+    );
+
   # An explicit value wins even if it equals the default of the option
   app-set-categories =
     let
