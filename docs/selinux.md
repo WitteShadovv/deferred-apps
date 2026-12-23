@@ -21,7 +21,9 @@ download anything. Unconfined logins on an SELinux host are not affected.
    This undoes much of their confinement: builds run outside of it.
 
 On nixos-selinux, the rebuild warns if confined logins have deferred apps that
-they cannot download. If they do not need them, silence it with
+they cannot download. The fetch service counts as a remedy for `user_u` and
+`staff_u` only: its policy does not let other confined logins, such as `guest_u`,
+connect. If these users do not need the apps, silence it with
 `programs.deferredApps.silenceConfinedLoginWarning = true`. The warning exists in
 the NixOS module only, not in the Home Manager one.
 
@@ -50,7 +52,7 @@ entries of `extraApps` with `package`. Not covered:
 With `gcRoot = true` (global or per app), the service keeps the app with a
 system-wide root in `/var/lib/deferred-apps-fetch/gcroots`. The root goes away at
 the next switch when the app is removed from the list, updated, or no longer has
-`gcRoot`. After disabling the service, delete `/var/lib/deferred-apps-fetch` to let
+`gcRoot`, also if a download of it is still running then. After disabling the service, delete `/var/lib/deferred-apps-fetch` to let
 these apps be collected.
 
 ### How it works, and why there is no polkit rule
@@ -92,7 +94,8 @@ Other properties:
 - Requests for the same app wait for each other. A download that exceeds
   `systemFetch.timeout` (one hour) is stopped. At most 16 requests are open at a
   time, 4 for each user (`maxRequests`, `maxRequestsPerUser`), and a request that
-  names no app within 10 seconds is dropped.
+  names no app within 10 seconds is dropped. The lock files are out of reach for
+  other users, who could otherwise block an app by holding its lock.
 - Nix's messages go to the journal
   (`journalctl -u 'deferred-apps-fetch@*'`), not to the user.
 
