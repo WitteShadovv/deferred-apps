@@ -42,7 +42,9 @@ What happens:
 The app gets the app ID, the permissions and the data directory that flatnix
 gives the installed app. Settings in `security.flatnix.apps.<name>` apply, with
 the name of the real package. Changing them builds a new wrapper on the next
-launch, without a new download.
+launch, without a new download. flatnix warns at rebuild that such an entry
+matches no installed package and has no effect, and suggests
+`deferred-<name>`. For deferred apps that is wrong: keep the real name.
 
 ### When an app is refused
 
