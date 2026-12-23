@@ -57,6 +57,8 @@ If a manifest cannot be read, links of unknown apps are kept.
   refreshes it.
 - Nix reports download sizes rounded. For an app that `must be built`, the build
   can download more than shown, such as an installer of the vendor.
+- `fetch` always downloads. The options `offline`, `preDownloadCheck`,
+  `confirmDownload` and `minFreeSpaceMb` are only about launches.
 - An app fetched without `gcRoot = true` is only there until the next garbage
   collection.
 - Launchers from a version of Deferred Apps without manifests are not seen.

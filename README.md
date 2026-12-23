@@ -123,7 +123,7 @@ Run `home-manager switch` (standalone) or `nixos-rebuild switch` (NixOS module) 
 
 ## How It Works
 
-1. **At build time**: Creates wrapper scripts (~5KB each) with `.desktop` files. Icons are copied from the theme to avoid large dependencies.
+1. **At build time**: Creates wrapper scripts with `.desktop` files, 30 to 40 KiB for each app. Icons are copied from the theme to avoid large dependencies.
 2. **At first launch**: Downloads the package via `nix-store -r` (from binary cache) or builds it if needed.
 3. **Subsequent launches**: Uses the Nix store cache (near-instant).
 
@@ -388,8 +388,20 @@ in {
 | `flakeRef` | str | `"nixpkgs"` | Flake reference for `apps` option |
 | `allowUnfree` | bool | `false` | Allow unfree packages in `apps` (uses `--impure`) |
 | `gcRoot` | bool | `false` | Create GC roots to prevent cleanup |
-| `iconTheme.enable` | bool | `true` | Install/configure the icon theme when desktop apps are generated |
-| `iconTheme.package` | package | `pkgs.papirus-icon-theme` | Icon theme package |
+| `showNotification` | bool | `true` | Show a notification for downloads and failed launches |
+| `notificationTitle` | str | `null` | Title of the download notification; supports `{app}` |
+| `notificationBody` | str | `null` | Text of the download notification; supports `{app}` |
+| `notificationDetail` | `"full"` or `"generic"` | `"full"` | `"generic"` leaves the name and icon of the app out of notifications |
+| `offline` | bool | `false` | Never download on launch, only start apps that are there |
+| `preDownloadCheck` | str | `null` | Shell command that has to succeed before a download |
+| `confirmDownload` | `"never"` or `"ask"` | `"never"` | Ask before each download, with its size |
+| `minFreeSpaceMb` | int | `0` | Do not download an app if less than this many MiB would stay free; `0` turns this off |
+| `keepDrv` | bool | `false` | Keep what is needed to build packages that are in no binary cache; adds 12 to 20 MiB |
+| `preload` | list of str | `[]` | Names of apps to download together with the system |
+| `cli.enable` | bool | `false` | Install the [`deferred-apps` command](docs/cli.md) |
+| `iconTheme.enable` | bool | `false` | Also install the whole icon theme (Papirus: about 1 GB). Deferred apps have their icons without it |
+| `iconTheme.resolve` | bool | `true` | Copy icons from the theme into the launchers. If `false`, the desktop has to find them |
+| `iconTheme.package` | package | `pkgs.papirus-icon-theme` | Icon theme to take the icons from |
 | `iconTheme.name` | str | `"Papirus-Dark"` | Icon theme name |
 | `extraApps` | attrs | `{}` | Apps with custom configuration |
 | `extraApps.<name>.package` | package | `null` | Direct package reference |
@@ -398,6 +410,11 @@ in {
 | `extraApps.<name>.description` | str | `null` | Override desktop entry description |
 | `extraApps.<name>.icon` | str | `null` | Override icon name or absolute icon path |
 | `extraApps.<name>.categories` | list of str | `[ "Utility" ]` | Override desktop entry categories |
+| `extraApps.<name>.mimeTypes` | list of str | `null` | File types and URL schemes the app can open; `[ ]` to never offer it |
+| `extraApps.<name>.keywords` | list of str | `null` | Extra words that find the app in the launcher |
+| `extraApps.<name>.actions` | attrs | `null` | Entries of the right-click menu, each with `name` and `args` |
+| `extraApps.<name>.startupWMClass` | str | `null` | Window class, to group windows with their launcher icon |
+| `extraApps.<name>.desktopId` | str | `null` | Name of the `.desktop` file |
 | `extraApps.<name>.createTerminalCommand` | bool | `true` | Create terminal command symlink |
 | `extraApps.<name>.flakeRef` | str | `null` | Per-app flake reference in pname mode |
 | `extraApps.<name>.allowUnfree` | bool | `null` | Per-app unfree override in pname mode |
@@ -406,6 +423,9 @@ in {
 | `extraApps.<name>.notificationTitle` | str | `null` | Custom notification title; supports `{app}` |
 | `extraApps.<name>.notificationBody` | str | `null` | Custom notification body; supports `{app}` |
 | `extraApps.<name>.cliOnly` | bool | `null` | Skip desktop file and icons for this app |
+| `extraApps.<name>.<option>` | | `null` | Per-app override of `notificationDetail`, `offline`, `preDownloadCheck`, `confirmDownload`, `minFreeSpaceMb` or `keepDrv` |
+
+Name, categories, file types and the other parts of a desktop entry come from the package itself if it generates its desktop entry with Nix. The options in `extraApps` override them.
 
 ## Flake Outputs
 
@@ -415,6 +435,7 @@ in {
 | `homeManagerModules.default` | Home Manager module for `programs.deferredApps` |
 | `overlays.default` | Adds `pkgs.deferredApps` library |
 | `lib.<system>` | Direct library access |
+| `packages.<system>.deferred-apps` | The [`deferred-apps` command](docs/cli.md) |
 
 ### Library Functions
 
@@ -460,7 +481,7 @@ This is expected by default. Enable `gcRoot = true` to protect downloaded packag
 
 **Q: Does this work with multi-output packages?**
 
-The module assumes binaries are in `$out/bin/`. For packages where the binary is in a different output (rare), you can use the `exe` option with a custom path.
+Yes. The program can be in the `bin` output or in the default one. If its name is not detected, set `exe`.
 
 **Q: Why not use [comma](https://github.com/nix-community/comma)?**
 

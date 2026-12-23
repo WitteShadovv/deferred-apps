@@ -718,6 +718,10 @@ in
       description = ''
         Do not download an app if less than this many MiB would be free in the Nix
         store afterwards. 0 (default) turns this off.
+
+        The size comes from the binary caches. How much a build needs is not
+        known, so for apps that have to be built only the space that is free
+        before the build counts.
       '';
     };
 
