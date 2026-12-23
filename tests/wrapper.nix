@@ -52,12 +52,16 @@ let
   packageApp = args: deferredAppsLib.mkDeferredApp ({ package = mockPackage; } // args);
   pnameApp = args: deferredAppsLib.mkDeferredApp ({ pname = "hello"; } // args);
 
-  # Icon theme with one PNG-only and one SVG icon
+  # Icon theme with one PNG-only and one SVG icon, a toolbar symbol, and an app
+  # icon in the other common directory order
   fakeIconTheme = pkgs.runCommand "fake-icon-theme" { } ''
     apps="$out/share/icons/Fake/64x64/apps"
     mkdir -p "$apps"
     printf '\211PNG' > "$apps/only-png.png"
     printf '<svg/>' > "$apps/only-svg.svg"
+    mkdir -p "$out/share/icons/Fake/64x64/actions" "$out/share/icons/Fake/apps/64"
+    printf '<svg/>' > "$out/share/icons/Fake/64x64/actions/only-action.svg"
+    printf '<svg/>' > "$out/share/icons/Fake/apps/64/other-order.svg"
   '';
   fakeIconLib = import ../package.nix {
     inherit pkgs lib;
@@ -1322,6 +1326,28 @@ in
       })
       ''
         test -f "$drvPath/share/icons/hello.svg" || { echo "FAIL: SVG icon missing"; exit 1; }
+      '';
+
+  # A toolbar symbol with the name of the app is not its icon
+  wrapper-icon-not-from-actions =
+    mkBuildCheck "wrapper-icon-not-from-actions"
+      (fakeIconLib.mkDeferredApp {
+        pname = "hello";
+        icon = "only-action";
+      })
+      ''
+        grep -qx 'Icon=only-action' "$drvPath/share/applications/hello.desktop" || { echo "FAIL: symbol used as icon"; exit 1; }
+        test -z "$(ls "$drvPath/share/icons")" || { echo "FAIL: symbol copied"; exit 1; }
+      '';
+
+  wrapper-icon-other-directory-order =
+    mkBuildCheck "wrapper-icon-other-directory-order"
+      (fakeIconLib.mkDeferredApp {
+        pname = "hello";
+        icon = "other-order";
+      })
+      ''
+        test -f "$drvPath/share/icons/hello.svg" || { echo "FAIL: icon missing"; exit 1; }
       '';
 
   # Both modules and the library must agree on the default category

@@ -918,7 +918,9 @@ let
             done
           done
 
-          found=$(find "$iconThemePath" \( -name "$icon_name.svg" -o -name "$icon_name.png" \) -print -quit 2>/dev/null)
+          # Themes order their directories differently, for example apps/64.
+          # Only app icons count: "bottom" is also the name of a toolbar arrow.
+          found=$(find -L "$iconThemePath" -path '*/apps/*' \( -name "$icon_name.svg" -o -name "$icon_name.png" \) 2>/dev/null | sort | sed -n 1p)
           if [ -n "$found" ]; then
             printf '%s\n' "$found"
             return 0
