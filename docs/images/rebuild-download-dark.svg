@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 494" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 516" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
   <title id="t">Download size of Blender, OBS Studio and GIMP, installed normally and deferred</title>
-  <desc id="d">With four packages standing in for a GNOME-like desktop: installed normally, the rebuild downloads 1,069 MB. Deferred, it downloads 67 MB, and opening all three apps later downloads another 1,046 MB, 1,113 MB in total. A full desktop shares more, so you may save less. On an empty Nix store: installed normally 1,442 MB. Deferred 226 MB, and opening all three later another 1,269 MB, 1,496 MB in total. Sizes from cache.nixos.org on 2026-12-23.</desc>
-  <rect x="1" y="1" width="478" height="492" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
+  <desc id="d">With four packages standing in for a GNOME-like desktop: installed normally, the rebuild downloads 1,069 MB. Deferred with v0.3.0, it downloads 67 MB, and opening all three apps later another 1,046 MB. With v0.4.0, which is not released yet, it is 32 MB and later 1,069 MB. A full desktop shares more, so you may save less. On an empty Nix store: installed normally 1,442 MB. Deferred with v0.3.0 226 MB and later 1,269 MB, with v0.4.0 54 MB and later 1,421 MB. Sizes from cache.nixos.org on 2026-12-23.</desc>
+  <rect x="1" y="1" width="518" height="514" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
   <text x="24" y="42" font-size="19" font-weight="700" fill="#f0f6fc">Deferring postpones the download</text>
   <text x="24" y="68" font-size="16" fill="#9da7b3">Blender, OBS Studio and GIMP together, in MB</text>
 
@@ -9,7 +9,7 @@
   <rect x="150" y="90" width="14" height="14" rx="3" fill="#e76624"/>
   <g font-size="16" fill="#f0f6fc">
     <text x="46" y="103">at rebuild</text>
-    <text x="172" y="103">later, when you open the apps</text>
+    <text x="172" y="103">later, if you open all three</text>
   </g>
 
   <g font-size="17" font-weight="600" fill="#f0f6fc">
@@ -17,37 +17,36 @@
     <text x="24" y="296">On an empty Nix store</text>
   </g>
 
-  <!-- 0.128 units per MB, from x = 208 -->
   <path d="M208 158V262M208 308V412" stroke="#6e7681"/>
-  <g fill="#338ced">
-    <path d="M208 164h132.8a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H208z"/>
-    <path d="M208 200h4.6a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H208z"/>
-    <path d="M208 236h8.6v20H208z"/>
-    <path d="M208 314h180.6a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H208z"/>
-    <path d="M208 350h25a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H208z"/>
-    <path d="M208 386h29v20H208z"/>
-  </g>
-  <g fill="#e76624">
-    <path d="M218.6 236h127.9a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H218.6z"/>
-    <path d="M239 386h156.4a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H239z"/>
+  <g>
+    <path fill="#338ced" d="M208 164h113.6a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H208z"/>
+    <path fill="#338ced" d="M208 200h7.4v20H208z"/>
+    <path fill="#e76624" d="M217.4 200h111.1a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H217.4z"/>
+    <path fill="#338ced" d="M208 236h3.6v20H208z"/>
+    <path fill="#e76624" d="M213.6 236h113.6a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H213.6z"/>
+    <path fill="#338ced" d="M208 314h154.6a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H208z"/>
+    <path fill="#338ced" d="M208 350h24.9v20H208z"/>
+    <path fill="#e76624" d="M234.9 350h135.6a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H234.9z"/>
+    <path fill="#338ced" d="M208 386h6.0v20H208z"/>
+    <path fill="#e76624" d="M216.0 386h152.4a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H216.0z"/>
   </g>
 
   <g font-size="16" fill="#f0f6fc">
     <text x="24" y="180">Installed normally</text>
-    <text x="24" y="216">Deferred, unopened</text>
-    <text x="24" y="252">Deferred, all opened</text>
+    <text x="24" y="216">Deferred, v0.3.0</text>
+    <text x="24" y="252">Deferred, v0.4.0**</text>
     <text x="24" y="330">Installed normally</text>
-    <text x="24" y="366">Deferred, unopened</text>
-    <text x="24" y="402">Deferred, all opened</text>
+    <text x="24" y="366">Deferred, v0.3.0</text>
+    <text x="24" y="402">Deferred, v0.4.0**</text>
   </g>
   <g font-size="16" font-weight="600" fill="#f0f6fc">
-    <text x="353" y="180">1,069</text>
-    <text x="225" y="216">67</text>
-    <text x="359" y="252">1,113</text>
-    <text x="401" y="330">1,442</text>
-    <text x="245" y="366">226</text>
-    <text x="407" y="402">1,496</text>
+    <text x="334" y="180">1,069</text>
+    <text x="340" y="216">67 + 1,046</text>
+    <text x="339" y="252">32 + 1,069</text>
+    <text x="375" y="330">1,442</text>
+    <text x="383" y="366">226 + 1,269</text>
+    <text x="380" y="402">54 + 1,421</text>
   </g>
 
-  <text font-size="15" fill="#9da7b3"><tspan x="24" y="442">* 4 packages stand in for it. A full desktop shares</tspan><tspan x="24" y="461">more, so you may save less.</tspan><tspan x="24" y="480">Sizes from cache.nixos.org, 2026-12-23.</tspan></text>
+  <text font-size="15" fill="#9da7b3"><tspan x="24" y="442">* 4 packages stand in for it. A full desktop shares</tspan><tspan x="24" y="461">more, so you may save less.</tspan><tspan x="24" y="480">** Not released yet.</tspan><tspan x="24" y="499">Sizes from cache.nixos.org, 2026-12-23.</tspan></text>
 </svg>
