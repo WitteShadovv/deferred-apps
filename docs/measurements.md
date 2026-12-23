@@ -64,10 +64,10 @@ These paths are only needed while building. Afterwards garbage collection can re
 | OBS Studio | 8,664 B | 41,336 B |
 | Discord | 9,696 B | 42,632 B |
 | GIMP | 14,896 B | 47,536 B |
-| Spotify through `apps` | 5,000 B | 35,768 B |
-| OBS Studio through `apps` | 7,304 B | 38,072 B |
+| Spotify through `apps` | 5,000 B | 41,208 B |
+| OBS Studio through `apps` | 7,304 B | 43,512 B |
 | ripgrep through `cliPackages` | | 36,496 B |
-| ripgrep through `cliApps` | | 33,248 B |
+| ripgrep through `cliApps` | | 38,688 B |
 
 v0.4.0 is larger because each wrapper contains the code for progress, error messages and download rules. Two options add more: a `preDownloadCheck` that refers to packages, and [`keepDrv`](options.md#packages-that-no-cache-has).
 
