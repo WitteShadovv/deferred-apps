@@ -152,7 +152,7 @@ We have not compared download sizes with Flatpak.
 
 - You give it a list of packages, and it generates the menu entries and includes the icons. With Lazy Apps you supply each entry; icons are on its list of future improvements.
 - If no binary cache has the package, it builds it, as long as the build recipe is still on your machine. Lazy Apps only tries the store path.
-- When a download fails, it prints an explanation in the terminal. Lazy Apps prints nothing and its notification says "Canceled realization". v0.3.0 and Lazy Apps hide Nix's own error. v0.4.0 shows it in the terminal or keeps it in a log, and a notification names the reason.
+- When a download fails, it prints an explanation in the terminal. Lazy Apps prints nothing and its notification says "Canceled realization". Lazy Apps hides Nix's own error. v0.3.0 hides it when a download fails, but shows it when a build fails. v0.4.0 shows it in the terminal or keeps it in a log, and a notification names the reason.
 - It also works where no notification service runs, for example on a server or a text console. The Lazy Apps script stops there before the first download.
 - Two deferred apps that want the same command stop the build with an explanation.
 - `gcRoot` can protect a downloaded app from garbage collection. With v0.3.0 and `packages`, this does not follow updates [^gcroot].

@@ -15,7 +15,7 @@ Inside the development shell (`nix develop`), `just` lists the single steps:
 ```bash
 just lint              # formatting, statix, deadnix, shellcheck, ruff, actionlint, zizmor
 just test <test-name>  # one check
-just vm                # the VM test
+just vm                # a VM test, `just vm system-fetch` for the other one
 just check-stable      # all checks on the current stable NixOS release
 just release-smoke     # rehearse a release
 ```
@@ -59,6 +59,16 @@ The test suite is organized in `tests/`.
 | `wrapper-output.nix` | manifest, desktop entry, icon and commands of a wrapper |
 | `app-set.nix` | how the modules combine the app lists, `extraApps` and global settings |
 | `cli.nix` | the `deferred-apps` command |
+| `system-fetch.nix` | the fetch service and the warning for confined SELinux logins |
+| `templates.nix` | flake templates and examples |
+| `flatnix-recipe.nix` | flatnix integration, with a stub of flatnix |
+
+Two directories are flakes of their own, so that their inputs stay out of `flake.lock`. `nix flake check` in the root does not run them:
+
+| Directory | Focus |
+| --- | --- |
+| `tests/flatnix/` | the real flatnix, run by a separate CI workflow; see [docs/flatnix.md](docs/flatnix.md#what-was-tested) |
+| `tests/selinux/` | nixos-selinux in enforcing mode, run by hand; see [docs/selinux.md](docs/selinux.md#tests) |
 
 ## VM Tests
 
@@ -66,9 +76,12 @@ The test suite is organized in `tests/`.
 
 ```bash
 nix build .#vmTests.first-launch -L
+nix build .#vmTests.system-fetch -L
 ```
 
 `first-launch` covers package mode: the app is absent from the store and the system closure at boot, is fetched from a local binary cache on first launch by an unprivileged user, runs again with the cache off, fails with a clear error when the cache is unreachable, and survives `nix-collect-garbage` when `gcRoot = true`. It also checks what `deferred-apps status` and `deferred-apps doctor` say about this.
+
+`system-fetch` covers the [fetch service](docs/selinux.md#the-fetch-service) on a machine where ordinary users may not use the Nix daemon.
 
 ## Test Helpers
 

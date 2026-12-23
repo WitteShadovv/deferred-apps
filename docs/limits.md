@@ -7,7 +7,7 @@ This page describes v0.4.0, which is [not released yet](../README.md#v030-and-v0
 ## First launch and network
 
 - **The first launch waits for the whole download.** Blender 5.3.1 is 994 MB on an empty store and about 710 MB next to [a GNOME- or KDE-like set of packages](measurements.md#apps). The notification about it has low priority: GNOME should put it in the notification list [without a popup](options.md#notifications). v0.3.0 shows no progress, and nothing at all in a terminal.
-- **A click can start a long build.** If your caches do not have the package, for example because Hydra has not built that revision, Nix builds it on your machine. A terminal shows the names of the builds, but the notification on the desktop does not mention them. With `confirmDownload = "ask"`, the question does. v0.3.0 shows nothing.
+- **A click can start a long build.** If your caches do not have the package, for example because Hydra has not built that revision, Nix builds it on your machine. A terminal shows the names of the builds, but the notification on the desktop does not mention them. With `confirmDownload = "ask"`, the question does. v0.3.0 shows the build in a terminal only.
 - **A second click starts the app twice.** It waits for the same download, then both copies start, unless the app itself prevents that.
 - **An app you have not opened yet does not start offline.** Neither does one whose package was updated or garbage collected since. You can [download it ahead of time](../README.md#faq), or [with every rebuild](../README.md#apps-that-must-work-offline).
 - **Updates are downloaded when you open the app**, not during the rebuild.
@@ -66,8 +66,12 @@ This is also a way to do the slow part right after a rebuild. The result stays u
 | it is not in any binary cache | See [the section above](#unfree-and-custom-packages-can-lose-their-build-recipe) |
 | it could not be built | Read the messages of the build in the terminal or the log |
 | the disk is full, not enough free disk space | Free some space, for example with `nix-collect-garbage` |
+| the download was interrupted, or the server reported an error | Try again, or later if the server has a problem |
+| the downloaded data is damaged | Try again. If that does not help, the copy in the binary cache is damaged |
 | its signature is not trusted | Add the public key of that cache to `nix.settings.trusted-public-keys` |
 | the Nix daemon refused this user, or is not running | Check `nix.settings.allowed-users` and the `nix-daemon` service |
+| Nix was not found in PATH | Check that `nix-store` works where you start the app |
+| Nix reported an error | Read the messages of Nix in the terminal or the log |
 | offline mode is on | Your configuration or `DEFERRED_APPS_OFFLINE=1` forbids the download |
 | the check before downloads failed | Your `preDownloadCheck` stopped it |
 | there is no way to ask for confirmation | Install `zenity` or `kdialog`, or start the app from a terminal |
@@ -78,7 +82,7 @@ This is also a way to do the slow part right after a rebuild. The result stays u
 **v0.3.0** prints errors to the terminal only. From a launcher you see at most the "Downloading" notification and then nothing.
 
 1. Run the app's command in a terminal, for example `blender`, and read the error.
-2. "Failed to fetch": the wrapper hides the real error. To see it, run
+2. "Failed to fetch": if Nix tried to build the app, its error is above this message. The wrapper hides the error of the download. To see it, run
 
    ```bash
    nix-store -r "$(sed -n 's/^ *OUT_PATH="\(.*\)"$/\1/p' "$(command -v blender)")"

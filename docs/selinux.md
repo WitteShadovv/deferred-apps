@@ -15,7 +15,8 @@ download anything. Unconfined logins on an SELinux host are not affected.
 
 ## What to do
 
-1. **Preload.** Install what these users need with the system, for example in
+1. **Preload.** Install what these users need with the system: name the apps in
+   `programs.deferredApps.preload`, or install them normally with
    `environment.systemPackages`. It works offline, needs no extra service, and on
    nixos-selinux the app gets the labels of installed software.
 2. **The fetch service** described below, if the download has to be deferred.
@@ -50,6 +51,13 @@ entries of `extraApps` with `package`. Not covered:
 - `apps` and `cliApps`, whose store path is only known after evaluating a flake;
 - packages that no configured binary cache has, such as most unfree ones. The
   service never builds. Preload them.
+
+It does not help with [flatnix's recipe mode](flatnix.md) either, and neither does
+`preload`: that mode asks the Nix daemon at every launch, so these users cannot start
+such apps. The rebuild does not warn about this.
+
+The optional [`deferred-apps` command](cli.md) needs the Nix daemon too and does not
+know this service. These users can only use `deferred-apps-fetch`.
 
 With `gcRoot = true` (global or per app), the service keeps the app with a
 system-wide root in `/var/lib/deferred-apps-fetch/gcroots`. The root goes away at

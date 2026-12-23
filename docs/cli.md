@@ -62,7 +62,11 @@ If a manifest cannot be read, links of unknown apps are kept.
   `confirmDownload` and `minFreeSpaceMb` are only about launches.
 - An app fetched without `gcRoot = true` is only there until the next garbage
   collection.
-- Launchers from a version of Deferred Apps without manifests are not seen.
+- Launchers from v0.3.0 and older have no manifest and are not seen: `status` then
+  says "found no apps".
+- Users who may not use the Nix daemon cannot use this command. If the administrator
+  runs the [fetch service](selinux.md#the-fetch-service), `deferred-apps-fetch NAME`
+  downloads an app for them.
 
 ## Exit codes
 
@@ -73,6 +77,7 @@ If a manifest cannot be read, links of unknown apps are kept.
 | 2 | Wrong usage, or `clean` needs `--yes` |
 | 3 | No such app |
 | 4 | Nix is missing or does not answer |
+| 130 | Stopped with Ctrl+C |
 
 ## JSON
 

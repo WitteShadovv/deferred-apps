@@ -1,6 +1,6 @@
 # Options
 
-All options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module.
+The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. The experimental ones are on their own pages: [`flatnix.*`](flatnix.md), and [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md), which only the NixOS module has.
 
 The latest release is v0.3.0. Options marked **v0.4.0** need the next release, which is not out yet; until then they are in the [development branch](../README.md#v030-and-v040).
 
@@ -100,7 +100,7 @@ Names may be nested, such as `"python313Packages.numpy"`. The default `flakeRef 
 programs.deferredApps = {
   enable = true;
   apps = [ "obs-studio" "blender" ];
-  flakeRef = "github:NixOS/nixpkgs/nixos-25.11";  # a branch; use a commit to fix the version
+  flakeRef = "github:NixOS/nixpkgs/nixos-26.11";  # a branch; use a commit to fix the version
 };
 ```
 
@@ -200,7 +200,7 @@ programs.deferredApps = {
 - **`offline = true`** never downloads. For a single launch or session, set the environment variable `DEFERRED_APPS_OFFLINE=1`.
 - **`confirmDownload = "ask"`** asks first and names the size: in the terminal, or in a dialog if you started the app from the desktop. The dialog needs `zenity` or `kdialog`, which you have to install yourself. Without them the app is not downloaded.
 - **`preDownloadCheck`** is a command for `/bin/sh`. If it fails, the app is not downloaded. It gets the variables `DEFERRED_APP_NAME` and, for `packages`, `DEFERRED_APP_PATH`. Packages it refers to become part of your system.
-- **`minFreeSpaceMb`** refuses a download that would leave less free space, in MiB, where the Nix store is.
+- **`minFreeSpaceMb`** refuses a download that would leave less free space, in MiB, where the Nix store is. How much a build needs is not known, so for apps that are built on your machine, such as Spotify and Discord, only the space that is free before the build counts.
 
 To find out the size, `confirmDownload` and `minFreeSpaceMb` contact your binary caches before you agree. `preDownloadCheck` runs before that.
 
