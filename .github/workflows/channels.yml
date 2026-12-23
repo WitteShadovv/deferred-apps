@@ -1,0 +1,37 @@
+# An early warning, not a gate: all checks against the newest nixos-unstable
+# and stable nixpkgs, before Dependabot proposes them. A failure here means
+# that the next nixpkgs update needs work; the pinned versions are unaffected.
+
+name: Newest nixpkgs
+
+on:
+  schedule:
+    - cron: "41 5 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: channels-${{ github.ref }}
+
+jobs:
+  checks:
+    name: Checks (newest ${{ matrix.nixpkgs }})
+    strategy:
+      fail-fast: false
+      matrix:
+        nixpkgs: [unstable, stable]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - env:
+          LOCK: ${{ matrix.nixpkgs == 'stable' && '.github/nixpkgs-stable/flake.lock' || 'flake.lock' }}
+        run: |
+          branch=$(jq -er '.nodes.nixpkgs.original.ref' "$LOCK")
+          nix flake check --print-build-logs --no-write-lock-file \
+            --override-input nixpkgs "github:NixOS/nixpkgs/$branch"

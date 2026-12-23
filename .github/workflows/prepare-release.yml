@@ -1,58 +1,67 @@
-name: Prepare Release
+# Opens the pull request that has to be merged before a release is tagged. It
+# puts the version and hash of the release tarball in README.md and moves the
+# changelog fragments into CHANGELOG.md. See "Releases" in CONTRIBUTING.md.
+
+name: Prepare release
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version (for example 0.4.0 or v0.4.0)
+        description: Release version, for example 0.4.0
         required: true
         type: string
       ref:
-        description: Branch or commit to prepare from
+        description: Branch to prepare, and the base of the pull request
         required: false
-        default: main
+        default: development
         type: string
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
+
+concurrency:
+  group: prepare-release
 
 jobs:
   prepare:
-    name: Prepare release README update
+    name: Prepare release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # push the preparation branch
+      pull-requests: write # open the pull request
     steps:
-      - name: Checkout target ref
-        uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
-          fetch-depth: 0
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
 
-      - name: Install Nix
-        uses: cachix/install-nix-action@v31
+      - name: Update README.md and CHANGELOG.md
+        id: prepare
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          tag=$(./scripts/release-metadata.sh --version "$VERSION" --field tag)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          ./scripts/prepare-release.sh --version "$tag"
+
+      - name: Open the pull request
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
-          extra_nix_config: |
-            accept-flake-config = true
-            experimental-features = nix-command flakes
-
-      - name: Update README release snippets
-        run: ./scripts/prepare-release.sh --version "${{ inputs.version }}"
-
-      - name: Run canonical quality gates
-        run: ./scripts/quality-gates.sh
-
-      - name: Create release preparation pull request
-        uses: peter-evans/create-pull-request@v7
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          branch: release/prepare-${{ inputs.version }}
+          base: ${{ inputs.ref }}
+          branch: release/prepare-${{ steps.prepare.outputs.tag }}
           delete-branch: true
-          commit-message: "docs: prepare release ${{ inputs.version }}"
-          title: "docs: prepare release ${{ inputs.version }}"
+          commit-message: "docs: prepare release ${{ steps.prepare.outputs.tag }}"
+          title: "docs: prepare release ${{ steps.prepare.outputs.tag }}"
           body: |
-            ## Summary
-            - update README non-flake `fetchTarball` examples for `${{ inputs.version }}`
-            - pin the examples to the deterministic release source tarball asset and computed Nix hash
-            - validate the repository with the canonical quality gates
+            - README.md: version and hash of the release tarball
+            - CHANGELOG.md: the fragments of `changelog.d/`
+
+            GitHub starts CI on this pull request only after a maintainer approves the run.
+
+            The hash covers every file except README.md, CHANGELOG.md and `changelog.d/`. If any other file changes before the tag, run "Prepare release" again.
           add-paths: |
             README.md
+            CHANGELOG.md
+            changelog.d
