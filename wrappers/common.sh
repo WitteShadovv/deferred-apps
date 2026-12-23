@@ -23,6 +23,8 @@ LOG_FILE=""         # set when messages are also written to a log
 BAR_SHOWN=""        # the terminal shows a progress line without a newline
 STORE_UNREACHABLE="" # the Nix store could not be asked
 TEMP_ROOTS=""       # directory with GC roots that only live during a download
+ROOT_ADDED=""       # the download has created the final GC root
+ROOT_UNKNOWN=""     # a link in GC_ROOT_DIR may be a leftover that Nix does not know
 
 # ----------------------------------------------------------------------------
 # Messages
@@ -93,7 +95,7 @@ notify() {
   fi
 
   if [ -n "$CAN_REPLACE" ]; then
-    NOTIFICATION_ID=$(timeout 3 notify-send "${options[@]}" --print-id \
+    NOTIFICATION_ID=$(unlocked timeout 3 notify-send "${options[@]}" --print-id \
       ${NOTIFICATION_ID:+--replace-id="$NOTIFICATION_ID"} \
       -- "$title" "$body" 2>/dev/null </dev/null) || status=$?
     if [ "$status" = 0 ]; then
@@ -103,7 +105,7 @@ notify() {
     CAN_REPLACE=""
   fi
   if [ "$status" = 124 ] ||
-    ! timeout 3 notify-send "${options[@]}" -- "$title" "$body" >/dev/null 2>&1 </dev/null; then
+    ! (unlocked timeout 3 notify-send "${options[@]}" -- "$title" "$body") >/dev/null 2>&1 </dev/null; then
     # Nobody listens, so do not lose time on the next one
     SHOW_NOTIFICATION=0
   fi
@@ -148,6 +150,21 @@ remove_temp_roots() {
   fi
 }
 
+# Remove the temporary roots, also those of a launch that was killed. They would
+# protect the package forever.
+clean_temp_roots() {
+  local dir
+  remove_temp_roots
+  [ -n "$GC_ROOT_DIR" ] || return 0
+  for dir in "$GC_ROOT_DIR/.download-$PNAME-"??????; do
+    [ -d "$dir" ] || continue
+    # With the lock, no other launch of this app is using them
+    [ -n "$LOCK_FD" ] || take_lock
+    [ -n "$LOCK_FD" ] || return 0
+    rm -rf -- "$dir"
+  done
+}
+
 # Whoever stops the launcher also stops the download
 # shellcheck disable=SC2329 # called by the traps at the end of this file
 stop_launch() {
@@ -174,11 +191,20 @@ run_child() {
   return "$status"
 }
 
+# Run a command that does not get the lock, for programs that are not part of the
+# download: whatever they leave running would keep the app locked. Replaces the
+# shell, so only for subshells and run_child.
+unlocked() {
+  [ -z "$LOCK_FD" ] || exec {LOCK_FD}>&-
+  exec "$@"
+}
+
 # Turn the JSON log of Nix into lines that are easy to read for bash. They start
 # with \001 and a letter:
 #   S<download>|<unpacked>  size of what is missing, in the words of Nix
 #   P<percent>              share of the unpacked bytes that is in the store
 #   B<text>                 a build starts
+#   W                       something has to be built
 # All other lines are warnings, errors, or the output of the command.
 #
 # Numbers in the JSON: activity 100 copies a store path and 105 builds one.
@@ -245,6 +271,8 @@ NIX_LOG_FILTER='
       sub(/ unpacked\).*$/, "", message)
       sub(/ download, /, "|", message)
       emit("\001S" message)
+    } else if (message ~ /derivations? will be built/) {
+      emit("\001W")
     } else if (number("level") <= 1) emit(message)
   }
 '
@@ -253,7 +281,7 @@ NIX_LOG_FILTER='
 #
 # Results: NIX_ERRORS (warnings and errors), NIX_OUTPUT (lines of the command
 # that are JSON or store paths), DOWNLOAD_SIZE and UNPACKED_SIZE (as printed by
-# Nix, empty if unknown).
+# Nix, empty if unknown), WILL_BUILD (1 if something has to be built).
 #
 # Usage: run_nix <show progress: 1 or empty> <command>...
 run_nix() {
@@ -293,6 +321,7 @@ run_nix() {
         UNPACKED_SIZE="${line#*|}"
         [ -z "$show" ] || show_size
         ;;
+      $'\001W') WILL_BUILD=1 ;;
       $'\001P'*) [ -z "$show" ] || show_progress "${line#??}" ;;
       $'\001B'*) [ -z "$show" ] || say "${line#??}" ;;
       # Not a problem: with gcRoot = false, nobody expects the app to stay
@@ -360,6 +389,7 @@ is_present() {
   fi
 
   if answer=$(LC_ALL=C nix-store --check-validity "$@" 2>&1); then
+    ROOT_UNKNOWN=1
     if [ -n "$identity" ]; then
       (umask 077 && mkdir -p "$SESSION_DIR" && echo "$identity" >"$stamp") 2>/dev/null || true
     fi
@@ -410,7 +440,10 @@ warn_no_gc_root() {
   say "deferred-apps: Could not create a GC root for $PNAME"
 }
 
-# The roots must point to this version of the package, not to an older one
+# The roots must point to this version of the package, not to an older one.
+#
+# This only looks at the links. Nix may not know them, for example if the home
+# directory is older than the Nix store. See ROOT_UNKNOWN.
 has_gc_root() {
   local path number=1 link
   for path; do
@@ -427,7 +460,12 @@ ensure_gc_root() {
   if [ "$GC_ROOT" = "1" ] && [ -z "$GC_ROOT_DIR" ]; then
     say "deferred-apps: No GC root for $PNAME: neither HOME nor XDG_DATA_HOME is set"
   fi
-  if ! wants_gc_root || has_gc_root "$@"; then
+  if ! wants_gc_root || [ -n "$ROOT_ADDED" ]; then
+    return 0
+  fi
+  # Adding a root again is harmless, but takes time. So trust the links, except
+  # after a download and on the first launch of a session.
+  if [ -z "$ROOT_UNKNOWN" ] && has_gc_root "$@"; then
     return 0
   fi
   if ! mkdir -p "$GC_ROOT_DIR" ||
@@ -436,27 +474,16 @@ ensure_gc_root() {
   fi
 }
 
-# Download or build with a GC root from the start, so that no garbage collection
-# can come in between.
+# Create a directory for roots that protect a download until ensure_gc_root adds
+# the final ones. Nix names the roots of a derivation after its outputs, so they
+# cannot be the final ones.
 #
-# Nix names the roots of a derivation after its outputs. So for a derivation, the
-# download is protected by temporary roots, until ensure_gc_root adds the final
-# ones.
-#
-# Usage: realise <store path or derivation>
-realise() {
-  local -a root=()
+# Result: TEMP_ROOTS, empty if there is no need for roots or no way to have them
+make_temp_roots() {
+  TEMP_ROOTS=""
   if wants_gc_root && mkdir -p "$GC_ROOT_DIR"; then
-    case "$1" in
-      *.drv | *.drv!*)
-        if TEMP_ROOTS=$(mktemp -d "$GC_ROOT_DIR/.download-XXXXXX"); then
-          root=(--add-root "$TEMP_ROOTS/root" --indirect)
-        fi
-        ;;
-      *) root=(--add-root "$GC_ROOT_DIR/$PNAME" --indirect) ;;
-    esac
+    TEMP_ROOTS=$(mktemp -d "$GC_ROOT_DIR/.download-$PNAME-XXXXXX") || TEMP_ROOTS=""
   fi
-  run_nix 1 nix-store --realise "$1" "${root[@]}"
 }
 
 # ----------------------------------------------------------------------------
@@ -471,7 +498,7 @@ run_pre_download_check() {
     return 0
   fi
   DEFERRED_APP_NAME="$PNAME" DEFERRED_APP_PATH="${OUT_PATHS[0]:-}" \
-    run_child /bin/sh -c "$PRE_DOWNLOAD_CHECK" >&2 ||
+    run_child unlocked /bin/sh -c "$PRE_DOWNLOAD_CHECK" >&2 ||
     die "{app} was not downloaded: the check before downloads failed."
   CHECK_PASSED=1
 }
@@ -503,20 +530,25 @@ The option minFreeSpaceMb keeps $MIN_FREE_SPACE_MB MiB free."
 }
 
 ask_user() {
-  local answer name question
+  local answer name details="size unknown" question
   name=$(public_name)
-  question="Download $name (${DOWNLOAD_SIZE:-size unknown})?"
+  if [ -n "$WILL_BUILD" ]; then
+    details="${DOWNLOAD_SIZE:+$DOWNLOAD_SIZE, }parts of it will be built on this computer"
+  elif [ -n "$DOWNLOAD_SIZE" ]; then
+    details="$DOWNLOAD_SIZE"
+  fi
+  question="Download $name ($details)?"
   if [ -t 0 ] && has_terminal; then
-    printf 'Download %s (%s)? [y/N] ' "$PNAME" "${DOWNLOAD_SIZE:-size unknown}" >&2
+    printf 'Download %s (%s)? [y/N] ' "$PNAME" "$details" >&2
     read -r answer || answer=""
     case "$answer" in
       [yY] | [yY][eE][sS]) return 0 ;;
     esac
   elif command -v zenity >/dev/null 2>&1; then
-    run_child zenity --question --no-markup --title="Download" --text="$question" \
+    run_child unlocked zenity --question --no-markup --title="Download" --text="$question" \
       >/dev/null 2>&1 && return 0
   elif command -v kdialog >/dev/null 2>&1; then
-    run_child kdialog --title "Download" --yesno "$question" >/dev/null 2>&1 && return 0
+    run_child unlocked kdialog --title "Download" --yesno "$question" >/dev/null 2>&1 && return 0
   else
     die "{app} was not downloaded: there is no way to ask for confirmation." \
       "Start it from a terminal, or install zenity or kdialog."
@@ -527,19 +559,14 @@ ask_user() {
 
 # Everything that has to happen before Nix may download something
 #
-# Usage: prepare_download <store path or derivation to look up the size of>...
+# The mode defines look_up_size. It sets DOWNLOAD_SIZE, UNPACKED_SIZE, WILL_BUILD.
 prepare_download() {
-  local target
   [ "$OFFLINE" != "1" ] ||
     die "{app} is not downloaded yet, and offline mode is on."
   run_pre_download_check
 
   if [ "$CONFIRM_DOWNLOAD" = "ask" ] || [ "$MIN_FREE_SPACE_MB" -gt 0 ]; then
-    DOWNLOAD_SIZE="" UNPACKED_SIZE=""
-    for target; do
-      run_nix "" nix-store --realise "$target" --dry-run || true
-      [ -z "$DOWNLOAD_SIZE" ] || break
-    done
+    look_up_size
     check_free_space
   fi
   [ "$CONFIRM_DOWNLOAD" != "ask" ] || ask_user
@@ -547,6 +574,7 @@ prepare_download() {
 }
 DOWNLOAD_SIZE=""
 UNPACKED_SIZE=""
+WILL_BUILD=""
 
 # ----------------------------------------------------------------------------
 # Failures
@@ -563,12 +591,46 @@ selinux_hint() {
   fi
 }
 
+NETWORK_ERROR="Could( not|n't) (resolve|connect)|Failed to connect|Network is unreachable|"
+NETWORK_ERROR+="Temporary failure in name resolution|Timeout was reached|Connection timed out"
+# The address of a cache in a message about its metadata
+CACHE_URL="'([a-z0-9+]+://[^']*)/([a-z0-9]+\\.narinfo|nix-cache-info)"
+# Nix does not even try to use the network
+NO_NETWORK="have Internet access"
+
+# Nix goes on after a warning, for example without a cache that does not answer.
+# So the errors tell the reason, and the warnings at most a part of it.
+#
+# Usage: split_messages <messages of Nix>
+# Results: ERRORS, WARNINGS (with the lines that belong to them), UNREACHABLE
+# (binary caches that did not answer)
+split_messages() {
+  local line kind=error
+  ERRORS="" WARNINGS="" UNREACHABLE=""
+  while IFS= read -r line; do
+    case "$line" in
+      warning:*) kind=warning ;;
+      error:*) kind=error ;;
+    esac
+    if [ "$kind" = error ]; then
+      ERRORS+="$line"$'\n'
+      continue
+    fi
+    WARNINGS+="$line"$'\n'
+    if [[ $line =~ $NETWORK_ERROR && $line != *"retrying in"* && $line =~ $CACHE_URL ]] &&
+      [[ " $UNREACHABLE " != *" ${BASH_REMATCH[1]} "* ]]; then
+      UNREACHABLE+="${UNREACHABLE:+ }${BASH_REMATCH[1]}"
+    fi
+  done <<<"$1"
+}
+
 # Find the reason in the messages of Nix
 #
 # Usage: explain_failure <messages>
 # Results: CAUSE (short), ADVICE (for stderr and the log)
 explain_failure() {
   ADVICE=""
+  split_messages "$1"
   if ! command -v nix-store >/dev/null 2>&1; then
     CAUSE="Nix was not found in PATH."
   elif [[ $1 =~ cannot\ connect\ to\ socket|not\ allowed\ to\ connect|cannot\ open\ connection\ to\ remote ]]; then
@@ -586,19 +648,32 @@ $(selinux_hint)"
   elif [[ $1 =~ "No space left on device"|"Disk quota exceeded"|"disk is full" ]]; then
     CAUSE="the disk is full."
     ADVICE="Free some space, for example with: nix-collect-garbage"
-  elif [[ $1 =~ Could(\ not|n\'t)\ (resolve|connect)|"Failed to connect"|"Network is unreachable"|"Temporary failure in name resolution"|"Timeout was reached"|"Connection timed out"|"have Internet access" ]]; then
+  # Also if the source code for a build could not be downloaded
+  elif [[ $ERRORS =~ $NETWORK_ERROR ]]; then
     CAUSE="no network connection to the server."
-  elif [[ $1 =~ "lacks a signature"|"lacks a valid signature"|"not signed by" ]]; then
+  elif [[ $ERRORS =~ "lacks a signature"|"lacks a valid signature"|"not signed by" ]]; then
     CAUSE="its signature is not trusted."
-  elif [[ $1 =~ "Build failed"|"Cannot build"|builder\ for\ .*\ failed ]]; then
-    CAUSE="it could not be built."
-  elif [[ $1 =~ "no substituter that can build it"|"build these paths"|"is not valid" ]]; then
-    CAUSE="it is not in any binary cache."
-    ADVICE="This happens with packages from overlays, modified, unfree and private packages.
-Solutions:
-  1. Set 'keepDrv = true' for this app, so that it can be built when needed
-  2. Use the 'apps' option instead of 'packages' for this package
-  3. Set up your own binary cache"
+  elif [[ $ERRORS =~ "Build failed"|"Cannot build"|builder\ for\ .*\ failed ]]; then
+    if [[ $WARNINGS == *"$NO_NETWORK"* ]]; then
+      CAUSE="no network connection, and it could not be built here."
+    else
+      CAUSE="it could not be built."
+    fi
+    ADVICE="${UNREACHABLE:+These servers could not be reached, they may have it: $UNREACHABLE}"
+  elif [[ $ERRORS =~ "no substituter that can build it"|"build these paths"|"is not valid" ]]; then
+    if [[ $WARNINGS =~ "lacks a valid signature"|"not signed by" ]]; then
+      CAUSE="its signature is not trusted."
+    elif [ -n "$UNREACHABLE" ]; then
+      CAUSE="no binary cache that could be reached has it. No connection to: $UNREACHABLE"
+      ADVICE="Try again when the connection works. If that does not help:
+$(cache_advice)"
+    else
+      CAUSE="it is not in any binary cache."
+      ADVICE=$(cache_advice)
+    fi
+  # Nothing else explains it
+  elif [[ $WARNINGS =~ $NETWORK_ERROR|$NO_NETWORK ]]; then
+    CAUSE="no network connection to the server."
   else
     CAUSE="Nix reported an error."
   fi
@@ -614,6 +689,15 @@ die_download() {
 # ----------------------------------------------------------------------------
 # Start
 # ----------------------------------------------------------------------------
+
+# Is the program a script for an interpreter that does not exist?
+lacks_interpreter() {
+  local first="" interpreter
+  IFS= read -r -n 256 first 2>/dev/null <"$1" || true
+  [ "${first:0:2}" = "#!" ] || return 1
+  read -r interpreter _ <<<"${first:2}"
+  [ ! -e "$interpreter" ]
+}
 
 # Hand over to the app. Nothing of the wrapper stays behind.
 #
@@ -637,6 +721,17 @@ Available: $programs"
   exec "$program" "$@"
   status=$?
   set -e
+  # Some versions of bash return 126 for both reasons
+  if [ "$status" = 127 ] || { [ -r "$program" ] && lacks_interpreter "$program"; }; then
+    die "{app} is downloaded, but a file that it needs to start is missing." \
+      "Not started: $program
+The program named in its first line, or its dynamic loader, does not exist." "$status"
+  elif [ -x "$program" ]; then
+    die "{app} is downloaded, but this system could not start it." \
+      "Not started: $program
+It may be made for another kind of processor, or a security policy refused it.
+$(selinux_hint)" "$status"
+  fi
   die "{app} is downloaded, but this session may not run it." \
     "Refused: $program
 $(selinux_hint)" "$status"

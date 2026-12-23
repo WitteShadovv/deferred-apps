@@ -8,6 +8,49 @@
 
 OUT_PATHS=("$OUT_PATH")
 
+# Ask Nix what a download would do, first for the output, then for the derivation
+look_up_size() {
+  local target
+  for target in "$OUT_PATH" "$DRV_PATH"; do
+    case "$target" in *.drv) [ -f "$target" ] || break ;; esac
+    run_nix "" nix-store --realise "$target" --dry-run || true
+    [ -z "$DOWNLOAD_SIZE$WILL_BUILD" ] || break
+  done
+}
+
+# What to do about a package that is in no binary cache
+cache_advice() {
+  echo "This happens with packages from overlays, modified, unfree and private packages.
+Solutions:
+  1. Set 'keepDrv = true' for this app, so that it can be built when needed
+  2. Use the 'apps' option instead of 'packages' for this package
+  3. Set up your own binary cache"
+}
+
+# Download or build with a GC root from the start, so that no garbage collection
+# can come in between.
+#
+# Usage: realise <store path or derivation>
+realise() {
+  local -a root=()
+  local final=""
+  case "$1" in
+    *.drv)
+      make_temp_roots
+      [ -z "$TEMP_ROOTS" ] || root=(--add-root "$TEMP_ROOTS/root" --indirect)
+      ;;
+    *)
+      if wants_gc_root && mkdir -p "$GC_ROOT_DIR"; then
+        root=(--add-root "$GC_ROOT_DIR/$PNAME" --indirect)
+        final=1
+      fi
+      ;;
+  esac
+  ROOT_UNKNOWN=1
+  run_nix 1 nix-store --realise "$1" "${root[@]}" || return
+  ROOT_ADDED="$final"
+}
+
 fetch() {
   local errors
 
@@ -40,11 +83,7 @@ main() {
     take_lock
     if ! is_present "$OUT_PATH"; then
       open_log
-      local -a targets=("$OUT_PATH")
-      if [ -f "$DRV_PATH" ]; then
-        targets+=("$DRV_PATH")
-      fi
-      prepare_download "${targets[@]}"
+      prepare_download
       fetch
       # Remember for the next launch that it is valid
       is_present "$OUT_PATH" || die_download "$NIX_ERRORS" "$OUT_PATH"
@@ -52,7 +91,7 @@ main() {
     fi
   fi
   ensure_gc_root "$OUT_PATH"
-  remove_temp_roots
+  clean_temp_roots
 
   run_app "$OUT_PATH/bin/$EXE" "$@"
 }

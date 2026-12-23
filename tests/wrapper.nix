@@ -164,12 +164,6 @@ let
     n=1
     for path in "''${paths[@]}"; do
       case "$path" in
-        *hello.drv*)
-          install_fake "$STORE/hello"
-          install_fake "$STORE/hello-man"
-          link "$STORE/hello" ""
-          link "$STORE/hello-man" "-man"
-          ;;
         *.drv) install_fake "$STORE/fake-out"; link "$STORE/fake-out" "" ;;
         *)
           grep -qxF "$path" "$VALID" || install_fake "$path"
@@ -188,6 +182,29 @@ let
       exit 1
     fi
     [ "$1" = build ] || exit 1
+    say() {
+      echo "@nix {\"action\":\"msg\",\"level\":$1,\"msg\":\"$2\"}" >&2
+    }
+    installed=$(grep -cxF -e "$STORE/hello" -e "$STORE/hello-man" "$VALID" || true)
+    if [ "$installed" != 2 ]; then
+      if [ "''${FAKE_UNCACHED:-}" = 1 ]; then
+        say 3 "this derivation will be built:"
+      elif [[ $* != *--offline* ]]; then
+        say 3 "these 2 paths will be fetched (8.1 MiB download, 1.5 GiB unpacked):"
+      fi
+    fi
+    if [[ $* != *--dry-run* ]]; then
+      if [ "''${FAKE_FAIL:-}" = 1 ]; then
+        say 0 "''${FAKE_ERROR:-error: fake download failure}"
+        exit 1
+      fi
+      install_fake "$STORE/hello"
+      install_fake "$STORE/hello-man"
+      if [[ $* =~ --out-link\ ([^ ]+) ]]; then
+        ln -sfn "$STORE/hello" "''${BASH_REMATCH[1]}"
+        ln -sfn "$STORE/hello-man" "''${BASH_REMATCH[1]}-man"
+      fi
+    fi
     echo '[{"drvPath":"'"$STORE"'/hello.drv","outputs":{"man":"'"$STORE"'/hello-man","out":"'"$STORE"'/hello"}}]'
     FAKE
 
@@ -223,7 +240,7 @@ let
     }
     # Notifications that are new, not updates of one that is on the screen
     count_new() { grep -F notify-send "$CALLS" | grep -vcF -- --replace-id || true; }
-    downloads() { grep -cE -- '^nix-store --realise [^ ]+( --add-root [^ ]+ --indirect)?( --log-format internal-json)?$' "$CALLS" || true; }
+    downloads() { grep -E -- '^nix build|^nix-store --realise' "$CALLS" | grep -vcF -- --dry-run || true; }
     launched() {
       [ "$status" = 0 ] || fail "wrapper exited with $status"
       [ "$(cat stdout)" = "launched: $1" ] || fail "stdout should only be the app's output"
@@ -325,9 +342,10 @@ in
     launch
     launched ""
     [ "$(count_new)" = 1 ] || fail "first launch should notify once"
-    [ "$(count "nix build")" = 1 ] || fail "should evaluate once"
+    [ "$(count "nix build")" = 2 ] || fail "should look it up and download it, nothing else"
     launch
     launched ""
+    [ "$(count "nix build")" = 1 ] || fail "should evaluate once"
     [ "$(count notify-send)" = 0 ] || fail "should not notify when the package is present"
   '';
 
@@ -391,6 +409,12 @@ in
     launched ""
     ! called "nix-store" || fail "nothing to do when root and package are present"
 
+    # A new session: Nix may have forgotten the link
+    rm -r "$XDG_RUNTIME_DIR"/*
+    launch
+    launched ""
+    called "--add-root $ROOTS/fake" || fail "trusted a link that Nix may not know"
+
     # Root of an older version: the present package needs its own root
     mkdir "$STORE/fake-old"
     ln -sfn "$STORE/fake-old" "$ROOTS/fake"
@@ -405,6 +429,7 @@ in
     launch
     launched ""
     [ "$(count_new)" = 1 ] || fail "dangling root counted as available"
+    called "--out-link $ROOTS/.download-hello-" || fail "download has no root"
 
     # One root for each output, and none of the temporary ones
     [ "$(readlink "$ROOTS/hello")" = "$STORE/hello-man" ] || fail "no root for the first output"
@@ -430,6 +455,20 @@ in
         grep -q -- "--realise $STORE/fake.drv --add-root $ROOTS/.download-" "$CALLS" || fail "build has no root"
         [ "$(readlink "$ROOTS/fake")" = "$STORE/fake-out" ] || fail "no final root"
         [ "$(ls -A "$ROOTS")" = fake ] || fail "left something behind: $(ls -A "$ROOTS")"
+
+        # The link is there already and even right, but Nix may not know it
+        uninstall
+        touch "$STORE/fake.drv"
+        FAKE_UNCACHED=1 launch
+        launched ""
+        called "--add-root $ROOTS/fake --indirect -r $STORE/fake-out" || fail "trusted a leftover link"
+
+        # Roots of a launch that was killed, and those of another app
+        mkdir "$ROOTS/.download-fake-abcdef" "$ROOTS/.download-fake-2-abcdef"
+        launch
+        launched ""
+        [ ! -e "$ROOTS/.download-fake-abcdef" ] || fail "old temporary root is still there"
+        [ -e "$ROOTS/.download-fake-2-abcdef" ] || fail "removed the root of another app"
       '';
 
   # ===========================================================================
@@ -478,6 +517,19 @@ in
     [ "$(downloads)" = 1 ] || fail "should download once"
     grep -q "Waiting for another launch" stderr1 stderr2 || fail "should say why it waits"
   '';
+
+  # Something that a check leaves running must not keep the app locked
+  wrapper-lock-check =
+    mkRuntimeCheck "wrapper-lock-check"
+      (packageApp { preDownloadCheck = "sleep 20 >/dev/null 2>&1 & [ -e allowed ]"; })
+      ''
+        launch
+        [ "$status" = 1 ] || fail "should exit with 1, got $status"
+        touch allowed
+        launch
+        launched ""
+        ! grep -q "Waiting for another launch" stderr || fail "the check holds the lock"
+      '';
 
   # The app must not hold the lock, or a second launch would wait for its end
   wrapper-lock-released = mkRuntimeCheck "wrapper-lock-released" (packageApp { }) ''
@@ -564,6 +616,29 @@ in
     expect "it is not in any binary cache"
     grep -q keepDrv stderr || fail "should give advice"
 
+    # A warning about one cache is not the reason if there is an error
+    export FAKE_FAIL=1
+    dead="warning: unable to download 'http://dead:9/nix-cache-info': Could not connect to server (7)"
+    failed="error: Cannot build '/x.drv'.\\n       Reason: builder failed with exit code 1."
+    export FAKE_ERROR="$dead\\n$failed"
+    launch
+    expect "it could not be built"
+    grep -q "could not be reached.*http://dead:9$" stderr || fail "should name the cache"
+    export FAKE_ERROR="$dead\\nerror: path '/x' is required, but there is no substituter that can build it"
+    launch
+    expect "no binary cache that could be reached has it. No connection to: http://dead:9"
+    grep -q keepDrv stderr || fail "should give advice"
+    export FAKE_ERROR="$failed\\n       > curl: (6) Could not resolve host: example.org"
+    launch
+    expect "no network connection to the server"
+    export FAKE_ERROR="warning: you don't have Internet access; disabling some network-dependent features\\n$failed"
+    launch
+    expect "no network connection, and it could not be built"
+    export FAKE_ERROR="warning: ignoring substitute for '/x' from 'http://c', as it's not signed by any of the keys in 'trusted-public-keys'\\nerror: path '/x' is required, but there is no substituter that can build it"
+    launch
+    expect "its signature is not trusted"
+    unset FAKE_ERROR FAKE_FAIL
+
     FAKE_REFUSED=1 launch
     expect "the Nix daemon refused this user"
     ! grep -q SELinux stderr || fail "no SELinux here"
@@ -582,6 +657,17 @@ in
     [ "$status" = 126 ] || fail "should exit with 126, got $status"
     called "may not run it" || fail "no failure notification"
     ! grep -q "'exe' option" stderr || fail "wrong advice"
+
+    # Other reasons than permissions
+    printf '#!/no/such/interpreter\n' > "$STORE/fake-out/bin/fake"
+    chmod +x "$STORE/fake-out/bin/fake"
+    launch
+    [ "$status" != 0 ] || fail "should fail"
+    called "a file that it needs to start is missing" || fail "wrong reason"
+    printf '\177ELF\0\0\0\0' > "$STORE/fake-out/bin/fake"
+    launch
+    [ "$status" = 126 ] || fail "should exit with 126, got $status"
+    called "this system could not start it" || fail "wrong reason"
   '';
 
   # Nix failed because of the root, the package itself is there
@@ -725,6 +811,8 @@ in
     [ "$(downloads)" = 0 ] || fail "should not download"
     called "no way to ask" || fail "should say why"
 
+    FAKE_UNCACHED=1 launch_tty $'n\n'
+    grep -q "Download fake (size unknown)?" stdout || fail "nothing is known without a derivation"
     launch_tty $'n\n'
     [ "$status" = 1 ] || fail "should exit with 1, got $status"
     [ "$(downloads)" = 0 ] || fail "downloaded without consent"
@@ -745,6 +833,23 @@ in
     launched ""
     called "Download fake (8.1 MiB)?" || fail "should ask with the size"
   '';
+
+  wrapper-confirm-pname =
+    mkRuntimeCheck "wrapper-confirm-pname"
+      (pnameApp {
+        confirmDownload = "ask";
+        preDownloadCheck = "true";
+      })
+      ''
+        # The first lookup is offline, where Nix knows no sizes
+        launch_tty $'n\n'
+        grep -q "Download hello (8.1 MiB)?" stdout || fail "should ask with the size"
+        [ "$(downloads)" = 0 ] || fail "downloaded without consent"
+        FAKE_UNCACHED=1 launch_tty $'n\n'
+        grep -q "Download hello (parts of it will be built on this computer)?" stdout || fail "should say that it is built"
+        launch_tty $'y\n'
+        [ "$status" = 0 ] || fail "should start, got $status"
+      '';
 
   wrapper-free-space-refused =
     mkRuntimeCheck "wrapper-free-space-refused" (packageApp { minFreeSpaceMb = 999999999; })
@@ -863,6 +968,100 @@ in
         cliOnly = true;
         gcRoot = false;
       };
+
+  # ===========================================================================
+  # REAL NIX
+  # ===========================================================================
+
+  # The fakes only know what this file tells them about Nix. This check runs the
+  # wrapper with the real one, in a store of its own inside the build directory.
+  wrapper-real-nix =
+    pkgs.runCommand "check-wrapper-real-nix"
+      {
+        nativeBuildInputs = [
+          pkgs.nix
+          pkgs.util-linux
+        ];
+        cached = pnameApp {
+          pname = "hello";
+          flakeRef = "path:/build/flake";
+          gcRoot = true;
+        };
+        broken = pnameApp {
+          pname = "cowsay";
+          flakeRef = "path:/build/flake";
+        };
+      }
+      ''
+        fail() { echo "FAIL: $1"; cat log; exit 1; }
+        [ "$PWD" = /build ] || { mkdir -p /build && cd /build; }
+        export HOME="$PWD/home" NIX_REMOTE=local NIX_STORE_DIR="$PWD/nix/store"
+        export NIX_STATE_DIR="$PWD/nix/var" NIX_LOG_DIR="$PWD/nix/log" NIX_CONF_DIR="$PWD/nix/etc"
+        unset XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR NIX_BUILD_TOP
+        mkdir -p "$HOME" flake
+        # Nix sees no network here and would not ask any cache by itself
+        settings="experimental-features = nix-command flakes
+        substitute = true
+        accept-flake-config = true
+        sandbox = false
+        require-sigs = false
+        build-users-group ="
+        export NIX_CONFIG="$settings
+        substituters ="
+
+        cat > flake/flake.nix <<EOF
+        {
+          nixConfig.extra-substituters = [ "file:///build/cache" ];
+          outputs = _: {
+            packages.${pkgs.stdenv.hostPlatform.system} =
+              let
+                app = name: script: derivation {
+                  inherit name;
+                  system = "${pkgs.stdenv.hostPlatform.system}";
+                  builder = "$BASH";
+                  PATH = "$PATH";
+                  args = [ "-c" script ];
+                };
+              in
+              {
+                hello = app "hello" "[ ! -e /build/no-builds ] && mkdir -p \$out/bin && printf '#!$BASH\necho started\n' > \$out/bin/hello && chmod +x \$out/bin/hello";
+                cowsay = app "cowsay" "exit 1";
+              };
+          };
+        }
+        EOF
+
+        # Fill the cache of the flake, then forget the package
+        path=$(nix build path:/build/flake#hello --no-link --print-out-paths)
+        nix copy --to file:///build/cache "$path"
+        nix-store --delete "$path"
+        touch no-builds
+
+        # The home directory still has the root, but this Nix does not know it
+        root="$HOME/.local/share/deferred-apps/gcroots/hello"
+        mkdir -p "$(dirname "$root")"
+        ln -s "$path" "$root"
+
+        # Only the flake knows the cache that has the package
+        "$cached"/libexec/deferred-hello > stdout 2> log || fail "did not use the cache of the flake"
+        cat log
+        [ "$(cat stdout)" = started ] || fail "app did not start"
+        [ "$(grep -c "Downloading hello: .* unpacked" log)" = 1 ] || fail "should show the size once"
+        nix-store --query --roots "$path" | tee log
+        grep -qF "$root" log || fail "Nix does not know the GC root"
+        [ "$(ls -A "$(dirname "$root")")" = hello ] || fail "left something behind"
+
+        # A cache that cannot be reached is not why a build fails
+        export NIX_CONFIG="$settings
+        substituters = http://127.0.0.1:9"
+        status=0
+        "$broken"/libexec/deferred-cowsay 2> log || status=$?
+        cat log
+        [ "$status" = 1 ] || fail "should exit with 1, got $status"
+        grep -q "unable to download 'http://127.0.0.1:9" log || fail "the cache should be unreachable"
+        grep -q "Could not download cowsay: .*it could not be built" log || fail "wrong cause"
+        touch $out
+      '';
 
   # ===========================================================================
   # OUTPUTS, ICONS, CATEGORIES
