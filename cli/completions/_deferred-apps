@@ -1,0 +1,40 @@
+#compdef deferred-apps
+
+_deferred_apps_names() {
+  local -a names
+  names=(${(f)"$(deferred-apps __names 2>/dev/null)"})
+  compadd -a names
+}
+
+_deferred_apps() {
+  local -a commands
+  commands=(
+    'status:show which apps are downloaded'
+    'list:show which apps are downloaded'
+    'size:ask the binary caches for download sizes'
+    'fetch:download apps now'
+    'clean:remove GC roots'
+    'doctor:look for problems'
+  )
+  if (( CURRENT == 2 )); then
+    _describe command commands
+    return
+  fi
+  local command=$words[2]
+  shift words
+  (( CURRENT-- ))
+  case $command in
+    status|list)
+      _arguments '--json[print JSON]' '--online[let Nix use the network]' '*:app:_deferred_apps_names' ;;
+    size)
+      _arguments '--all[all apps]' '--json[print JSON]' '*:app:_deferred_apps_names' ;;
+    fetch)
+      _arguments '--all[all apps]' '*:app:_deferred_apps_names' ;;
+    clean)
+      _arguments '--stale[links without a use]' '--all[all links]' '--yes[do not ask]' '*:app:_deferred_apps_names' ;;
+    doctor)
+      _arguments '--json[print JSON]' '--online[also contact the caches]' ;;
+  esac
+}
+
+_deferred_apps "$@"
