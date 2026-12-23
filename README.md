@@ -123,7 +123,7 @@ Run `home-manager switch` (standalone) or `nixos-rebuild switch` (NixOS module) 
 
 ## How It Works
 
-1. **At build time**: Creates wrapper scripts with `.desktop` files, 30 to 40 KiB for each app. Icons are copied from the theme to avoid large dependencies.
+1. **At build time**: Creates wrapper scripts with `.desktop` files, 35 to 50 KiB for each app. Icons are copied from the theme to avoid large dependencies.
 2. **At first launch**: Downloads the package via `nix-store -r` (from binary cache) or builds it if needed.
 3. **Subsequent launches**: Uses the Nix store cache (near-instant).
 
