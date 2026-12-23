@@ -436,6 +436,48 @@ in
         maxPaths = 1;
       };
 
+  # Icons come from the source of the icon theme, because the package needs a lot
+  # of other packages. That must not make a difference. If this fails after an
+  # update of nixpkgs, see iconThemePath in package.nix.
+  output-icon-source =
+    let
+      theme = pkgs.papirus-icon-theme;
+      pathOf =
+        iconThemePackage: (import ../package.nix { inherit pkgs lib iconThemePackage; }).iconThemePath;
+      isBuilt = package: pathOf package == "${package}/share/icons/Papirus-Dark";
+    in
+    assert pathOf theme == "${theme.src}/Papirus-Dark";
+    # Changed packages have other files than the source
+    assert isBuilt (theme.override { color = "red"; });
+    assert isBuilt (theme.overrideAttrs { postPatch = "true"; });
+    assert isBuilt (theme.overrideAttrs { patches = [ "some.patch" ]; });
+    pkgs.runCommand "check-output-icon-source" { } ''
+      for theme in ${theme}/share/icons/Papirus*; do
+        diff -r --no-dereference --exclude=icon-theme.cache \
+          "$theme" ${theme.src}/"$(basename "$theme")"
+      done
+      touch $out
+    '';
+
+  # The desktop looks the icon up, nothing of a theme is needed
+  output-icon-unresolved =
+    let
+      unresolved = import ../package.nix {
+        inherit pkgs lib;
+        iconThemePackage = throw "the icon theme is not needed";
+        resolveIcons = false;
+      };
+      withFile = unresolved.mkDeferredApp {
+        pname = "hello";
+        icon = "${iconFile}/share/logo.png";
+      };
+    in
+    mkBuildCheck "output-icon-unresolved" (unresolved.mkDeferredApp { package = fancyPackage; }) ''
+      grep -qx "Icon=utilities-terminal" "$drvPath/share/applications/fancy-app.desktop" || \
+        { echo "FAIL: icon is not a name"; exit 1; }
+      test -f ${withFile}/share/icons/hello.png || { echo "FAIL: icon file not used"; exit 1; }
+    '';
+
   # ===========================================================================
   # COMMANDS
   # ===========================================================================

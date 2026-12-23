@@ -32,7 +32,7 @@
 #   Benefits:
 #   1. CI/CD compatibility - no derivation references at evaluation time
 #   2. Icons work regardless of user's DE icon theme (e.g., Yaru lacks Spotify)
-#   3. Minimal closure size (~5KB per wrapper, even with icons)
+#   3. Minimal closure size (30 to 40 KiB per wrapper, including the icon)
 #
 #   The desktop file gets an absolute path to the copied icon in the output.
 #
@@ -51,6 +51,9 @@
   lib,
   iconThemePackage ? pkgs.papirus-icon-theme,
   iconThemeName ? "Papirus-Dark",
+  # false: desktop entries name their icon and the desktop has to find it. No icon
+  # theme is needed to build them.
+  resolveIcons ? true,
 }:
 
 let
@@ -395,6 +398,41 @@ let
   # ===========================================================================
   # Build-time Icon Resolution
   # ===========================================================================
+
+  # Directory of the icon theme.
+  #
+  # The Papirus package depends on GTK, Qt and Python, which would be about 170 MiB
+  # to download before the first launcher can be built. It only moves its source to
+  # share/icons, so take the icons from the source. A changed package (other folder
+  # colors, patches, ...) is used as it is, like every other theme.
+  iconThemePath =
+    let
+      attrs = iconThemePackage.drvAttrs or { };
+      isStep =
+        name:
+        builtins.match "pre[A-Z].*|post[A-Z].*|.*Phases?|patches|sourceRoot|buildCommand" name != null;
+      steps = lib.filter (
+        name:
+        isStep name
+        && !lib.elem attrs.${name} [
+          null
+          ""
+          [ ]
+        ]
+      ) (lib.attrNames attrs);
+      isPlainCopy =
+        lib.getName iconThemePackage == "papirus-icon-theme"
+        && lib.isDerivation (iconThemePackage.src or null)
+        && steps == [ "installPhase" ]
+        && builtins.match ".*\n *mv [^\n]*Papirus\\* \\$out/share/icons\n.*" attrs.installPhase != null
+        && !lib.hasInfix "papirus-folders -" attrs.installPhase;
+    in
+    if !resolveIcons then
+      ""
+    else if isPlainCopy then
+      "${iconThemePackage.src}/${iconThemeName}"
+    else
+      "${iconThemePackage}/share/icons/${iconThemeName}";
 
   # Icon sizes to search, in order of preference
   # 64x64 is ideal for app launchers, scalable SVGs are good too
@@ -826,7 +864,7 @@ let
             finalDesktopId
             mode # Force evaluation of mode (triggers validation assertions)
             ;
-          iconThemePath = if cliOnlyBool then "" else "${iconThemePackage}/share/icons/${iconThemeName}";
+          iconThemePath = if cliOnlyBool then "" else iconThemePath;
           iconSizes = iconSizesList;
           userIcon = if iconIsAbsolutePath then iconText else "";
           createTerminal = if createTerminalCommand then "1" else "";
@@ -899,6 +937,8 @@ let
             # Outside the store the path only has to exist at runtime
             RESOLVED_ICON="$userIcon"
           fi
+        elif [ -z "$iconThemePath" ]; then
+          RESOLVED_ICON="''${iconNames%%$'\n'*}"
         else
           # Try to find icon in theme
           THEME_ICON=""
@@ -910,7 +950,7 @@ let
 
           if [ -n "$THEME_ICON" ]; then
             # Copy icon to our output to avoid depending on the entire theme package
-            # This reduces closure from ~1GB to ~5KB!
+            # The theme would add about 1 GB to the closure, the icon a few KiB
             # Keep the extension: desktops choose the image loader by it
             RESOLVED_ICON="$out/share/icons/$validatedPname.''${THEME_ICON##*.}"
             cp "$THEME_ICON" "$RESOLVED_ICON"
@@ -1107,6 +1147,8 @@ in
     getMainProgramFromPackage
     getDescriptionFromPackage
     isDerivationUnfree
+    # Where icons are taken from, for the tests
+    iconThemePath
     ;
 
   # Create multiple deferred apps from a list of package names
