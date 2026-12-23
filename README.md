@@ -3,13 +3,17 @@
 [![CI](https://github.com/WitteShadovv/deferred-apps/actions/workflows/ci.yml/badge.svg)](https://github.com/WitteShadovv/deferred-apps/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 
-**Nix apps that show up in your launcher right away and download the first time you open them.**
+**For large Nix apps you rarely open but still want in your menu.**
+
+A module for NixOS and Home Manager. Each package you list gets a menu entry, an icon and a terminal command. The app itself downloads when you first open it.
+
+Next to a GNOME-like set of packages, installing Blender adds a 709 MB download. Deferred, the rebuild downloads 67 MB with v0.3.0, the latest release, and 32 MB with v0.4.0, which is [not released yet](#v030-and-v040). Updates skip Blender until you open it, but may download the icons and build tools again.
+
+**The first launch waits for the whole download and needs a network.** v0.3.0 shows no progress meanwhile, v0.4.0 does. After an update to the app or a garbage collection, you wait again. Install the apps you use every week the normal way.
 
 <img src="docs/media/demo.webp" width="880" alt="Screen recording of an Xfce desktop. A terminal shows that the store path of Pinta does not exist. Pinta is started from the application menu, a notification says that it is being downloaded, and its window opens after 13 seconds. Pinta is closed and started again, and the window opens after 3 seconds.">
 
 *Real speed, uncut, recorded in a virtual machine. The first launch of Pinta took 13 seconds including the download, the second one 3 seconds without a download. Only 34 MB had to be downloaded, because the desktop already had most of the libraries; from an empty Nix store it would be about 286 MB. This is the fastest of several runs, a slower connection or machine takes longer. v0.4.0 will also show the size and the progress in the notification. [About the recording](docs/media/README.md#about-the-current-recording)*
-
-A module for NixOS and Home Manager. You list packages; each one gets a launcher entry, an icon and a terminal command, but the package itself stays out of your system until you use it. It suits large apps you open now and then. The first launch has to wait for the download and needs a network connection, so install the apps you use every day the normal way.
 
 What a rebuild downloads, for three apps:
 
@@ -24,9 +28,9 @@ What a rebuild downloads, for three apps:
 
 **The download is postponed, not avoided.** You pay it for each app you open.
 
-The deferred rows are what Nix needs to build the launchers: build tools, and the Papirus icon theme, because an app's own icon is inside the package that is not downloaded yet. v0.3.0 needs the theme with all its dependencies, v0.4.0 only its source. The cost is the same for one app as for three, so deferring a single small app saves little.
+The deferred rows are what Nix needs to build the menu entries: build tools and icons. They cost the same for one app as for three, so deferring a single small app saves little.
 
-Measured on 2026-12-23 with that day's nixos-unstable (Blender 5.3.1, OBS Studio 33.0.3, GIMP 3.2.8) on x86_64-linux. Four packages stand in for the desktop; a full one shares more, so the real saving can be smaller. [Method and more numbers](docs/measurements.md).
+Measured on 2026-12-23 with that day's nixos-unstable (Blender 5.3.1, OBS Studio 33.0.3, GIMP 3.2.8) on x86_64-linux. Four packages stand in for the desktop; a full one shares more, so you may save less. [Method and more numbers](docs/measurements.md).
 
 ## Quick start
 
@@ -76,6 +80,23 @@ Run `sudo nixos-rebuild switch --flake .#myhost`, then open GIMP from your launc
 > - **If your caches do not have the package yet, Nix builds it on your machine instead**, which can take long for a large app.
 > - **Spotify, Discord, Steam and VS Code are unfree** and not in the public binary cache. They need extra settings and are built on your machine at first launch: read [Unfree apps](#unfree-apps) first.
 
+### Start from a template
+
+The templates come with v0.4.0. Until it is released, they are only in the development branch, so the commands name it; after that, leave `/development` out. They pin v0.3.0 like the example above.
+
+```bash
+# You have a flake for NixOS or Home Manager: adds one file and prints the changes to make
+nix flake init -t github:WitteShadovv/deferred-apps/development
+
+# NixOS without a flake
+nix flake init -t github:WitteShadovv/deferred-apps/development#nixos
+
+# Home Manager on its own
+nix flake init -t github:WitteShadovv/deferred-apps/development#home-manager
+```
+
+Existing files are not overwritten. **The last two follow nixos-unstable: on a stable release, change the inputs first.** The next steps, and how to turn flakes on, are in [templates](templates/README.md). For several machines, unfree apps, one app from unstable or `adb` and `fastboot`, see [examples](examples/README.md).
+
 ### v0.3.0 and v0.4.0
 
 The latest release is v0.3.0, and the examples on this page use it. **v0.4.0 is not released yet.** This page and the reference pages describe both and say so where something needs v0.4.0:
@@ -95,25 +116,7 @@ The latest release is v0.3.0, and the examples on this page use it. **v0.4.0 is 
 
 To try v0.4.0 before its release, use the development branch: `github:WitteShadovv/deferred-apps/development` instead of `github:WitteShadovv/deferred-apps/v0.3.0`. It can change at any time. `flake.lock` keeps the revision you got until you update it.
 
-<details>
-<summary>Look at a wrapper without changing your configuration</summary>
-
-This builds one for the small package `hello` and needs the `nix-command` and `flakes` features. It uses the development branch, because `cliOnly` needs v0.4.0.
-
-```bash
-nix build --impure -o hello-wrapper --expr '
-  let
-    f = builtins.getFlake "github:WitteShadovv/deferred-apps/development";
-    s = builtins.currentSystem;
-  in f.lib.${s}.mkDeferredApp {
-    package = f.inputs.nixpkgs.legacyPackages.${s}.hello;
-    cliOnly = true;
-  }'
-grep ^OUT_PATH= hello-wrapper/bin/hello   # the store path it will fetch
-hello-wrapper/bin/hello                   # fetches it if missing, prints "Hello, world!"
-```
-
-</details>
+To look at a launcher script first, [build one for a small package](docs/faq-and-trust.md#what-runs-on-your-machine).
 
 ## Is it for you?
 
@@ -132,7 +135,7 @@ hello-wrapper/bin/hello                   # fetches it if missing, prints "Hello
 - **The app needs system integration.** Man pages, shell completions, D-Bus services, udev rules and systemd units are not installed. Apps with their own NixOS module, such as `programs.steam`, are not replaced by this.
 - **You want a rebuild to prove that everything works.** A package that fails to download or build now fails when you open it. With v0.3.0, you see no error message when you start it from a launcher.
 
-This is a small project with one maintainer. The automated tests check evaluation and the generated files on x86_64 and aarch64. On x86_64, a virtual machine also downloads and launches small test programs. No test launches a real desktop app. The full list is in [Limits](docs/limits.md).
+This is a small project with one maintainer. The automated tests check evaluation and the generated files on x86_64 and aarch64. On x86_64, a virtual machine also downloads and launches small test programs. No test launches a real desktop app. The full list is in [Limits](docs/limits.md). [FAQ and trust](docs/faq-and-trust.md) says what runs on your machine, what is verified and how to remove everything.
 
 ## How it works
 
@@ -142,115 +145,26 @@ This is a small project with one maintainer. The automated tests check evaluatio
 2. **First launch.** The wrapper runs `nix-store -r` on that path, which fetches it from your binary caches. If no cache has it, Nix builds it locally.
 3. **Later launches.** The wrapper checks that the path exists and starts the app. This added roughly 10 to 20 ms per launch on a busy machine, with v0.3.0 5 to 10 ms.
 
-The version is the one in your `flake.lock`, and overlays apply, because the wrapper is made from your own package. The app runs with your full user rights, like any installed app; deferring adds no sandbox. On NixOS or Home Manager with [flatnix](https://github.com/WitteShadovv/flatnix), an experimental option [starts deferred apps in its sandbox](docs/flatnix.md).
+The version is the one in your `flake.lock`, and overlays apply, because the wrapper is made from your own package. The app runs with your full user rights, like any installed app; deferring adds no sandbox. On NixOS or Home Manager with [flatnix](https://github.com/WitteShadovv/flatnix), an experimental option of v0.4.0 [starts deferred apps in its sandbox](docs/flatnix.md).
 
 This describes the `packages` option. The `apps` option takes names instead and [works differently](docs/options.md#packages-or-apps).
 
 ## Compared with the alternatives
 
-| | Deferred Apps | [Lazy Apps](https://git.sr.ht/~rycee/lazy-apps) | [comma](https://github.com/nix-community/comma) | `nix run` / `nix shell` | Installing normally |
-|---|---|---|---|---|---|
-| Launcher entry before the download | yes, generated | yes, if you write one | no | no | no, downloads at rebuild |
-| You choose apps beforehand | yes | yes | no, runs any command in its index | no | yes |
-| Downloads | at first launch | at first launch | at first use | at first use | at rebuild |
-| Version comes from | your package (`packages`) | your package | `<nixpkgs>`, else the registry's `nixpkgs`, or `-F` | the flake you name | your package |
-| Programs from one package | one | one | any | any | all |
-| File associations | v0.4.0: from the package if known, or if you list them | yes, if you list them | no | no | yes |
-| Man pages | no | no | yes, `, man <command>` | yes, inside `nix shell` | yes |
-| Works offline right after a rebuild | v0.4.0: apps in `preload` | no | no | no | yes |
-| Best for | large desktop apps you rarely open | commands, and launcher entries you write yourself | one-off terminal commands | one-off runs of a known package | apps you rely on |
+Other tools fit better for some jobs:
 
-**Lazy Apps** is older and does the same thing with much less code: a few lines around `nix-store --realise`. It can open files from the file manager, and its notification stays until the download has finished and then says so. Deferred Apps does neither before v0.4.0. The Lazy Apps overlay offers a wrapped version, without launcher entry, of every nixpkgs package that names its main program. Deferred Apps adds a module that takes a list of packages, generates the entries with icons, stops the rebuild when two apps want the same command, builds packages no cache has, and can protect downloads from garbage collection. v0.4.0 also shows the progress and explains failures. The Lazy Apps README calls it experimental, and its author [wrote in May 2025](https://discourse.nixos.org/t/63769) that he will not develop it further, though it got small fixes until December 2025.
+- **Normal installation:** apps you use every week, need offline or open files with.
+- **[comma](https://github.com/nix-community/comma), `nix run` or `nix shell`:** commands in a terminal, without a list. They give you no menu entry.
+- **Flatpak:** a sandbox by default, and app updates independent of your system.
+- **[Lazy Apps](https://git.sr.ht/~rycee/lazy-apps):** older, and does the same core job with much less code. You write the menu entries yourself. Its README calls it experimental.
 
-**comma** needs no list and is the better tool for trying commands in a terminal. It also remembers the store path of a command until it is garbage collected.
+Deferred Apps takes a list of packages from your own nixpkgs and generates the menu entries with icons. It stops the rebuild when two apps want the same command, builds packages that no cache has, and can protect downloads from garbage collection. [Full comparison](docs/comparison.md).
 
 ## Configuration
 
 ### Home Manager
 
-Import `deferred-apps.homeManagerModules.default`; the options are the same.
-
-<details>
-<summary>Standalone Home Manager</summary>
-
-```nix
-{
-  inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    home-manager = {
-      url = "github:nix-community/home-manager";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    deferred-apps = {
-      url = "github:WitteShadovv/deferred-apps/v0.3.0";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-  };
-
-  outputs = { nixpkgs, home-manager, deferred-apps, ... }: {
-    homeConfigurations.myuser = home-manager.lib.homeManagerConfiguration {
-      pkgs = nixpkgs.legacyPackages.x86_64-linux;
-      modules = [
-        ./home.nix
-        deferred-apps.homeManagerModules.default
-        ({ pkgs, ... }: {
-          programs.deferredApps = {
-            enable = true;
-            packages = with pkgs; [ blender obs-studio gimp ];
-            iconTheme.enable = false;
-          };
-        })
-      ];
-    };
-  };
-}
-```
-
-Run `home-manager switch`. On distributions other than NixOS, your desktop only shows the entries if its session includes your Nix profile in `XDG_DATA_DIRS`. This is not tested.
-
-</details>
-
-<details>
-<summary>Home Manager as a NixOS module</summary>
-
-```nix
-{
-  inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    home-manager = {
-      url = "github:nix-community/home-manager";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    deferred-apps = {
-      url = "github:WitteShadovv/deferred-apps/v0.3.0";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-  };
-
-  outputs = { nixpkgs, home-manager, deferred-apps, ... }: {
-    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
-      modules = [
-        ./configuration.nix
-        home-manager.nixosModules.home-manager
-        {
-          home-manager.users.myuser = { pkgs, ... }: {
-            imports = [ deferred-apps.homeManagerModules.default ];
-            programs.deferredApps = {
-              enable = true;
-              packages = with pkgs; [ blender obs-studio gimp ];
-              iconTheme.enable = false;
-            };
-          };
-        }
-      ];
-    };
-  };
-}
-```
-
-Run `sudo nixos-rebuild switch --flake .#myhost`.
-
-</details>
+Import `deferred-apps.homeManagerModules.default` instead of the NixOS module; the options are the same. Complete flakes: [standalone](docs/home-manager.md#standalone), [as a NixOS module](docs/home-manager.md#as-a-nixos-module).
 
 ### Unfree apps
 
@@ -359,9 +273,14 @@ in {
 ## Reference
 
 - [Options](docs/options.md): every option, `packages` or `apps`, per-app settings, file associations, rules for downloads, another nixpkgs, icons, notifications, garbage collection
+- [Home Manager](docs/home-manager.md): complete flakes
 - [The `deferred-apps` command](docs/cli.md) (v0.4.0): see, fetch and clean up deferred apps
 - [Library and flake outputs](docs/library.md): build wrappers without the module
-- [Limits](docs/limits.md): everything it does not do, and what to do when a launch fails
+- [Limits](docs/limits.md): what it does not do, and what to do when a launch fails
+- [Comparison](docs/comparison.md): normal installation, `nix run`, comma, Flatpak, Lazy Apps
+- [FAQ and trust](docs/faq-and-trust.md): what runs, what is downloaded and verified, how to remove it
+- [Templates](templates/README.md) and [examples](examples/README.md): files to start from
+- Experimental, v0.4.0: [flatnix sandbox](docs/flatnix.md), [users who may not use Nix](docs/selinux.md)
 - [Measurements](docs/measurements.md): the numbers on this page and how to repeat them
 
 ## FAQ
@@ -378,9 +297,6 @@ nix-store -r "$(sed -n 's/^ *OUT_PATH="\(.*\)"$/\1/p' "$(command -v blender)")"
 
 The app stays in the store until the next garbage collection. For apps no cache has, [build them instead](docs/limits.md#unfree-and-custom-packages-can-lose-their-build-recipe).
 
-**Why is there no icon, or a generic one?**
-Papirus has no icon under the app's name. The build log prints a warning. Set [`extraApps.<name>.icon`](docs/options.md#per-app-settings) to another icon name or to an image file.
-
 **NixOS module or Home Manager module?**
 The NixOS module adds the apps for all users, the Home Manager module for one user and without root access. Options and wrappers are the same.
 
@@ -389,7 +305,7 @@ It may still be downloading, which is easy to miss, above all with v0.3.0. Other
 
 ## Contributing
 
-Bug reports and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and [TESTING.md](TESTING.md). Report security problems as described in [SECURITY.md](SECURITY.md).
+Questions and problems: [SUPPORT.md](SUPPORT.md). Bug reports and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and [TESTING.md](TESTING.md). Report security problems as described in [SECURITY.md](SECURITY.md).
 
 Icons come from the [Papirus icon theme](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme) by default.
 

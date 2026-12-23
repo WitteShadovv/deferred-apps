@@ -1,0 +1,81 @@
+# Home Manager
+
+Two complete flakes, one for each way to use Home Manager. They pin v0.3.0, the latest release. The [options](options.md) are the same as in the NixOS module.
+
+If you start from nothing, a [template](../templates/README.md#home-manager) creates the files for the standalone version.
+
+## Standalone
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    home-manager = {
+      url = "github:nix-community/home-manager";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    deferred-apps = {
+      url = "github:WitteShadovv/deferred-apps/v0.3.0";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+
+  outputs = { nixpkgs, home-manager, deferred-apps, ... }: {
+    homeConfigurations.myuser = home-manager.lib.homeManagerConfiguration {
+      pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      modules = [
+        ./home.nix
+        deferred-apps.homeManagerModules.default
+        ({ pkgs, ... }: {
+          programs.deferredApps = {
+            enable = true;
+            packages = with pkgs; [ blender obs-studio gimp ];
+            iconTheme.enable = false;
+          };
+        })
+      ];
+    };
+  };
+}
+```
+
+Run `home-manager switch`. On distributions other than NixOS, your desktop only shows the entries if its session includes your Nix profile in `XDG_DATA_DIRS`. This is not tested.
+
+## As a NixOS module
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    home-manager = {
+      url = "github:nix-community/home-manager";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    deferred-apps = {
+      url = "github:WitteShadovv/deferred-apps/v0.3.0";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+  };
+
+  outputs = { nixpkgs, home-manager, deferred-apps, ... }: {
+    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
+      modules = [
+        ./configuration.nix
+        home-manager.nixosModules.home-manager
+        {
+          home-manager.users.myuser = { pkgs, ... }: {
+            imports = [ deferred-apps.homeManagerModules.default ];
+            programs.deferredApps = {
+              enable = true;
+              packages = with pkgs; [ blender obs-studio gimp ];
+              iconTheme.enable = false;
+            };
+          };
+        }
+      ];
+    };
+  };
+}
+```
+
+Run `sudo nixos-rebuild switch --flake .#myhost`.
