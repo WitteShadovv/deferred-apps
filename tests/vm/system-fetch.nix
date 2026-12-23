@@ -81,9 +81,11 @@ pkgs.testers.runNixOSTest {
         enable = true;
         timeout = 15;
       };
-      # A later change by the administrator: one app less, members only
+      # A later change by the administrator: one app less, the others
+      # with a GC root, members only
       changed.configuration.programs.deferredApps = {
         extraApps = lib.mkForce { };
+        gcRoot = true;
         systemFetch = {
           enable = true;
           group = "fetchers";
@@ -134,6 +136,7 @@ pkgs.testers.runNixOSTest {
     SLOW = "${plain slow.outPath}"
     UNLISTED = "${plain unlisted.outPath}"
     SOCKET = "/run/deferred-apps/fetch.sock"
+    LOCKS = "/var/lib/deferred-apps-fetch/locks"
     ROOTS = "/var/lib/deferred-apps-fetch/gcroots"
     SOCAT = "${lib.getExe pkgs.socat}"
 
@@ -164,6 +167,16 @@ pkgs.testers.runNixOSTest {
         machine.succeed(
             f"systemd-run --quiet --uid=alice /bin/sh -c '/run/current-system/sw/bin/sleep 60 | {SOCAT} - UNIX-CONNECT:{SOCKET}'"
         )
+
+
+    def fetch_in_background(name: str) -> None:
+        """Have bob request an app while the cache does not answer."""
+        machine.succeed(
+            "systemctl kill -s STOP binary-cache.service",
+            f"rm -f /tmp/{name}.out",
+            f"(su - bob -c 'deferred-apps-fetch {name}; echo rc=$?' > /tmp/{name}.out 2>&1 &)",
+        )
+        machine.wait_until_succeeds("pgrep -u deferred-apps-fetch -x nix-store")
 
 
     def valid(path: str) -> bool:
@@ -265,6 +278,15 @@ pkgs.testers.runNixOSTest {
         machine.fail(as_user("alice", f"nix-store -r {UNLISTED}"))
         assert not valid(UNLISTED)
 
+    with subtest("Other users cannot hold the lock of an app"):
+        machine.succeed(f"test -f {LOCKS}/vm-demo")
+        for user in ["alice", "nobody"]:
+            hold = f"exec 9<{LOCKS}/vm-demo; flock -x 9 && echo held && exec sleep 60"
+            machine.succeed(f"(runuser -u {user} -- sh -c {shlex.quote(hold)} > /tmp/hold-{user} 2>&1 &)")
+            out = machine.wait_until_succeeds(f"grep . /tmp/hold-{user}")
+            assert "Permission denied" in out and "held" not in out, out
+        machine.succeed(as_user("bob", fetch("vm-demo")))
+
     attack("enabled")
 
     with subtest("The service has no privileges"):
@@ -298,7 +320,8 @@ pkgs.testers.runNixOSTest {
             connect_idle()
         machine.wait_until_succeeds("test $(pgrep -u deferred-apps-fetch -c -f system-fetch) = 4")
         # The fifth connection is closed without an answer
-        assert "ok" not in send("alice", "vm-demo\\n")
+        out = send("alice", "vm-demo\\n")
+        assert "ok" not in out, f"a fifth request of one user was served: {out}"
         machine.succeed(as_user("bob", fetch("vm-demo")))
         # alice's client tries again until her idle requests have timed out
         machine.succeed(as_user("alice", fetch("vm-demo")))
@@ -327,9 +350,28 @@ pkgs.testers.runNixOSTest {
         refused("bob", fetch("vm-rooted"), "not on the administrator's list")
         machine.succeed(as_user("bob", fetch("vm-demo")))
 
-    with subtest("Switched off, nothing is left to talk to"):
+    with subtest("A running download survives a switch, but leaves no unwanted GC root"):
+        # vm-parallel has a root in this configuration and none in the next
+        assert not valid(PARALLEL)
+        fetch_in_background("vm-parallel")
         switch(f"{base}/specialisation/on")
+        machine.succeed("pgrep -u deferred-apps-fetch -x nix-store")
+        machine.succeed("systemctl kill -s CONT binary-cache.service")
+        machine.wait_until_succeeds("grep -qx rc=0 /tmp/vm-parallel.out", timeout=60)
+        assert valid(PARALLEL)
+        roots = machine.succeed(f"ls {ROOTS}").split()
+        assert roots == [], roots
+
+    with subtest("Switched off, nothing is left to talk to"):
+        assert not valid(SLOW)
+        fetch_in_background("vm-slow")
         switch(base)
+        machine.fail("pgrep -u deferred-apps-fetch")
+        machine.succeed("systemctl kill -s CONT binary-cache.service")
+        machine.wait_until_succeeds("grep -q rc= /tmp/vm-slow.out", timeout=60)
+        # Stopped with the service, not by the time limit
+        out = machine.succeed("cat /tmp/vm-slow.out")
+        assert "rc=1" in out and "the download failed" not in out, out
         machine.fail(f"test -e {SOCKET}")
         machine.fail("systemctl cat deferred-apps-fetch@.service")
         machine.fail("grep -q deferred-apps-fetch /etc/nix/nix.conf")

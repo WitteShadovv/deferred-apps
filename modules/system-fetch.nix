@@ -96,6 +96,7 @@ let
     ];
     variables = {
       REGISTRY = "${registry}";
+      CURRENT_REGISTRY = "/etc/deferred-apps/registry";
       STATE_DIR = stateDir;
       TIMEOUT = fetchCfg.timeout;
     };
@@ -297,7 +298,8 @@ in
 
       environment.systemPackages = [ client ];
       # For the launchers, which compare the path with their own. The service
-      # reads the same file by its store path.
+      # reads the same file by its store path, and this one after a download to
+      # notice a switch in the meantime.
       environment.etc."deferred-apps/registry".source = registry;
 
       systemd = {

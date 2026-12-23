@@ -5,6 +5,9 @@
 #
 #   REGISTRY    file with one app per line: name, store path, 1 for a GC root,
 #               separated by tabs
+#   CURRENT_REGISTRY
+#               the registry of the running system, which can have changed since
+#               this request started
 #   STATE_DIR   directory of this service for locks and GC roots
 #   TIMEOUT     seconds one download may take
 #
@@ -21,15 +24,26 @@
 set -euo pipefail
 shopt -s nullglob
 
-# Usage: lookup <name>    sets app_path and app_root
+# Usage: lookup <name> <registry>    sets app_path and app_root
 lookup() {
   local entry
   while IFS=$'\t' read -r entry app_path app_root; do
     if [[ "$entry" == "$1" ]]; then
       return 0
     fi
-  done <"$REGISTRY"
+  done <"$2"
   return 1
+}
+
+# Usage: drop_stale_root <name> <registry>
+#
+# Remove the GC root of an app unless the registry asks for exactly this one.
+drop_stale_root() {
+  local link="$STATE_DIR/gcroots/$1"
+  if ! lookup "$1" "$2" || [[ "$app_root" != 1 ]] || [[ "$(readlink "$link")" != "$app_path" ]]; then
+    echo "removing the GC root of $1" >&2
+    rm -f -- "$link"
+  fi
 }
 
 # Usage: answer <text>    the user may have hung up, which is no failure
@@ -50,13 +64,9 @@ refuse() {
 }
 
 clean() {
-  local link name
+  local link
   for link in "$STATE_DIR"/gcroots/*; do
-    name=${link##*/}
-    if ! lookup "$name" || [[ "$app_root" != 1 ]] || [[ "$(readlink "$link")" != "$app_path" ]]; then
-      echo "removing the GC root of $name"
-      rm -f -- "$link"
-    fi
+    drop_stale_root "${link##*/}" "$REGISTRY"
   done
 }
 
@@ -74,7 +84,7 @@ serve() {
   if ((${#name} > 128)); then
     refuse "not a valid app name"
   fi
-  if ! lookup "$name"; then
+  if ! lookup "$name" "$REGISTRY"; then
     refuse "this app is not on the administrator's list"
   fi
 
@@ -92,6 +102,11 @@ serve() {
   fi
   echo "fetching $name: $app_path" >&2
   if timeout --kill-after=10 "$TIMEOUT" nix-store "${args[@]}" </dev/null >/dev/null {lock}>&-; then
+    # The administrator may have taken the app off the list in the meantime. The
+    # cleanup of that switch came too early for a root made just now.
+    if [[ "$app_root" == 1 && -r "$CURRENT_REGISTRY" ]]; then
+      drop_stale_root "$name" "$CURRENT_REGISTRY"
+    fi
     answer "ok"
   else
     answer "error the download failed, the system journal has the details"
@@ -99,7 +114,11 @@ serve() {
   fi
 }
 
-mkdir -p "$STATE_DIR/locks" "$STATE_DIR/gcroots"
+# Whoever can open a lock file, even only for reading, can hold its lock and so
+# block the app for everybody. Only this service may get at them.
+(umask 077 && mkdir -p "$STATE_DIR/locks")
+chmod 0700 "$STATE_DIR/locks"
+mkdir -p "$STATE_DIR/gcroots"
 case "${1:-serve}" in
 clean) clean ;;
 *) serve ;;
