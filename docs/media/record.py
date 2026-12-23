@@ -149,6 +149,7 @@ def main():
     work = pathlib.Path(tempfile.mkdtemp(prefix="work-", dir=out))
     frames = work / "frames"
     frames.mkdir()
+    # The VM keeps its own copy of the open file
     with open(out / "vm.log", "w") as log:
         vm = subprocess.Popen(
             [
