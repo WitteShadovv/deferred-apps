@@ -259,6 +259,16 @@ let
     in
     ''${name}="${escaped}"'';
 
+  # builtins.toJSON for one attribute set. It would turn a set with an `outPath`
+  # into nothing but that path.
+  toJSONObject =
+    attrs:
+    "{${
+      lib.concatStringsSep "," (
+        lib.mapAttrsToList (name: value: "${builtins.toJSON name}:${builtins.toJSON value}") attrs
+      )
+    }}";
+
   # Category of apps that do not set one. The category of the real package is
   # unknown without downloading it. "Utility" is one of the registered main
   # categories, which menus need to place an entry.
@@ -487,6 +497,23 @@ let
         ]
       );
 
+      # Description of the app for other programs, installed as
+      # share/deferred-apps/apps.d/<name>.json. Fields that do not apply are null.
+      # Changing or removing a field needs a new schema number.
+      manifest = builtins.unsafeDiscardStringContext (toJSONObject {
+        schema = 1;
+        name = validatedPname;
+        displayName = finalDesktopName;
+        inherit mode gcRoot;
+        outPath = if hasPackage then pkgOutPath else null;
+        drvPath = if hasPackage then pkgDrvPath else null;
+        flakeRef = if hasPackage then null else flakeRef;
+        attr = if hasPackage then null else pname;
+        exe = finalExe;
+        desktopId = if cliOnlyBool then null else "${validatedPname}.desktop";
+        cliOnly = cliOnlyBool;
+      });
+
       # Create the .desktop file
       desktopItem = makeDesktopItem {
         name = validatedPname;
@@ -512,6 +539,7 @@ let
             validatedPname
             wrapperScript
             terminalCommand
+            manifest
             mode # Force evaluation of mode (triggers validation assertions)
             ;
           iconThemePath = if cliOnlyBool then "" else "${iconThemePackage}/share/icons/${iconThemeName}";
@@ -588,6 +616,12 @@ let
         substitute "$wrapperScript" "$out/libexec/deferred-$validatedPname" \
           --replace-fail '@icon@' "$ESCAPED_ICON"
         chmod +x "$out/libexec/deferred-$validatedPname"
+
+        # ===========================================================================
+        # Create the manifest
+        # ===========================================================================
+        mkdir -p "$out/share/deferred-apps/apps.d"
+        printf '%s\n' "$manifest" > "$out/share/deferred-apps/apps.d/$validatedPname.json"
 
         # ===========================================================================
         # Create the .desktop file
