@@ -47,8 +47,10 @@ launch, without a new download.
 ### When an app is refused
 
 The launcher starts an app only if flatnix's own manifest says that it is
-sandboxed, by the same rules as `flatnix run`. In every other case it prints the
-reason and starts nothing. It never falls back to a start without a sandbox.
+sandboxed. The rules are those of `flatnix run`, with one difference: the program
+may be in another output of the wrapper than the manifest. In every other case it
+prints the reason and starts nothing. It never falls back to a start without a
+sandbox.
 
 At evaluation, these stop the rebuild with an error:
 
@@ -90,11 +92,18 @@ program. Set another one with
 - **The sandbox is flatnix's, no more and no less.** Its limits apply, see its
   documentation. Recipe mode does not hide which apps you have: launchers,
   recipes and downloads show their names.
-- **Your account is trusted.** The launcher takes no paths and no programs from
-  your home directory, so a sandboxed app that can write there cannot redirect
-  it. An app that can write to your whole home directory has other ways out,
-  such as `~/.bashrc` or a desktop entry that hides this one. Do not give apps
-  such access.
+- **Your own Nix settings do not apply.** Downloads and builds use only the
+  system's `nix.conf`. Binary caches, keys and passwords from
+  `~/.config/nix/nix.conf` or `$NIX_CONFIG` are ignored: set them in
+  `nix.settings`. The reason is that this file can name a library that Nix loads,
+  outside any sandbox.
+- **Your account is trusted.** The launcher takes no paths, programs or Nix
+  settings from your home directory. That protects the launcher, not your
+  account. An app that can write to your whole home directory has other ways out,
+  such as `~/.bashrc` or a desktop entry that hides this one. Write access to
+  `~/.config/nix` or all of `~/.config` is enough, too: the next Nix command that
+  you run yourself loads what the app put there. Do not give apps such access.
+  `preDownloadCheck` runs with your `PATH`, so use absolute paths in it.
 - **More on the disk.** The recipe brings flatnix's build tools into the
   system: about 290 MiB in total, half of it Python. Most desktop systems have
   a good part of it already, and all recipes share it.

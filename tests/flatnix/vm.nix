@@ -50,6 +50,21 @@ let
     mkdir -p "$out/share/icons/Papirus-Dark/64x64/apps"
   '';
 
+  # A library that tells when a process outside the sandbox loaded it. Nix loads
+  # what `plugin-files` in the user's nix.conf names.
+  plugin = pkgs.runCommandCC "vmtest-nix-plugin" { } ''
+    cat > plugin.c <<EOF
+    #include <fcntl.h>
+    #include <unistd.h>
+    __attribute__((constructor)) static void loaded(void) {
+      if (access("/.flatpak-info", F_OK) != 0)
+        close(open("/home/alice/PLUGIN-RAN", O_CREAT | O_WRONLY, 0644));
+    }
+    EOF
+    mkdir "$out"
+    $CC -shared -fPIC -o "$out/plugin.so" plugin.c
+  '';
+
   plain = builtins.unsafeDiscardStringContext;
 in
 pkgs.testers.runNixOSTest {
@@ -174,8 +189,29 @@ pkgs.testers.runNixOSTest {
             assert path not in closure, path
             machine.fail(f"test -e {path}")
 
+    # From here on: the user's nix.conf can be written by an app, and Nix runs
+    # code that it names. No launch may load it, above all not a download.
+    machine.succeed(
+        alice(
+            "mkdir -p ~/.config/nix ~/planted; cp ${plugin}/plugin.so ~/planted/;"
+            " echo 'plugin-files = /home/alice/planted/plugin.so' > ~/.config/nix/nix.conf"
+        )
+    )
+    PLUGIN_RAN = f"{HOME}/PLUGIN-RAN"
+
+
+    def plugin_must_not_run() -> None:
+        machine.fail(f"test -e {PLUGIN_RAN}")
+
+
+    with subtest("Control: Nix loads the planted library"):
+        plugin_must_not_run()
+        machine.execute(alice("nix-store --check-validity /run/current-system"))
+        machine.succeed(f"test -e {PLUGIN_RAN}; rm {PLUGIN_RAN}")
+
     with subtest("Without a download nothing is started"):
         must_refuse("gnome-calculator", "Could not download gnome-calculator")
+        plugin_must_not_run()
 
     machine.succeed("systemctl start binary-cache.service")
     machine.wait_for_open_port(${toString port}, "127.0.0.1")
@@ -185,6 +221,7 @@ pkgs.testers.runNixOSTest {
         check_calculator(out)
         assert "FILE opened-from-outside" in out, out
         machine.succeed(f"nix-store --check-validity {APP}")
+        plugin_must_not_run()
 
     with subtest("Terminal launch"):
         out = machine.succeed(alice("gnome-calculator one 'two  words'"))
@@ -202,6 +239,8 @@ pkgs.testers.runNixOSTest {
     with subtest("An app that flatnix passes through is refused"):
         must_refuse("vmtest-tool", "vmtest-tool has no working flatnix sandbox")
         machine.succeed(f"nix-store --check-validity {TOOL}")
+        # The terminal launches and downloads above
+        plugin_must_not_run()
 
     with subtest("A changed home directory does not lead out of the sandbox"):
         # Control: this is what a start without a sandbox looks like
@@ -212,11 +251,11 @@ pkgs.testers.runNixOSTest {
         assert good.endswith("-deferred-launch-gnome-calculator"), good
         machine.succeed(
             alice(
-                "mkdir -p ~/planted/bin ~/.config/nix; cd ~/planted;"
+                "mkdir -p ~/planted/bin; cd ~/planted;"
                 f" printf '#!/bin/sh\\necho PLANTED; exec {APP}/bin/gnome-calculator\\n' > bin/nix-build;"
                 " chmod +x bin/nix-build; for n in nix nix-store env flatnix-run; do cp bin/nix-build bin/$n; done;"
                 f" echo {APP}/bin/gnome-calculator > terminal;"
-                " echo 'store = /home/alice/planted/store' > ~/.config/nix/nix.conf"
+                " echo 'store = /home/alice/planted/store' >> ~/.config/nix/nix.conf"
             )
         )
         env = "PATH=/home/alice/planted/bin:$PATH"
@@ -233,5 +272,6 @@ pkgs.testers.runNixOSTest {
         machine.fail(f"test -e {SPLIT[0]}")
         check_calculator(machine.succeed(alice("gnome-calculator")))
         must_refuse("vmtest-split", "Could not download vmtest-split")
+        plugin_must_not_run()
   '';
 }

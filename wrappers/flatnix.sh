@@ -11,6 +11,8 @@
 #     only written.
 #   - No program is looked up in the user's PATH, which can contain directories
 #     that an app may write to.
+#   - Every Nix command goes through `clean_nix`. The user's nix.conf is in the
+#     home directory, and Nix loads any library that it names (plugin-files).
 #
 # Configuration: PNAME, RECIPE, APP_PATHS, DRV_PATH, STORE_DIR, GC_ROOT, OFFLINE,
 # PRE_DOWNLOAD_CHECK, SHOW_NOTIFICATION, NOTIFICATION_DETAIL, NOTIFICATION_TITLE,
@@ -45,8 +47,8 @@ die() {
   exit 1
 }
 
-# Run a Nix command without the user's Nix settings: these can name another
-# store. Only the download uses them, for its caches.
+# Run a Nix command with the system's settings only. The user's settings can
+# name another store, or a library that runs outside the sandbox.
 clean_nix() {
   env -u NIX_CONFIG -u NIX_PATH NIX_USER_CONF_FILES=/dev/null "$NIX_BIN/$1" "${@:2}"
 }
@@ -70,9 +72,9 @@ may_download() {
 
 # Download every output that the wrapper is built from
 fetch() {
-  "$NIX_BIN/nix-store" -r "${APP_PATHS[@]}" >/dev/null </dev/null && return 0
+  clean_nix nix-store -r "${APP_PATHS[@]}" >/dev/null </dev/null && return 0
   # Not in a binary cache: build it, if the derivation is here
-  [ -f "$DRV_PATH" ] && "$NIX_BIN/nix-store" -r "$DRV_PATH" >/dev/null </dev/null &&
+  [ -f "$DRV_PATH" ] && clean_nix nix-store -r "$DRV_PATH" >/dev/null </dev/null &&
     is_available
 }
 
@@ -174,6 +176,10 @@ main() {
   if [ "$GC_ROOT" = "1" ]; then
     add_gc_root "$launch"
   fi
+
+  # flatnix's launcher can ask nix-store for the dependencies of host files, and
+  # that happens outside the sandbox, too
+  export NIX_USER_CONF_FILES=/dev/null
 
   if [ "$LAUNCH" = "desktop" ]; then
     [ -f "$launch/desktop" ] ||

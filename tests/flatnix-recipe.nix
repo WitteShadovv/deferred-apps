@@ -186,20 +186,33 @@ let
         chmod +x "launcher$launch"
       done
 
+      # Every Nix command must ignore the settings of the user
+      cat > no-user-settings <<'FAKE'
+      if [ "''${NIX_USER_CONF_FILES-}" != /dev/null ] || [ -n "''${NIX_CONFIG-}''${NIX_PATH-}" ]; then
+        echo "user settings reach: $0 $*" | tee -a "$CALLS" >&2
+        exit 1
+      fi
+      FAKE
+
       # -p: these stand for programs that do not read $BASH_ENV
       cat > nix/nix-store <<'FAKE'
       #!${pkgs.runtimeShell} -p
       echo "nix-store $*" >> "$CALLS"
+      . "$T/no-user-settings"
       case "$1" in
         --check-validity) [ -e "$T/store/app" ] ;;
         --add-root) [ ! -L "$2" ] && ln -sfn "''${@: -1}" "$2" ;;
-        -r) [ -z "''${FAKE_OFFLINE-}" ] && touch "$T/store/app" ;;
+        -r)
+          [ -z "''${FAKE_OFFLINE-}" ] || exit 1
+          [ -z "''${FAKE_UNCACHED-}" ] || [[ "$2" != *store/app ]] || exit 1
+          touch "$T/store/app"
+          ;;
       esac
       FAKE
       cat > nix/nix-build <<'FAKE'
       #!${pkgs.runtimeShell} -p
       echo "nix-build $*" >> "$CALLS"
-      [ -z "''${NIX_CONFIG-}" ] || echo "NIX_CONFIG leaked" >> "$CALLS"
+      . "$T/no-user-settings"
       echo "building" >&2
       [ -z "''${FAKE_REFUSED-}" ] || exit 1
       printf '%s\n' "''${FAKE_RESULT-$T/store/launch}"
@@ -207,6 +220,8 @@ let
       # The commands of a checked wrapper: print how they were started
       cat > sandboxed <<'FAKE'
       #!${pkgs.runtimeShell} -p
+      # flatnix's launcher runs nix-store
+      [ "''${NIX_USER_CONF_FILES-}" = /dev/null ] || printf 'USER-SETTINGS '
       printf 'SANDBOXED'; printf '<%s>' "$@"; echo
       FAKE
       # What an attacker wants to run
@@ -611,7 +626,8 @@ in
     nix-store() { echo UNSANDBOXED; }
     export -f nix-store
     echo 'echo UNSANDBOXED; exit' > evil/bashrc
-    export BASH_ENV="$T/evil/bashrc" ENV="$T/evil/bashrc" NIX_CONFIG="store = $T/evil"
+    export BASH_ENV="$T/evil/bashrc" ENV="$T/evil/bashrc"
+    export NIX_CONFIG="store = $T/evil" NIX_PATH="nixpkgs=$T/evil"
     for link in "$T/store/app" "$T/evil" "$T/evil/app"; do
       ln -sfn "$link" "$ROOTS/guiapp"
       PATH="$T/evil:$PATH" expect 'SANDBOXED<x>' ./launcher x
@@ -620,6 +636,14 @@ in
         ./launcher-desktop x
       [ "$(readlink "$ROOTS/guiapp")" = "$T/store/launch" ] || fail "GC root not corrected"
     done
-    ! grep -q leaked calls || fail "NIX_CONFIG reached nix-build"
+    grep -q "nix-store -r $T/store/app" calls || fail "did not test a download"
+
+    # Not in a cache: the build from the derivation, too
+    rm store/app
+    touch app.drv
+    sed -i "s|^DRV_PATH=.*|DRV_PATH='$T/app.drv'|" launcher
+    FAKE_UNCACHED=1 expect 'SANDBOXED<x>' ./launcher x
+    grep -q "nix-store -r $T/app.drv" calls || fail "did not test a build"
+    ! grep "user settings reach" calls || fail "the user's Nix settings were used"
   '';
 }
