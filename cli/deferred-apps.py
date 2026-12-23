@@ -146,7 +146,8 @@ def parse_manifest(data, file_name):
     except (ValueError, RecursionError) as error:
         raise ValueError(f"not valid JSON ({error})") from None
     if not isinstance(raw, dict):
-        raise ValueError("not a JSON object")
+        # The caller treats every unusable manifest alike
+        raise ValueError("not a JSON object")  # noqa: TRY004
     schema = raw.get("schema")
     if type(schema) is not int or schema != MANIFEST_SCHEMA:
         raise ValueError(

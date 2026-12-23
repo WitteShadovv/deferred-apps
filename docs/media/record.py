@@ -149,27 +149,28 @@ def main():
     work = pathlib.Path(tempfile.mkdtemp(prefix="work-", dir=out))
     frames = work / "frames"
     frames.mkdir()
-    log = open(out / "vm.log", "w")
-    vm = subprocess.Popen(
-        [
-            out / "vm/bin/run-demo-vm",
-            "-display",
-            "none",
-            "-serial",
-            "stdio",
-            "-qmp",
-            f"unix:{work}/qmp,server=on,wait=off",
-        ],
-        env={
-            **os.environ,
-            "TMPDIR": str(work),
-            "USE_TMPDIR": "1",
-            "NIX_DISK_IMAGE": str(work / "disk.qcow2"),
-        },
-        stdin=subprocess.DEVNULL,
-        stdout=log,
-        stderr=log,
-    )
+    # The VM keeps its own copy of the open file
+    with open(out / "vm.log", "w") as log:
+        vm = subprocess.Popen(
+            [
+                out / "vm/bin/run-demo-vm",
+                "-display",
+                "none",
+                "-serial",
+                "stdio",
+                "-qmp",
+                f"unix:{work}/qmp,server=on,wait=off",
+            ],
+            env={
+                **os.environ,
+                "TMPDIR": str(work),
+                "USE_TMPDIR": "1",
+                "NIX_DISK_IMAGE": str(work / "disk.qcow2"),
+            },
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+        )
     try:
         record(out, work, frames, app, app_path)
     finally:
