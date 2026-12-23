@@ -302,6 +302,8 @@ OFFLINE_ENV = {
     "NO_PROXY": "",
     "GIT_ALLOW_PROTOCOL": "file",
 }
+# By-name apps need these features, also where the settings do not enable them
+FEATURE_ARGS = ["--extra-experimental-features", "nix-command flakes"]
 OFFLINE_ARGS = ["--offline", "--option", "download-attempts", "1"]
 
 FETCHED_RE = re.compile(
@@ -350,6 +352,8 @@ class Nix:
     def run(self, tool, *args, env=None, timeout=None, show_errors=False):
         """Run a Nix command. With show_errors, its stderr goes to the user."""
         command = [self.find(tool), *args]
+        if tool == "nix" and args != ("--version",):
+            command += FEATURE_ARGS
         try:
             return subprocess.run(
                 command,
@@ -982,7 +986,6 @@ def cmd_doctor(args):
             usable = False
 
     if usable:
-        by_name = [app for app in manifests.apps.values() if app.mode == "pname"]
         # Works without any experimental feature, but has to open the store
         try:
             nix.invalid([f"{STORE_DIR}/{'0' * 32}-deferred-apps-doctor"], timeout=30)
@@ -992,23 +995,12 @@ def cmd_doctor(args):
             usable = False
 
         settings = nix_settings(nix)
-        features = set(settings.get("experimental-features") or [])
-        if by_name and not {"nix-command", "flakes"} <= features:
-            add(
-                "features",
-                "error",
-                f"{len(by_name)} app(s) in 'apps' need the experimental features "
-                "nix-command and flakes",
-            )
-        elif by_name:
-            add("features", "ok", "nix-command and flakes are enabled")
-
         caches = settings.get("substituters")
         if caches is None:
             add(
                 "caches",
                 "warning",
-                "cannot read the settings of Nix (needs nix-command)",
+                "cannot read the settings of Nix",
             )
         elif not caches:
             add(

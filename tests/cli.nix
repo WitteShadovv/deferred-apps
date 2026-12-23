@@ -160,9 +160,8 @@ let
     echo "nix $* [proxy=''${https_proxy:-} unfree=''${NIXPKGS_ALLOW_UNFREE:-}]" >> "$CALLS"
     case "$*" in
       --version) echo "nix (Nix) 2.99" ;;
-      "config show --json")
-        echo '{"experimental-features":{"value":['"''${FAKE_FEATURES-\"nix-command\",\"flakes\"}"']},
-          "substitute":{"value":true},
+      "config show --json"*)
+        echo '{"substitute":{"value":true},
           "substituters":{"value":["https://user:secret@cache.example/x?token=secret"]}}' ;;
       "store info"*) [ -z "''${FAKE_OFFLINE:-}" ] ;;
       build*)
@@ -637,9 +636,6 @@ in
     json '.schema == 1 and .ok and (.checks | map(keys == ["id", "message", "status"]) | all)'
     FAKE_OFFLINE=1 run doctor --online
     expect 1
-    FAKE_FEATURES='"nix-command"' run doctor
-    expect 1
-    grep -q "^error *features" stdout || fail "features"
     FAKE_NO_DAEMON=1 run doctor
     expect 1
     grep -q "^error *store: .*cannot connect" stdout || fail "store"
@@ -691,7 +687,7 @@ in
         export NIX_CONF_DIR="$PWD/conf" NIX_LOG_DIR="$PWD/log" XDG_CACHE_HOME="$PWD/cache-home"
         mkdir "$NIX_CONF_DIR"
         cat > "$NIX_CONF_DIR/nix.conf" <<CONF
-        experimental-features = nix-command flakes
+        experimental-features =
         substituters = file://$PWD/cache
         substitute = true
         require-sigs = false
@@ -704,7 +700,7 @@ in
         mkdir -p first/nix/store
         cp -r "$real" first/nix/store/
         nix-store --store "$first" --load-db < ${pkgs.closureInfo { rootPaths = [ real ]; }}/registration
-        nix copy --from "$first" --to "file://$PWD/cache" --no-check-sigs "$real"
+        nix copy --extra-experimental-features nix-command --from "$first" --to "file://$PWD/cache" --no-check-sigs "$real"
 
         export NIX_REMOTE="local?root=$PWD/second" NIX_STATE_DIR="$PWD/second/nix/var/nix"
         run doctor --online

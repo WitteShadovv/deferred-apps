@@ -14,6 +14,8 @@ NIX_COMMAND=(nix build)
 if [ "$NEEDS_IMPURE" = "1" ]; then
   NIX_COMMAND=(env NIXPKGS_ALLOW_UNFREE=1 nix build --impure)
 fi
+# Works on systems that have not enabled these features
+NIX_COMMAND+=(--extra-experimental-features "nix-command flakes")
 RESOLVED_OFFLINE=""
 
 # shellcheck disable=SC2329 # called by run_nix, see ON_SLOW

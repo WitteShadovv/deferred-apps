@@ -273,6 +273,43 @@ let
       launched "a b c"
     '';
 
+  mkStdinCheck =
+    name: drv:
+    mkRuntimeCheck name drv ''
+      # Every command of Nix and notify-send tries to read the input
+      for fake in fakes/*; do
+        { head -n 1 "$fake"; echo 'cat >> stolen'; tail -n +2 "$fake"; } > tmp-fake
+        cat tmp-fake > "$fake"
+      done
+      launch_with_input() {
+        status=0
+        : > "$CALLS"
+        printf 'one\ntwo' | ./wrapper > stdout 2> stderr || status=$?
+        [ "$status" = 0 ] || fail "wrapper exited with $status"
+        [ "$(cat stdout)" = "$(printf 'read: one\ntwo')" ] || fail "the app did not get its input"
+        [ ! -s stolen ] || fail "something else read the input"
+      }
+      # The app prints what it reads
+      printf '#!%s\nprintf "read: "; cat\n' "$BASH" > app
+      export APP="$PWD/app"
+      install_fake() {
+        mkdir -p "$1/bin"
+        for name in fake hello; do
+          install -m 755 "$APP" "$1/bin/$name"
+        done
+        echo "$1" >> "$VALID"
+      }
+      export -f install_fake
+
+      launch_with_input # downloads
+      [ -e check-input ] && [ ! -s check-input ] || fail "the check read the input"
+      [ "$(downloads)" = 1 ] || fail "should download"
+      launch_with_input # is there already
+      rm -rf "$XDG_RUNTIME_DIR"/* "$ROOTS"
+      launch_with_input # asks Nix and adds the root again
+      [ "$(downloads)" = 0 ] || fail "should not download again"
+    '';
+
   mkShellcheck =
     name: drv:
     pkgs.runCommand "check-${name}" { nativeBuildInputs = [ pkgs.shellcheck-minimal ]; } ''
@@ -485,7 +522,30 @@ in
         FAKE_REFUSED=1 launch
         launched ""
         [ ! -s stderr ] || fail "should be quiet"
+        ! called notify-send || fail "should not notify"
+        [ "$(downloads)" = 0 ] || fail "should not download"
       '';
+
+  # What Nix says about a valid package: it runs, nothing is downloaded
+  wrapper-valid-present = mkRuntimeCheck "wrapper-valid-present" (packageApp { }) ''
+    install_fake "$STORE/fake-out"
+    launch
+    launched ""
+    called "nix-store --check-validity $STORE/fake-out" || fail "should ask Nix"
+    [ "$(downloads)" = 0 ] || fail "should not download"
+    [ ! -s stderr ] || fail "should be quiet"
+  '';
+
+  # What the app reads from its standard input must still be there, in every way
+  # to get to the app
+  wrapper-stdin-package = mkStdinCheck "wrapper-stdin-package" (packageApp {
+    gcRoot = true;
+    preDownloadCheck = "cat > check-input";
+  });
+  wrapper-stdin-pname = mkStdinCheck "wrapper-stdin-pname" (pnameApp {
+    gcRoot = true;
+    preDownloadCheck = "cat > check-input";
+  });
 
   # Two launches at once: one download, both start the app
   wrapper-parallel = mkRuntimeCheck "wrapper-parallel" (packageApp { gcRoot = true; }) ''
@@ -936,9 +996,9 @@ in
         unset XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR NIX_BUILD_TOP
         mkdir -p "$HOME" flake
         # Nix sees no network here and would not ask any cache by itself
-        settings="experimental-features = nix-command flakes
+        # A stock configuration does not have the features that flakes need
+        settings="experimental-features =
         substitute = true
-        accept-flake-config = true
         sandbox = false
         require-sigs = false
         build-users-group ="
@@ -967,9 +1027,14 @@ in
         }
         EOF
 
+        # The user has agreed to use the cache of the flake
+        mkdir -p "$HOME/.local/share/nix"
+        echo '{"extra-substituters":{"file:///build/cache":true}}' > "$HOME/.local/share/nix/trusted-settings.json"
+
         # Fill the cache of the flake, then forget the package
-        path=$(nix build path:/build/flake#hello --no-link --print-out-paths)
-        nix copy --to file:///build/cache "$path"
+        ! nix build path:/build/flake#hello --dry-run 2> log || fail "flakes should be off here"
+        path=$(nix build --extra-experimental-features "nix-command flakes" path:/build/flake#hello --no-link --print-out-paths)
+        nix copy --extra-experimental-features nix-command --to file:///build/cache "$path"
         nix-store --delete "$path"
         touch no-builds
 

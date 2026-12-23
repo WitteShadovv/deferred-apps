@@ -388,7 +388,7 @@ is_present() {
     fi
   fi
 
-  if answer=$(LC_ALL=C nix-store --check-validity "$@" 2>&1); then
+  if answer=$(LC_ALL=C nix-store --check-validity "$@" 2>&1 </dev/null); then
     ROOT_UNKNOWN=1
     if [ -n "$identity" ]; then
       (umask 077 && mkdir -p "$SESSION_DIR" && echo "$identity" >"$stamp") 2>/dev/null || true
@@ -469,7 +469,7 @@ ensure_gc_root() {
     return 0
   fi
   if ! mkdir -p "$GC_ROOT_DIR" ||
-    ! nix-store --add-root "$GC_ROOT_DIR/$PNAME" --indirect -r "$@" >/dev/null; then
+    ! nix-store --add-root "$GC_ROOT_DIR/$PNAME" --indirect -r "$@" >/dev/null </dev/null; then
     warn_no_gc_root
   fi
 }
@@ -492,13 +492,23 @@ make_temp_roots() {
 
 CHECK_PASSED=""
 
+# Run a command with the terminal as its input. Any other input is meant for the
+# app, so the command must not read it.
+without_app_input() {
+  if [ -t 0 ]; then
+    "$@"
+  else
+    "$@" </dev/null
+  fi
+}
+
 # The command of the user decides if a download may start now
 run_pre_download_check() {
   if [ -z "$PRE_DOWNLOAD_CHECK" ] || [ -n "$CHECK_PASSED" ]; then
     return 0
   fi
   DEFERRED_APP_NAME="$PNAME" DEFERRED_APP_PATH="${OUT_PATHS[0]:-}" \
-    run_child unlocked /bin/sh -c "$PRE_DOWNLOAD_CHECK" >&2 ||
+    without_app_input run_child unlocked /bin/sh -c "$PRE_DOWNLOAD_CHECK" >&2 ||
     die "{app} was not downloaded: the check before downloads failed."
   CHECK_PASSED=1
 }
