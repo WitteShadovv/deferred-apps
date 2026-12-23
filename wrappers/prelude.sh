@@ -4,7 +4,7 @@
 #
 #   #!/bin/sh
 #   prelude.sh               this file
-#   NAME="value" ...         the configuration of the app, see `wrapperConfig`
+#   _deferred_NAME="value"   the configuration of the app, see `wrapperConfig`
 #   common.sh                functions shared by both modes
 #   package.sh or pname.sh   the code of the mode, ends by running `main`
 #

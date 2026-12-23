@@ -255,6 +255,46 @@ let
       ${script}
     '';
 
+  # The app and the check before downloads see the environment of the user. The
+  # shell passes a variable on if its name is exported already, so the names in
+  # the wrapper must not be names that a user could have exported.
+  mkEnvironmentCheck =
+    name: drv:
+    mkRuntimeCheck name drv ''
+      printf '#!%s\nenv > seen-by-app\n' "$BASH" > app
+      chmod +x app
+      export APP="$PWD/app"
+      install_fake() {
+        mkdir -p "$1/bin"
+        for name in fake hello; do cp "$APP" "$1/bin/$name"; done
+        echo "$1" >> "$VALID"
+      }
+      export -f install_fake
+
+      # Export every word of the wrapper that could be a variable, except those
+      # that have a meaning for the wrapper, for bash or for this test
+      grep -oE '[A-Za-z_][A-Za-z0-9_]*' wrapper | sort -u | grep -vxE \
+        '_|_deferred_.*|PATH|HOME|XDG_.*|TERM|LC_ALL|IFS|SECONDS|BASH.*|DEFERRED_APPS_OFFLINE' > names
+      for word in DATA_DIR STATE_DIR LOG_FILE ICON EXE; do echo "$word"; done >> names
+      sed 's/.*/&=of the user: &/' names | sort -u > expected
+      [ "$(wc -l < expected)" -gt 100 ] || fail "found too few names"
+      mapfile -t variables < expected
+      expect_unchanged() {
+        sort "$1" > sorted
+        changed=$(grep -vE '^DEFERRED_APP_(NAME|PATH)=' expected | comm -23 - sorted)
+        [ -z "$changed" ] || fail "$1 lacks: $changed"
+      }
+
+      env "''${variables[@]}" ./wrapper 2> stderr || fail "first launch"
+      expect_unchanged seen-by-check
+      expect_unchanged seen-by-app
+      rm seen-by-*
+      env "''${variables[@]}" ./wrapper 2> stderr || fail "second launch"
+      [ ! -e seen-by-check ] || fail "second launch downloaded something"
+      expect_unchanged seen-by-app
+      ! grep -q _deferred_ seen-by-app || fail "the app sees variables of the wrapper"
+    '';
+
   # Checks that hold for both modes
   mkShebangCheck =
     name: drv:
@@ -613,6 +653,17 @@ in
       uninstall
     done
   '';
+
+  wrapper-environment-package = mkEnvironmentCheck "wrapper-environment-package" (packageApp {
+    gcRoot = true;
+    minFreeSpaceMb = 1;
+    preDownloadCheck = "env > seen-by-check";
+  });
+  wrapper-environment-pname = mkEnvironmentCheck "wrapper-environment-pname" (pnameApp {
+    gcRoot = true;
+    minFreeSpaceMb = 1;
+    preDownloadCheck = "env > seen-by-check";
+  });
 
   wrapper-no-home = mkRuntimeCheck "wrapper-no-home" (packageApp { gcRoot = true; }) ''
     unset HOME XDG_RUNTIME_DIR

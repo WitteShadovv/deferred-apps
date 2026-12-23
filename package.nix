@@ -764,7 +764,8 @@ let
 
       # The scripts live in ./wrappers, see ./wrappers/prelude.sh for how the
       # parts fit together. Everything the scripts need to know is passed as a
-      # shell variable; to add an option, add a variable here.
+      # shell variable; to add an option, add a variable here. The scripts see it
+      # with the prefix _deferred_, see ./wrappers/common.sh.
       # Unlike the other values, preDownloadCheck may refer to store paths. They
       # become dependencies of the wrapper.
       wrapperConfig = {
@@ -806,7 +807,10 @@ let
         lib.concatStringsSep "\n" [
           "#!/bin/sh"
           (builtins.readFile ./wrappers/prelude.sh)
-          (lib.concatLines (lib.mapAttrsToList toShellAssignment wrapperConfig) + ''ICON="@icon@"'' + "\n")
+          (lib.concatLines (
+            lib.mapAttrsToList (name: toShellAssignment "_deferred_${name}") wrapperConfig
+            ++ [ ''_deferred_ICON="@icon@"'' ]
+          ))
           (builtins.readFile ./wrappers/common.sh)
           (builtins.readFile (if hasPackage then ./wrappers/package.sh else ./wrappers/pname.sh))
         ]

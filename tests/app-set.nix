@@ -243,7 +243,7 @@ in
       };
       apps.apps = [ "hello" ];
       values = script: lib.filter (lib.hasInfix "=") (lib.splitString "\n" script);
-      has = script: lib.all (line: lib.elem line (values script));
+      has = script: lib.all (line: lib.elem "_deferred_${line}" (values script));
     in
     mkCheck "app-set-download-options" (
       has (scriptOf apps) [
