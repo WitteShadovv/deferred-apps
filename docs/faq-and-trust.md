@@ -173,6 +173,7 @@ What stays is not ours: settings and files the apps wrote to your home folder, i
 ## Project status
 
 - **One maintainer.** The first release was on 2025-12-25, the latest, v0.3.0, on 2025-12-28. The version number is below 1.0, and options can still change.
+- **AI help.** Much of the v0.4.0 code, tests and documentation was written with AI agents. I decide what goes in.
 - **We do not know how many people use it.** It collects no data.
 - **Tested automatically:** the CI of v0.3.0 covers evaluation and the generated files on x86_64. The CI of the development branch, which becomes v0.4.0, covers them on x86_64 and aarch64, each with nixos-unstable and with the stable NixOS release. On x86_64 it also boots virtual machines in which wrappers download and start small test programs. A separate workflow tests the flatnix option. The [Actions tab](https://github.com/WitteShadovv/deferred-apps/actions) shows the current results.
 - **Recorded for real with one app:** the first launch of Pinta 3.1.2 from cache.nixos.org, with [a version between v0.3.0 and v0.4.0](media/README.md#about-the-current-recording), in a virtual machine with Xfce. The fastest of our recordings took 13 seconds for 34 MB; the slowest, on an overloaded machine, took 80.

@@ -309,6 +309,8 @@ Questions and problems: [SUPPORT.md](SUPPORT.md). Bug reports and pull requests 
 
 Icons come from the [Papirus icon theme](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme) by default.
 
+Much of the v0.4.0 code, tests and documentation was written with AI agents. I decide what goes in.
+
 ## License
 
 GNU General Public License, version 3 or any later version ([GPL-3.0-or-later](LICENSE)). This applies to the current code and to v0.4.0. **Releases up to v0.3.0, which the examples above use, are under the GNU Affero General Public License**; see the `LICENSE` file in each tag.
