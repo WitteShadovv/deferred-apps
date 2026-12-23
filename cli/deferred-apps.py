@@ -75,7 +75,9 @@ def clean(text):
     """Make text safe for a terminal: escape control and invisible characters."""
     text = ANSI_RE.sub("", str(text))
     return "".join(
-        c if c.isprintable() else c.encode("unicode_escape", "backslashreplace").decode()
+        c
+        if c.isprintable()
+        else c.encode("unicode_escape", "backslashreplace").decode()
         for c in text
     )
 
@@ -144,10 +146,12 @@ def parse_manifest(data, file_name):
     except (ValueError, RecursionError) as error:
         raise ValueError(f"not valid JSON ({error})") from None
     if not isinstance(raw, dict):
-        raise ValueError("not a JSON object")
+        raise ValueError("not a JSON object")  # noqa: TRY004
     schema = raw.get("schema")
     if type(schema) is not int or schema != MANIFEST_SCHEMA:
-        raise ValueError(f"schema {str(schema)[:20]} is not supported, expected {MANIFEST_SCHEMA}")
+        raise ValueError(
+            f"schema {str(schema)[:20]} is not supported, expected {MANIFEST_SCHEMA}"
+        )
 
     def text(key, pattern=None, required=False):
         value = raw.get(key)
@@ -170,7 +174,7 @@ def parse_manifest(data, file_name):
         raise ValueError("'name' does not match the file name")
     mode = raw.get("mode")
     if mode not in ("package", "pname"):
-        raise ValueError("'mode' must be \"package\" or \"pname\"")
+        raise ValueError('\'mode\' must be "package" or "pname"')
     is_package = mode == "package"
 
     drv_path = text("drvPath", STORE_PATH_RE)
@@ -359,15 +363,21 @@ class Nix:
                 check=False,
             )
         except subprocess.TimeoutExpired:
-            return subprocess.CompletedProcess(command, 124, "", "error: no answer in time")
+            return subprocess.CompletedProcess(
+                command, 124, "", "error: no answer in time"
+            )
         except OSError as error:
-            raise CliError(f"cannot run {tool}: {error.strerror}", EXIT_NO_NIX) from None
+            raise CliError(
+                f"cannot run {tool}: {error.strerror}", EXIT_NO_NIX
+            ) from None
 
     def query(self, *args, timeout=None):
         """Lines printed by a nix-store command that only reads the local store."""
         result = self.run("nix-store", *args, timeout=timeout)
         if result.returncode != 0:
-            raise CliError(f"nix-store failed: {error_summary(result.stderr)}", EXIT_NO_NIX)
+            raise CliError(
+                f"nix-store failed: {error_summary(result.stderr)}", EXIT_NO_NIX
+            )
         return result.stdout.splitlines()
 
     def invalid(self, paths, timeout=None):
@@ -376,7 +386,9 @@ class Nix:
         missing = set()
         for part in chunks(sorted(set(paths))):
             missing.update(
-                self.query("--check-validity", "--print-invalid", *part, timeout=timeout)
+                self.query(
+                    "--check-validity", "--print-invalid", *part, timeout=timeout
+                )
             )
         return missing
 
@@ -392,7 +404,9 @@ class Nix:
     def evaluate(self, app, online=False):
         """Find the store paths of an app without downloading the package."""
         if app.mode == "package":
-            return Evaluation([app.out_path], drv_paths=[app.drv_path] if app.drv_path else [])
+            return Evaluation(
+                [app.out_path], drv_paths=[app.drv_path] if app.drv_path else []
+            )
         key = (app.installable, online)
         if key not in self.evaluations:
             self.evaluations[key] = self.evaluate_flake(app, online)
@@ -420,7 +434,8 @@ class Nix:
         except (ValueError, TypeError, KeyError, AttributeError):
             paths = drv_paths = []
         if not paths or not all(
-            isinstance(path, str) and STORE_PATH_RE.fullmatch(path) for path in paths + drv_paths
+            isinstance(path, str) and STORE_PATH_RE.fullmatch(path)
+            for path in paths + drv_paths
         ):
             return Evaluation(None, "Nix did not print the store paths")
         return Evaluation(paths, None, drv_paths, impure)
@@ -435,7 +450,12 @@ class Nix:
                 for line in output.splitlines()
                 if line.startswith(("warning:", "error:")) and "http" in line
             ]
-            return None, None, False, clean(problems[-1])[:300] if problems else "in no cache"
+            return (
+                None,
+                None,
+                False,
+                clean(problems[-1])[:300] if problems else "in no cache",
+            )
         builds = "will be built" in output
         match = FETCHED_RE.search(output)
         if match:
@@ -478,7 +498,9 @@ def open_gc_root_dir():
     except FileNotFoundError:
         return None
     except OSError as error:
-        raise CliError(f"cannot use {gc_root_dir()} as a directory: {error.strerror}") from None
+        raise CliError(
+            f"cannot use {gc_root_dir()} as a directory: {error.strerror}"
+        ) from None
 
 
 def registered_links(names):
@@ -528,7 +550,10 @@ def scan_roots():
 
 def root_belongs_to(root_name, app_name):
     # Nix names the roots of several outputs <name>, <name>-2, ...
-    return re.fullmatch(re.escape(app_name) + r"(-([2-9]|[1-9][0-9]+))?", root_name) is not None
+    return (
+        re.fullmatch(re.escape(app_name) + r"(-([2-9]|[1-9][0-9]+))?", root_name)
+        is not None
+    )
 
 
 def root_owner(root_name, apps):
@@ -608,7 +633,9 @@ def cmd_status(args):
                 "mode": app.mode,
                 "state": state,
                 "protected": state == "downloaded"
-                and is_protected(evaluation.paths, roots_of(app, roots, manifests.apps)),
+                and is_protected(
+                    evaluation.paths, roots_of(app, roots, manifests.apps)
+                ),
                 "gcRoot": app.gc_root,
                 "diskSize": None,
                 "storePaths": evaluation.paths or [],
@@ -627,7 +654,9 @@ def cmd_status(args):
     total = sum(sizes.values())
 
     if args.json:
-        print_json({"apps": entries, "totalDiskSize": total, "problems": manifests.problems})
+        print_json(
+            {"apps": entries, "totalDiskSize": total, "problems": manifests.problems}
+        )
         return EXIT_OK
     if entries:
         rows = []
@@ -639,7 +668,9 @@ def cmd_status(args):
         print_table(["NAME", "STATE", "ON DISK"], rows)
         if closures:
             say()
-            say(f"Together {human_size(total)}. Sizes include dependencies, which apps can share.")
+            say(
+                f"Together {human_size(total)}. Sizes include dependencies, which apps can share."
+            )
         for entry in entries:
             if entry["reason"]:
                 warn(f"{entry['name']}: {entry['reason']}")
@@ -754,7 +785,9 @@ def fetch_app(nix, app, manifests):
         if app.mode == "package":
             result = nix.run("nix-store", "-r", app.out_path, show_errors=True)
             if result.returncode != 0 and app.drv_path and os.path.isfile(app.drv_path):
-                result = nix.run("nix-store", "--realise", app.drv_path, show_errors=True)
+                result = nix.run(
+                    "nix-store", "--realise", app.drv_path, show_errors=True
+                )
         else:
             impure = ["--impure"] if evaluation.impure else []
             result = nix.run(
@@ -772,10 +805,18 @@ def fetch_app(nix, app, manifests):
             try:
                 os.makedirs(gc_root_dir(), exist_ok=True)
             except OSError as error:
-                raise CliError(f"cannot create {gc_root_dir()}: {error.strerror}") from None
+                raise CliError(
+                    f"cannot create {gc_root_dir()}: {error.strerror}"
+                ) from None
             root = os.path.join(gc_root_dir(), app.name)
             result = nix.run(
-                "nix-store", "--add-root", root, "--indirect", "-r", *paths, show_errors=True
+                "nix-store",
+                "--add-root",
+                root,
+                "--indirect",
+                "-r",
+                *paths,
+                show_errors=True,
             )
             if result.returncode != 0:
                 raise CliError("downloaded, but the GC root could not be created")
@@ -796,7 +837,9 @@ def cmd_fetch(args):
                 raise
             warn(f"{app.name}: {error}")
             failed.append(app.name)
-    unprotected = [app.name for app in apps if not app.gc_root and app.name not in failed]
+    unprotected = [
+        app.name for app in apps if not app.gc_root and app.name not in failed
+    ]
     if unprotected:
         warn(
             f"the next garbage collection can remove {', '.join(unprotected)}. "
@@ -810,7 +853,9 @@ def cmd_fetch(args):
 
 def confirm(question):
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        raise CliError("nothing was removed. Add --yes to remove these links.", EXIT_USAGE)
+        raise CliError(
+            "nothing was removed. Add --yes to remove these links.", EXIT_USAGE
+        )
     try:
         return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
     except EOFError:
@@ -824,7 +869,9 @@ def cmd_clean(args):
     roots, others = scan_roots()
     if args.stale:
         if manifests.problems or not manifests.apps:
-            warn("some manifests are missing or unusable, so links of unknown apps are kept")
+            warn(
+                "some manifests are missing or unusable, so links of unknown apps are kept"
+            )
         chosen = stale_roots(manifests, roots, Nix())
     elif args.all:
         chosen = [(root, None) for root in roots]
@@ -878,7 +925,9 @@ def cmd_clean(args):
         os.close(fd)
     if failed:
         return EXIT_FAILED
-    say("Removed. The packages stay until the next garbage collection (nix-collect-garbage).")
+    say(
+        "Removed. The packages stay until the next garbage collection (nix-collect-garbage)."
+    )
     return EXIT_OK
 
 
@@ -896,7 +945,10 @@ def nix_settings(nix):
         result = nix.run("nix", *command, "--json", timeout=30)
         if result.returncode == 0:
             try:
-                return {name: item["value"] for name, item in json.loads(result.stdout).items()}
+                return {
+                    name: item["value"]
+                    for name, item in json.loads(result.stdout).items()
+                }
             except (ValueError, KeyError, TypeError, AttributeError):
                 break
     return {}
@@ -953,12 +1005,24 @@ def cmd_doctor(args):
 
         caches = settings.get("substituters")
         if caches is None:
-            add("caches", "warning", "cannot read the settings of Nix (needs nix-command)")
+            add(
+                "caches",
+                "warning",
+                "cannot read the settings of Nix (needs nix-command)",
+            )
         elif not caches:
-            add("caches", "error", "no binary cache is configured, packages would be built")
+            add(
+                "caches",
+                "error",
+                "no binary cache is configured, packages would be built",
+            )
         elif settings.get("substitute") is False:
             # Nix also turns them off when the computer has no network connection
-            add("caches", "warning", "binary caches are off (no network, or substitute = false)")
+            add(
+                "caches",
+                "warning",
+                "binary caches are off (no network, or substitute = false)",
+            )
         else:
             add("caches", "ok", "configured: " + ", ".join(map(hide_secrets, caches)))
             for cache in caches if args.online else []:
@@ -1028,7 +1092,9 @@ def build_parser():
             name, aliases=aliases, help=text, description=details, allow_abbrev=False
         )
         sub.set_defaults(run=run)
-        sub.add_argument("names", nargs="*", type=app_name, metavar="NAME", help="name of an app")
+        sub.add_argument(
+            "names", nargs="*", type=app_name, metavar="NAME", help="name of an app"
+        )
         return sub
 
     def json_flag(sub):
@@ -1043,7 +1109,9 @@ def build_parser():
         aliases=["list"],
     )
     status.add_argument(
-        "--online", action="store_true", help="let Nix use the network to look up apps by name"
+        "--online",
+        action="store_true",
+        help="let Nix use the network to look up apps by name",
     )
     json_flag(status)
 
@@ -1073,7 +1141,9 @@ def build_parser():
         "packages and never starts a garbage collection.",
     )
     clean_parser.add_argument(
-        "--stale", action="store_true", help="links that are broken, outdated or of removed apps"
+        "--stale",
+        action="store_true",
+        help="links that are broken, outdated or of removed apps",
     )
     clean_parser.add_argument("--all", action="store_true", help="all links")
     clean_parser.add_argument("--yes", "-y", action="store_true", help="do not ask")
@@ -1084,7 +1154,9 @@ def build_parser():
         description="Look for problems with Nix, the manifests and the GC roots.",
         allow_abbrev=False,
     )
-    doctor.add_argument("--online", action="store_true", help="also contact the binary caches")
+    doctor.add_argument(
+        "--online", action="store_true", help="also contact the binary caches"
+    )
     doctor.set_defaults(run=cmd_doctor)
     json_flag(doctor)
     return parser
