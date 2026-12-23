@@ -55,7 +55,7 @@ The test suite is organized in `tests/`.
 | `error.nix` | expected failures and validation errors |
 | `compat.nix` | `default.nix` compatibility checks |
 | `cli-mode.nix` | CLI-only wrappers, `cliPackages`, and `cliApps` |
-| `wrapper.nix` | wrapper scripts run against fake `nix` commands, and shellcheck |
+| `wrapper.nix` | wrapper scripts run against fake `nix` commands and a real Nix, and shellcheck |
 | `wrapper-output.nix` | manifest, desktop entry, icon and commands of a wrapper |
 | `app-set.nix` | how the modules combine the app lists, `extraApps` and global settings |
 | `cli.nix` | the `deferred-apps` command |
@@ -170,7 +170,7 @@ Some important behaviors are not fully covered by `nix flake check`.
 
 `tests/wrapper.nix` runs the wrapper scripts against fake `nix`, `nix-store` and `notify-send` commands, and lints them with shellcheck. The VM tests cover real package mode downloads and GC roots. Manual verification may still be needed for:
 
-- first-launch download flow in pname mode (`nix shell`)
+- first launch of an app given by name, with the real nixpkgs
 - how notifications look
 - real launcher integration in a desktop environment
 
