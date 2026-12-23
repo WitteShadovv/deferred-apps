@@ -1,5 +1,7 @@
 # SELinux and restricted access to the Nix daemon
 
+**Experimental.** The service is tested in virtual machines only, and its options can still change.
+
 Deferred apps are downloaded by the Nix daemon, on behalf of the user who starts
 them. Two kinds of users may not talk to it:
 
