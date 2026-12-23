@@ -30,11 +30,11 @@ These variables change what is recorded:
 
 ## About the current recording
 
-- Recorded on 2026-12-23 at 1120x700, with deferred-apps `2bf0cd8` and nixpkgs `4bd9165a9165`.
-- Pinta 3.1.2 came from cache.nixos.org, not from a local cache: 4 store paths, 34 MB to download and 125 MB unpacked. Pinta also needs GTK and other libraries, which the Xfce desktop already had.
-- This version is older than v0.4.0: the notification does not show the size and the progress yet.
-- The first launch took 13 seconds from Enter to the drawn window, the second one 3 seconds.
-- This was the fastest of the recordings made with this script. The slowest, on a machine overloaded with other work, took 80 seconds for the first launch and 25 for the second. The times depend on the connection and the machine.
-- `record.py` has changed slightly since: it now drops identical frames to save memory and stops the VM when it is terminated.
-- From an empty store, Pinta with all its libraries would be about 286 MB to download.
+- Recorded on 2026-12-23 at 1120x700, with the code that becomes v0.4.0 and the nixpkgs pinned in `flake.lock` (`23bf3288d87f`).
+- Pinta 3.1.2 came from cache.nixos.org, not from a local cache: 40 MB (38.1 MiB) to download. Pinta also needs GTK and other libraries, which the Xfce desktop already had.
+- The first launch took 12 seconds from Enter to the drawn window, the second one 1.3 seconds.
+- This was the fastest of seven recordings. Their first launches took 12 to 44 seconds and the second ones 1.3 to 2.8 seconds. The times depend on the connection and the machine. A recording of an older version on an overloaded machine took 80 and 25 seconds.
+- `notification.png` is a frame of `demo.mp4`, 9.5 seconds after its start. The script saves an earlier moment, before the notification shows the progress.
+- On Xfce the progress is text only. Other desktops may show a bar as well.
+- From an empty store, Pinta with all its libraries would be about 304 MB to download.
 - The animation plays once and stops on the last frame.

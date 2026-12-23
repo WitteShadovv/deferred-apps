@@ -11,9 +11,9 @@ Next to a GNOME-like set of packages, installing Blender adds a 709 MB download.
 
 **The first launch waits for the whole download and needs a network.** v0.3.0 shows no progress meanwhile, v0.4.0 does. After an update to the app or a garbage collection, you wait again. Install the apps you use every week the normal way.
 
-<img src="docs/media/demo.webp" width="880" alt="Screen recording of an Xfce desktop. A terminal shows that the store path of Pinta does not exist. Pinta is started from the application menu, a notification says that it is being downloaded, and its window opens after 13 seconds. Pinta is closed and started again, and the window opens after 3 seconds.">
+<img src="docs/media/demo.webp" width="880" alt="Screen recording of an Xfce desktop. A terminal shows that the store path of Pinta does not exist. Pinta is started from the application menu, a notification shows the download size of 38.1 MiB and the progress in percent, and its window opens after 12 seconds. Pinta is closed and started again, and the window opens after 1 second.">
 
-*Real speed, uncut, recorded in a virtual machine. The first launch of Pinta took 13 seconds including the download, the second one 3 seconds without a download. Only 34 MB had to be downloaded, because the desktop already had most of the libraries; from an empty Nix store it would be about 286 MB. This is the fastest of several runs, a slower connection or machine takes longer. v0.4.0 will also show the size and the progress in the notification. [About the recording](docs/media/README.md#about-the-current-recording)*
+*Real speed, uncut, recorded in a virtual machine with the code that becomes v0.4.0. The first launch of Pinta took 12 seconds including the download, the second one 1 second without a download. Only 40 MB (38.1 MiB) had to be downloaded, because the desktop already had most of the libraries; from an empty Nix store it would be about 304 MB. This is the fastest of seven recordings, the slowest first launch took 44 seconds. v0.3.0 shows neither size nor progress. [About the recording](docs/media/README.md#about-the-current-recording)*
 
 What a rebuild downloads, for three apps:
 
