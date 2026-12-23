@@ -16,6 +16,15 @@ Together 36.3 MiB. Sizes include dependencies, which apps can share.
 the package. Everything else is removed by the next garbage collection, unless
 something else on your system uses it.
 
+## Install
+
+Set `programs.deferredApps.cli.enable = true`, in NixOS or Home Manager. To try it
+without changing your configuration:
+
+```console
+$ nix run github:WitteShadovv/deferred-apps#deferred-apps -- status
+```
+
 ## Commands
 
 | Command | What it does | Network |
@@ -91,11 +100,12 @@ deferred-apps status --json | jq -r '.apps[] | select(.state == "not-downloaded"
 Each launcher ships a manifest, `share/deferred-apps/apps.d/<name>.json`. The
 command reads this directory in, first match wins:
 
-1. every entry of `$XDG_DATA_DIRS`
-2. `/run/current-system/sw`
-3. `/etc/profiles/per-user/$USER`
-4. `~/.nix-profile` and `~/.local/state/nix/profile`
-5. `/nix/var/nix/profiles/default`
+1. `$XDG_DATA_HOME`, or `~/.local/share`
+2. every entry of `$XDG_DATA_DIRS`
+3. `/run/current-system/sw`
+4. `/etc/profiles/per-user/$USER`
+5. `~/.nix-profile` and `~/.local/state/nix/profile`
+6. `/nix/var/nix/profiles/default`
 
 Manifests are treated as untrusted: a manifest with an unexpected name, path or
 flake reference is skipped and reported by `doctor`, and control characters are

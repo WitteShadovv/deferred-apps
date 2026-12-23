@@ -17,6 +17,7 @@ if ! nix-instantiate --eval --strict --expr "
   [
     (deferredApps.mkDeferredApp { pname = \"hello\"; }).drvPath
     (deferredApps.lib.\${builtins.currentSystem}.mkDeferredApp { pname = \"hello\"; }).drvPath
+    deferredApps.packages.\${builtins.currentSystem}.deferred-apps.drvPath
     (builtins.attrNames deferredApps.nixosModules)
     (builtins.attrNames deferredApps.homeManagerModules)
     (builtins.attrNames deferredApps.overlays)

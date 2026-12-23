@@ -215,8 +215,10 @@ def manifest_dirs():
     """Where manifests can be, most important first."""
     home = os.path.expanduser("~")
     user = os.environ.get("USER", "")
+    data_home = os.environ.get("XDG_DATA_HOME") or f"{home}/.local/share"
     state_home = os.environ.get("XDG_STATE_HOME") or f"{home}/.local/state"
-    shares = (os.environ.get("XDG_DATA_DIRS") or "").split(":")
+    shares = [data_home]
+    shares += (os.environ.get("XDG_DATA_DIRS") or "").split(":")
     shares.append("/run/current-system/sw/share")
     if NAME_RE.fullmatch(user):
         shares.append(f"/etc/profiles/per-user/{user}/share")

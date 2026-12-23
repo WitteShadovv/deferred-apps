@@ -79,7 +79,8 @@
       # =======================================================================
       # Overlay
       # =======================================================================
-      # Adds `pkgs.deferredApps` with mkDeferredApp and mkDeferredApps functions
+      # Adds `pkgs.deferredApps` with mkDeferredApp and mkDeferredApps functions,
+      # and `pkgs.deferred-apps`, the command to manage deferred apps
       #
       # Usage:
       #   nixpkgs.overlays = [ deferred-apps.overlays.default ];
@@ -90,9 +91,21 @@
       overlays = {
         deferredApps = final: _prev: {
           deferredApps = mkLib final;
+          deferred-apps = final.callPackage ./cli { };
         };
         default = self.overlays.deferredApps;
       };
+
+      # =======================================================================
+      # Packages
+      # =======================================================================
+      # The command to see and manage deferred apps, see docs/cli.md
+      #
+      #   nix run github:WitteShadovv/deferred-apps#deferred-apps -- status
+      #
+      packages = forAllSystems (system: {
+        deferred-apps = nixpkgs.legacyPackages.${system}.callPackage ./cli { };
+      });
 
       # =======================================================================
       # Library

@@ -45,6 +45,7 @@
           pkgs = final;
           inherit (final) lib;
         };
+        deferred-apps = final.callPackage ./cli { };
       };
     in
     {
@@ -62,6 +63,11 @@
       overlays = {
         deferredApps = overlayImpl;
         default = overlayImpl;
+      };
+
+      # The command to see and manage deferred apps
+      packages = {
+        ${pkgs.stdenv.hostPlatform.system}.deferred-apps = pkgs.callPackage ./cli { };
       };
 
       # Library functions for direct use

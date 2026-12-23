@@ -359,6 +359,14 @@ in
         env -u XDG_DATA_DIRS deferred-apps __names > stdout
         [ "$(wc -l < stdout)" = 3 ] || fail "~/.nix-profile is not searched"
         rm "$HOME/.nix-profile/share"
+
+        # Home Manager as a NixOS module puts them here
+        mkdir -p "$HOME/.local/share"
+        ln -s ${profile}/share/deferred-apps "$HOME/.local/share/deferred-apps"
+        XDG_DATA_DIRS=/missing run status --json
+        json '.apps | length == 3'
+        rm "$HOME/.local/share/deferred-apps"
+
         XDG_DATA_DIRS=/missing run status --json
         expect 0
         json '.apps == []'
