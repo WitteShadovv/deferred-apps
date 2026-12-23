@@ -332,6 +332,22 @@ in
     })
   );
 
+  # A string that mentions the app and another package keeps the other one
+  flatnix-recipe-keeps-dependencies = mkCheck "flatnix-recipe-keeps-dependencies" (
+    let
+      recipe = mkRecipe {
+        wrapped = stub.wrap {
+          spec.environment.XDG_DATA_DIRS = "${app}/share:${pkgs.hello}/share";
+        } app;
+      };
+      context = builtins.getContext recipe.recipe;
+      plain = builtins.unsafeDiscardStringContext;
+    in
+    context ? ${plain pkgs.hello.drvPath}
+    && !(context ? ${plain app.drvPath})
+    && lib.hasInfix (plain "${app}/share:${pkgs.hello}/share") (plain recipe.recipe)
+  );
+
   # Neither the app nor any .drv, but flatnix's tools
   flatnix-recipe-closure =
     mkClosureCheck "flatnix-recipe-closure"

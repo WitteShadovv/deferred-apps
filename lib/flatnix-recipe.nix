@@ -97,8 +97,17 @@ let
       # else stays, so flatnix's tools are on the system before first launch.
       outputPaths = spec.package.outputs;
       appContext = lib.foldl' (acc: p: acc // builtins.getContext p) { } (lib.attrValues outputPaths);
-      isApp = s: builtins.intersectAttrs appContext (builtins.getContext s) != { };
-      recipeAttrs = mapStrings (s: if isApp s then plain s else s) wrapped.drvAttrs;
+      # One string can mention the app and something else, for example a search path
+      dropApp =
+        s:
+        let
+          context = builtins.getContext s;
+        in
+        if builtins.intersectAttrs appContext context == { } then
+          s
+        else
+          builtins.appendContext (plain s) (removeAttrs context (lib.attrNames appContext));
+      recipeAttrs = mapStrings dropApp wrapped.drvAttrs;
 
       # An output that nothing downloads, for example "''${pkgs.app.dev}" in a
       # setting of the app, would be missing when the wrapper is built

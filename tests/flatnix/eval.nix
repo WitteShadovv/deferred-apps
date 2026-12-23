@@ -128,6 +128,29 @@ in
   nixos-closure = closureCheck "nixos-closure" (map (find onNixos) appNames) apps;
   home-manager-closure = closureCheck "home-manager-closure" (map (find inHome) appNames) apps;
 
+  # A setting that mentions the app and another package: only the app is left out
+  keeps-dependencies =
+    let
+      c = nixos {
+        imports = [ recipeOn ];
+        programs.deferredApps.packages = [ pkgs.gnome-calculator ];
+        security.flatnix.apps.gnome-calculator.environment.XDG_DATA_DIRS =
+          "${pkgs.gnome-calculator}/share:${pkgs.hello}/share";
+      };
+      launcher = find c "gnome-calculator";
+    in
+    pkgs.runCommand "check-keeps-dependencies"
+      {
+        inherit (closureCheck "keeps-dependencies-closure" [ launcher ] [ pkgs.gnome-calculator ])
+          exportReferencesGraph
+          ;
+        without = closureCheck "keeps-dependencies-closure" [ launcher ] [ pkgs.gnome-calculator ];
+      }
+      ''
+        grep -qF ${builtins.unsafeDiscardStringContext "${pkgs.hello}"} closure
+        touch $out
+      '';
+
   refuses-fhs = check "refuses-fhs" (
     !installs (nixos {
       imports = [ recipeOn ];
