@@ -248,29 +248,28 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable (
-    lib.mkMerge [
-      {
-        warnings = lib.optional (flatnixOn && !recipeMode && broken ++ unsandboxed != [ ]) guardWarning;
+  # Without flatnix there is nothing to say: recipe mode then fails in
+  # finishLauncher
+  config = lib.optionalAttrs hasFlatnix (
+    lib.mkIf cfg.enable {
+      security.flatnix.exclude = lib.mkIf recipeMode managedNames;
 
-        assertions = lib.optionals recipeMode [
-          {
-            assertion = flatnixOn;
-            message = needsFlatnix;
-          }
-          {
-            assertion = !flatnixOn || unprotected == [ ];
-            message = ''
-              programs.deferredApps: these launchers would start their app without a
-              sandbox, because flatnix leaves them alone and they have no recipe:
-                ${lib.concatMapStringsSep "\n  " (p: p.name) unprotected}
-              Declare them in programs.deferredApps only, or rename them.'';
-          }
-        ];
-      }
-      (lib.optionalAttrs hasFlatnix {
-        security.flatnix.exclude = lib.mkIf recipeMode managedNames;
-      })
-    ]
+      warnings = lib.optional (flatnixOn && !recipeMode && broken ++ unsandboxed != [ ]) guardWarning;
+
+      assertions = lib.optionals recipeMode [
+        {
+          assertion = flatnixOn;
+          message = needsFlatnix;
+        }
+        {
+          assertion = !flatnixOn || unprotected == [ ];
+          message = ''
+            programs.deferredApps: these launchers would start their app without a
+            sandbox, because flatnix leaves them alone and they have no recipe:
+              ${lib.concatMapStringsSep "\n  " (p: p.name) unprotected}
+            Declare them in programs.deferredApps only, or rename them.'';
+        }
+      ];
+    }
   );
 }
