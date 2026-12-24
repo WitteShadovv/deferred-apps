@@ -265,10 +265,11 @@ answer_click() {
         >>"${_deferred_LOCK_FILE%.lock}.download"; } 2>/dev/null || true
     fi
   fi
+  [ -z "$_deferred_UNPACKING" ] || title="Still unpacking: {app}"
   # It only asks if the download took long and the desktop has buttons
   [ "$_deferred_RUNNING_KIND" != ask ] || end="When it is ready, it opens or a notification asks you."
   case "$_deferred_RUNNING_PHASE" in
-    prepare) title="The download is starting: {app}" ;;
+    prepare) [ -n "$_deferred_UNPACKING" ] || title="The download is starting: {app}" ;;
     question)
       title="Waiting for your answer: {app}"
       body="A dialog or a terminal asks if it may be downloaded. "

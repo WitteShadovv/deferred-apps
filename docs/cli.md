@@ -24,6 +24,10 @@ The experimental options add these states:
 | `1.0 in use, update to 2.0 is downloading` | [`updates = "background"`](options.md#updates-in-the-background): the version you used last is still there, and starts until the update is |
 | `1.0 in use, update to 2.0 missing for 3 days, the last download failed` | The same, but nothing is downloading it now. The next launch tries again. |
 
+Apps in [`keepCompressed`](options.md#compressed-copies) also show `compressed copy
+ready` or `compressed copy missing`. The size in the table is that of the unpacked
+app, without the copy.
+
 [Folders that download themselves](deferred-folders.md) (v0.4.0, NixOS) have a table
 of their own, unless you give names of apps:
 
@@ -56,7 +60,7 @@ $ nix run github:WitteShadovv/deferred-apps#deferred-apps -- status
 | `savings [NAME...] [--json]` | What deferring your installed apps would free. Needs v0.4.0. | no, unless `--check-cache` |
 | `fetch NAME...\|--all` | Downloads apps now, for example before a trip. Creates the GC root of apps with `gcRoot = true` or `keepFor`. | yes |
 | `stop NAME...\|--all` | Stops downloads that were started by opening an app. Needs v0.4.0. | no |
-| `clean NAME...\|--stale\|--all` | Removes GC root links. | no |
+| `clean NAME...\|--stale\|--all` | Removes GC root links. Does not touch compressed copies. | no |
 | `rescue FLAKE#NAME` | Builds your system without the one app that fails to build. Needs v0.4.0. | yes |
 | `doctor [--json]` | Looks for problems with Nix, the manifests and the GC roots. | no, unless `--online` |
 | `doctor NAME... [--json]` | Says why an app is not in the menu, and why its last start from the menu failed. Needs v0.4.0. | no |
@@ -221,8 +225,9 @@ Nix refuses the package because it is marked as broken, insecure or unfree.
   refreshes it.
 - Nix reports download sizes rounded. For an app that `must be built`, the build
   can download more than shown, such as an installer of the vendor.
-- `fetch` always downloads. The options `confirmDownload` and `minFreeSpaceMb`
-  are only about launches.
+- `fetch` unpacks the compressed copy of an app in `keepCompressed` if it is ready, and
+  downloads otherwise. The options `confirmDownload` and `minFreeSpaceMb` are only about
+  launches.
 - An app fetched without `gcRoot = true` or `keepFor` is only there until the next garbage
   collection.
 - Launchers from v0.3.0 and older have no manifest and are not seen: `status` then
@@ -253,7 +258,8 @@ without a new number. Sizes are in bytes, unknown values are `null`.
   `version`, `missingSince` in seconds since 1970, and `failure`, the reason if the
   last download failed),
   `protected`, `protectedUntil` (with `keepFor`, in seconds since 1970; v0.4.0),
-  `gcRoot`, `diskSize`, `storePaths`, `installable`, `exe`,
+  `gcRoot`, `compressedCopy` (`ready`, `missing`, or `null` without `keepCompressed`;
+  v0.4.0), `diskSize`, `storePaths`, `installable`, `exe`,
   `desktopId`, `cliOnly`, `manifest` and `reason` (why the state is unknown).
   Each folder has `name`, `path`, `state` (`downloaded`, `not-downloaded`),
   `download` (`downloading`, `failed` or `null`), `update` (`waiting` or `null`),

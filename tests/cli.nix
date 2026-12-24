@@ -152,6 +152,7 @@ let
       case "$1" in
         --version) echo "nix-store (Nix) 2.99"; exit ;;
         --add-root) root="$2"; shift ;;
+        --option) copy=1; shift 2 ;;
         --print-invalid|--indirect|-q) ;;
         --dry-run|--size|-qR|--check-validity) mode="$1" ;;
         -r|--realise) mode="''${mode:--r}" ;;
@@ -183,7 +184,7 @@ let
         n=1
         for p in "''${paths[@]}"; do
           if ! grep -qxF "$p" "$VALID"; then
-            grep -qxF "$p" "$CACHED" || { echo "error: not in a cache" >&2; exit 1; }
+            [ -n "''${copy:-}" ] || grep -qxF "$p" "$CACHED" || { echo "error: not in a cache" >&2; exit 1; }
             echo "$p" >> "$VALID"
           fi
           if [ -n "$root" ]; then
@@ -317,6 +318,42 @@ in
     ];
   };
 
+  # keepCompressed: the marker of the service says if the app can be unpacked
+  cli-compressed =
+    mkCliCheck "cli-compressed"
+      {
+        profiles = [
+          (mkProfile [
+            { compressedCopy = "/tmp/deferred-apps-archives/ready/${baseNameOf paths.ALPHA}"; }
+            {
+              name = "beta";
+              outPath = paths.BETA;
+            }
+          ])
+        ];
+      }
+      ''
+        run status
+        expect 0
+        grep -Eq '^alpha +not downloaded, compressed copy missing +-$' stdout || fail "alpha"
+        grep -Eq '^beta +not downloaded +-$' stdout || fail "beta"
+        run doctor
+        grep -q "no compressed copy yet of alpha, see:" stdout || fail "doctor"
+
+        mkdir -p /tmp/deferred-apps-archives/ready
+        touch /tmp/deferred-apps-archives/ready/${baseNameOf paths.ALPHA}
+        run status --json
+        json '[.apps[].compressedCopy] == ["ready", null]'
+        run doctor
+        grep -q "compressed copies of 1 app(s) are ready" stdout || fail "doctor"
+        run fetch alpha
+        expect 0
+        called "-r $ALPHA --option substituters file:///tmp/deferred-apps-archives" || fail "should unpack"
+        ! grep -q "alpha: downloading" stdout || fail "it was unpacked"
+        run status alpha
+        grep -Eq '^alpha +downloaded, compressed copy ready' stdout || fail "alpha"
+      '';
+
   cli-status = mkCliCheck "cli-status" { } ''
     run status
     expect 0
@@ -341,7 +378,7 @@ in
     expect 0
     json '.schema == 1 and .totalDiskSize == 2097152 and .problems == []'
     json '.apps | length == 1'
-    json '.apps[0] | keys == ["cliOnly","desktopId","diskSize","displayName","exe","gcRoot",
+    json '.apps[0] | keys == ["cliOnly","compressedCopy","desktopId","diskSize","displayName","exe","gcRoot",
       "installable","manifest","mode","name","protected","protectedUntil","reason","state","storePaths","update"]'
     json '.apps[0] | .state == "downloaded" and .protected and .diskSize == 2097152'
     json '.apps[0].protectedUntil == null and .folders == []'

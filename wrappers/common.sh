@@ -43,6 +43,8 @@ _deferred_ROOT_NAME="$_deferred_PNAME" # name of the final GC root
 _deferred_STILL_USED=""       # set while an update is downloaded behind the app, see update.sh
 _deferred_OLD_STARTS=""       # the old version starts instead of an update, see update.sh
 _deferred_TOO_OLD=""          # why the version that is there does not start, see update.sh
+_deferred_UNPACKING=""        # the app comes from this computer, see archive.sh
+_deferred_NIX_OPTIONS=()      # settings for that
 
 # ----------------------------------------------------------------------------
 # Messages
@@ -493,6 +495,12 @@ run_nix() {
 _deferred_ON_SLOW="" # function that run_nix calls once if Nix is silent for 3 seconds
 
 show_size() {
+  if [ -n "$_deferred_UNPACKING" ]; then
+    say "Unpacking $_deferred_PNAME: $_deferred_UNPACKED_SIZE"
+    # Nothing is downloaded, so later messages must not mention a download
+    _deferred_DOWNLOAD_SIZE=""
+    return 0
+  fi
   say "Downloading $_deferred_PNAME: $_deferred_DOWNLOAD_SIZE ($_deferred_UNPACKED_SIZE unpacked)"
   update_notification "$_deferred_SIZE_URGENCY" "$_deferred_NOTIFICATION_TITLE" \
     "$_deferred_NOTIFICATION_BODY"$'\n'"Download size: $_deferred_DOWNLOAD_SIZE"
@@ -533,7 +541,9 @@ show_progress() {
 show_stall() {
   local text="No progress for $_deferred_STALL_AFTER seconds, still trying. If this goes on, check your network."
   # A build can also be the download of a file from the maker of the app
-  if [ -n "$_deferred_BUILDING" ]; then
+  if [ -n "$_deferred_UNPACKING" ]; then
+    text="No progress for $_deferred_STALL_AFTER seconds, still unpacking. The disk may be busy."
+  elif [ -n "$_deferred_BUILDING" ]; then
     text="Nix is building it on this computer or gets files for that. This can take long."
   elif [ "$_deferred_PERCENT" -gt 0 ]; then
     text="$_deferred_PERCENT% done. $text"
@@ -700,7 +710,8 @@ to_mib() {
 }
 
 check_free_space() {
-  local free
+  local free verb=downloaded
+  [ -z "$_deferred_UNPACKING" ] || verb=unpacked
   [ "$_deferred_MIN_FREE_SPACE_MB" -gt 0 ] || return 0
   free=$(df -Pk "${_deferred_OUT_PATHS[0]%/*}" 2>/dev/null | {
     read -r _
@@ -708,7 +719,7 @@ check_free_space() {
   }) || return 0
   if [ $((free - $(to_mib "${_deferred_UNPACKED_SIZE:-0}"))) -lt "$_deferred_MIN_FREE_SPACE_MB" ]; then
     _deferred_CODE="low-space"
-    die "{app} was not downloaded: not enough free disk space." \
+    die "{app} was not $verb: not enough free disk space." \
       "It needs ${_deferred_UNPACKED_SIZE:-an unknown amount}, and $free MiB are free.
 The option minFreeSpaceMb keeps $_deferred_MIN_FREE_SPACE_MB MiB free."
   fi
@@ -785,6 +796,10 @@ prepare_download() {
     record_result "unfinished"
     SECONDS=0 # for ask_to_open: the time since the user did something
   fi
+  announce_download
+}
+
+announce_download() {
   # GNOME shows no popup for low urgency, and then a click seems to do nothing. A
   # terminal shows the download itself.
   if has_terminal; then

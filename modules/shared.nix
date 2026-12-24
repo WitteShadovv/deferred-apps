@@ -394,6 +394,10 @@ let
   # Shared Package Building Logic
   # ===========================================================================
 
+  # NixOS only, see ./keep-compressed.nix
+  isKeptCompressed = name: lib.elem name (cfg.keepCompressed or [ ]);
+  archiveDir = "/var/lib/deferred-apps-compressed";
+
   firstNonNull = value: fallback: if value != null then value else fallback;
 
   # The entries of the four lists, with the option they come from
@@ -467,6 +471,7 @@ let
           updates = setting "updates";
           updatesMaxAge = setting "updatesMaxAge";
         }
+        // lib.optionalAttrs (isKeptCompressed app.name) { inherit archiveDir; }
       else
         {
           inherit (app) pname;
@@ -576,6 +581,30 @@ let
             ) launchers.${name}.deferredFlatnixRecipe.appOutputs
           )
         );
+
+  # What the service in ./keep-compressed.nix needs to know
+  compressedCopies = {
+    dir = archiveDir;
+    apps = map (
+      name:
+      let
+        app =
+          finalApps.${name}
+            or (throw "deferred-apps: keepCompressed contains '${name}', but no app has that name. Configured apps: ${lib.concatStringsSep ", " (lib.attrNames finalApps)}");
+      in
+      if !(app ? package) then
+        throw "deferred-apps: keepCompressed needs the exact package of '${name}', but it is configured by name only. Move it from 'apps' to 'packages', or set 'extraApps.${name}.package'."
+      else if launchers.${name} ? deferredFlatnixRecipe then
+        throw "deferred-apps: keepCompressed does not work with flatnix's recipe mode yet. Remove '${name}' from keepCompressed."
+      else
+        {
+          inherit name;
+          inherit (app) minFreeSpaceMb;
+          # Without its context, the path does not pull in the app
+          path = builtins.unsafeDiscardStringContext (lib.getBin app.package).outPath;
+        }
+    ) (lib.unique cfg.keepCompressed);
+  };
 
   # CLI-only apps do not need an icon theme
   hasDesktopApps = lib.any (app: !app.cliOnly) (lib.attrValues finalApps);
@@ -1235,6 +1264,7 @@ in
           # NixOS Configuration
           # -------------------------------------------------------------------------
           {
+            programs.deferredApps = { inherit compressedCopies; };
             # Only evaluated by those who build it
             system.build.deferredApps = allPackages;
 

@@ -1,6 +1,6 @@
 # Options
 
-The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. Some experimental ones are on their own pages: [`flatnix.*`](flatnix.md), and, only for NixOS, [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md) and [`paths` and `pathSettings.*`](deferred-folders.md) (v0.4.0).
+The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. Some experimental ones are on their own pages: [`flatnix.*`](flatnix.md), and, only for NixOS, [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md), [`paths` and `pathSettings.*`](deferred-folders.md) (v0.4.0) and [`keepCompressed`](#compressed-copies) (v0.4.0).
 
 The latest release is v0.4.0. Options marked **v0.4.0** do not exist in [v0.3.0](../README.md#v030-and-v040). Those described as **experimental** can still change.
 
@@ -15,6 +15,7 @@ The latest release is v0.4.0. Options marked **v0.4.0** do not exist in [v0.3.0]
 - [Notifications](#notifications)
 - [Garbage collection](#garbage-collection)
 - [Keep apps as long as you use them](#keep-apps-as-long-as-you-use-them)
+- [Compressed copies](#compressed-copies)
 - [Updates in the background](#updates-in-the-background)
 - [A question before the app opens](#a-question-before-the-app-opens)
 - [Terminal commands](#terminal-commands)
@@ -36,6 +37,7 @@ The latest release is v0.4.0. Options marked **v0.4.0** do not exist in [v0.3.0]
 | `allowUnfree` | bool | `false` | | Allow unfree packages in `apps` and `cliApps`; they then run with `--impure` |
 | `gcRoot` | bool | `false` | | Protect downloaded packages from [garbage collection](#garbage-collection) |
 | `keepFor` | null, int or str | `null` | v0.4.0 | Experimental: [protect apps until you have not used them](#keep-apps-as-long-as-you-use-them) for this long: a number of days, or `"12h"`, `"60d"`, `"8w"` |
+| `keepCompressed` | list of str | `[ ]` | v0.4.0, NixOS | Experimental: names of apps to keep on disk as [compressed copies](#compressed-copies), so that they start without a network; not for apps given by name only |
 | `updates` | `"wait"` or `"background"` | `"wait"` | v0.4.0 | Experimental: wait for an update, or [start the old version and download it behind](#updates-in-the-background) |
 | `updatesMaxAge` | int or str | `7` | v0.4.0 | Experimental: how long an old version may still start, written like `keepFor` |
 | `openAfterDownload` | `"always"` or `"ask"` | `"always"` | v0.4.0 | Experimental: after a long download, open the app or [ask first](#a-question-before-the-app-opens) |
@@ -357,6 +359,55 @@ programs.deferredApps = {
 - It has no effect for users who download with [`systemFetch`](selinux.md): their apps are only protected with `gcRoot = true`. The rebuild warns about it.
 - On NixOS, the timer looks below `$XDG_DATA_HOME` only if the systemd user session knows that variable, and otherwise in `~/.local/share`. If it looks in the wrong place, apps stay protected.
 
+## Compressed copies
+
+Needs v0.4.0 and NixOS. Experimental: automated tests run it in a virtual machine with small test programs, and nobody has used it on a real desktop yet. **Only useful for an app that you rarely open but may need without a network.** Otherwise, defer it as usual or install it normally: once you open the app, you have both copies until the next garbage collection.
+
+```nix
+programs.deferredApps = {
+  enable = true;
+  packages = with pkgs; [ gimp blender ];
+  keepCompressed = [ "gimp" ];
+};
+```
+
+After the rebuild, a service downloads the archives of the app, as your binary cache has them, and does not unpack them. The first launch unpacks them, without a network. After a garbage collection, the next launch unpacks them again.
+
+On a system that already had a desktop and many apps, this took:
+
+| | Compressed copy | Installed normally | First launch: unpacking |
+|---|--:|--:|--:|
+| GIMP 3.2.8 | 99 MB | 438 MB | 3 s |
+| LibreOffice 26.8.3.1 | 350 MB | 1,804 MB | 16 to 22 s |
+
+See [how we measured](measurements.md#compressed-copies).
+
+**When it does not save space:**
+
+- **While the app is unpacked**, you have the normal size and the copy. So this only helps if you collect garbage regularly, for example with `nix.gc.automatic`, and rarely open the app. With `gcRoot = true` or `keepFor`, the app stays unpacked and the copy is mostly wasted.
+- **On a file system that compresses**, such as btrfs or ZFS, a normal installation is smaller too. We estimate 174 MB instead of 438 MB for GIMP with zstd on btrfs.
+- An app that you open often should be installed normally.
+
+**What it does not work for:**
+
+- apps by name only (`apps`, `cliApps`): the rebuild stops with an error
+- packages that no binary cache has, such as most unfree ones and those you changed, and packages without a signature that your system trusts. The service says so, and the app is downloaded or built at the first launch as usual.
+- binary caches with other addresses than `https://`, `http://` and `file://`, for example `s3://`
+- Home Manager. The service needs root, so the option only exists in the NixOS module and for the apps listed there.
+- [flatnix's recipe mode](flatnix.md): the rebuild stops with an error
+- users who download with [`systemFetch`](selinux.md): that service does not use the copies
+
+**Good to know:**
+
+- The rebuild does not wait for the download. `systemctl status deferred-apps-compressed` shows how far it is, and `deferred-apps status` which copies are ready. Without a network, the service tries again after 15 seconds and then less often, at least every 15 minutes. It continues interrupted downloads. If a file arrives damaged three times, it stops until the next rebuild or start of the computer. Until it is done, a launch downloads as usual.
+- It downloads as soon as there is a network, also over a metered connection. `confirmDownload` and `DEFERRED_APPS_OFFLINE` are about downloads by launches, so they stop neither the service nor the unpacking. `minFreeSpaceMb` counts for both.
+- Paths that your system contains anyway are not stored again. A GC root keeps them until the service has adapted the copies to a new system, so an old library can stay a little longer after an update.
+- An update of the app is downloaded after the rebuild, also if you never open it. The copy of the old version is deleted when the new one is complete, or when the service gives up on the new one, because no binary cache has it undamaged and with a trusted signature. After a rollback, the copy of the older version is downloaded again.
+- The copies are in `/var/lib/deferred-apps-compressed`. Only root can write there, and Nix checks the signatures when it unpacks. `nix.settings.trusted-substituters` gets this directory, so that every user may unpack from it. Nix does not use it by itself.
+- Removing a name deletes its copy at the next switch. Remove all names before you remove the module or set `enable = false`. Otherwise delete `/var/lib/deferred-apps-compressed` and `/nix/var/nix/gcroots/deferred-apps-compressed` yourself.
+
+If you only need an app for one trip, `deferred-apps fetch gimp` is simpler. It takes the normal space, and only until the next garbage collection unless you set `gcRoot = true` or `keepFor`.
+
 ## Updates in the background
 
 Needs v0.4.0, experimental, and only for `packages`, `cliPackages` and `extraApps.<name>.package`; for apps given by name it has no effect. After an update of your system, the next launch of an app normally waits until the new version is downloaded. With `updates = "background"` the version that you used last starts at once, and the new one is downloaded behind it:
@@ -601,4 +652,5 @@ Add `self` to the arguments of `outputs`, then run `nix build .#my-deferred-apps
 | Also sets | `environment.pathsToLink` for applications, icons and `/share/deferred-apps` | links to the [manifests](cli.md#how-it-finds-apps) below `xdg.dataFile`, only with `home-manager.useUserPackages` |
 | Can be built, but is not part of the system (v0.4.0) | [`system.build.deferredApps`](#build-all-apps-at-once) | |
 | With `keepFor` (v0.4.0) | the systemd user timer and service `deferred-apps-keep-for`, for all users | `deferred-apps-keep-for-home`, for you |
+| With `keepCompressed` (v0.4.0) | the system service `deferred-apps-compressed`, `nix.settings.trusted-substituters` | not available |
 | `GTK_ICON_THEME` (v0.3.0 only, with `iconTheme.enable`) | in `environment.variables` | in `home.sessionVariables` |

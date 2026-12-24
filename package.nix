@@ -67,6 +67,7 @@ let
     "running"
     "common"
     "open"
+    "archive"
     "update"
     "package"
     "pname"
@@ -578,6 +579,10 @@ let
   #                           Looking up the size contacts the binary cache
   #   minFreeSpaceMb        - refuse a download that would leave less free space (defaults to 0, off)
   #
+  # Optional (internal):
+  #   archiveDir            - directory in which a service keeps compressed copies, see
+  #                           modules/keep-compressed.nix (defaults to null; not with pname)
+  #
   # Optional (notifications):
   #   notificationDetail    - "full", or "generic" to leave out the name and icon of the app
   #                           (defaults to "full"). This only changes what is on the screen: logs,
@@ -623,6 +628,7 @@ let
       updates ? "wait",
       updatesMaxAge ? 7,
       openAfterDownload ? "always",
+      archiveDir ? null,
     }:
     assert lib.assertOneOf "deferred-apps: confirmDownload" confirmDownload [
       "never"
@@ -896,7 +902,11 @@ let
             exe = finalExe;
             desktopId = if cliOnlyBool then null else "${finalDesktopId}.desktop";
             cliOnly = cliOnlyBool;
-          };
+          }
+        // lib.optionalAttrs (archiveDir != null) {
+          # Exists while the app can be unpacked without a download
+          compressedCopy = "${archiveDir}/ready/${baseNameOf pkgOutPath}";
+        };
 
       # ===========================================================================
       # Wrapper Scripts
@@ -929,6 +939,7 @@ let
             DRV_PATH = if keepDrv then builtins.unsafeDiscardOutputDependency package.drvPath else pkgDrvPath;
             OUT_PATH = pkgOutPath;
             UPDATES = updates;
+            ARCHIVE_DIR = if archiveDir == null then "" else archiveDir;
           }
           // lib.optionalAttrs updatesInBackground {
             VERSION = pkgVersion;
@@ -956,6 +967,7 @@ let
             scripts.common
           ]
           ++ lib.optional asksToOpen scripts.open
+          ++ lib.optional (hasPackage && archiveDir != null) scripts.archive
           ++ lib.optional updatesInBackground scripts.update
           ++ [
             (if hasPackage then scripts.package else scripts.pname)

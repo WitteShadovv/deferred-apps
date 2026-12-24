@@ -6,7 +6,8 @@
 # derivation. Both are plain strings. Only with keepDrv is the derivation part of
 # the wrapper's closure, the output never is.
 #
-# With updates = "background", update.sh comes before this file.
+# With updates = "background", update.sh comes before this file, with keepCompressed
+# archive.sh.
 
 _deferred_OUT_PATHS=("$_deferred_OUT_PATH")
 
@@ -15,7 +16,7 @@ look_up_size() {
   local target
   for target in "$_deferred_OUT_PATH" "$_deferred_DRV_PATH"; do
     case "$target" in *.drv) [ -f "$target" ] || break ;; esac
-    run_nix "" nix-store --realise "$target" --dry-run || true
+    run_nix "" nix-store --realise "$target" --dry-run "${_deferred_NIX_OPTIONS[@]}" || true
     [ -z "$_deferred_DOWNLOAD_SIZE$_deferred_WILL_BUILD" ] || break
   done
 }
@@ -49,7 +50,7 @@ realise() {
       ;;
   esac
   _deferred_ROOT_UNKNOWN=1
-  run_nix 1 nix-store --realise "$1" "${root[@]}" || return
+  run_nix 1 nix-store --realise "$1" "${root[@]}" "${_deferred_NIX_OPTIONS[@]}" || return
   _deferred_ROOT_ADDED="$final"
 }
 
@@ -85,8 +86,14 @@ fetch() {
 }
 
 main() {
-  if ! is_present "$_deferred_OUT_PATH"; then
+  if is_present "$_deferred_OUT_PATH"; then
+    leave_to_first "$@"
+  else
     remember_stopped
+    # Before an old version starts: this is fast, and needs no network
+    [ -z "$_deferred_ARCHIVE_DIR" ] || unpack_archives "$@"
+  fi
+  if ! is_present "$_deferred_OUT_PATH"; then
     # Only returns if the launch has to wait for the download
     [ "$_deferred_UPDATES" != "background" ] || start_old_version "$@"
     lock_download "$@"
@@ -100,8 +107,6 @@ main() {
       is_present "$_deferred_OUT_PATH" || die_download "$_deferred_NIX_ERRORS" "$_deferred_OUT_PATH"
       update_notification low "{app} is ready" "" --expire-time=2000
     fi
-  else
-    leave_to_first "$@"
   fi
   ensure_gc_root "$_deferred_OUT_PATH"
   clean_temp_roots

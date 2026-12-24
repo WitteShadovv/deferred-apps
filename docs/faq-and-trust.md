@@ -81,7 +81,8 @@ With `apps`, the script looks the app up with `nix build` at every launch; v0.3.
 |---|---|---|
 | You add the flake input or update it | this repository | GitHub |
 | Rebuild | build tools, `libnotify`, and for the icons: with v0.3.0 the icon theme with its dependencies, with v0.4.0 the source of the theme | your binary caches |
-| First launch | the app and the dependencies you do not have yet | your binary caches |
+| After a rebuild and at boot, for apps in `keepCompressed` (v0.4.0, NixOS) | compressed archives of the app and of the dependencies that your system does not contain | your binary caches, by a service that runs as root like the Nix daemon |
+| First launch | the app and the dependencies you do not have yet | your binary caches; with a compressed copy, nothing is downloaded |
 | First launch, if no cache has the app | what is needed to build it, including the source or vendor files | your binary caches and the addresses named in the package |
 | Later launches | nothing | |
 | Next launch after an update that changes the app, or after garbage collection | the app again, or the parts that are missing | as at first launch |
