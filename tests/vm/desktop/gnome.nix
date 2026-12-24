@@ -57,10 +57,6 @@ pkgs.testers.runNixOSTest {
         return json.loads(value) if value else None
 
 
-    def click() -> None:
-        shell(f"{ENTRY}.activate()")
-
-
     def notifications() -> list:
         """What the shell has, and if it is on the screen as a popup."""
         return shell(
@@ -86,6 +82,16 @@ pkgs.testers.runNixOSTest {
             print(notifications())
             raise AssertionError(f"not seen: {what}") from None
         return result
+
+
+    def click() -> None:
+        # GNOME ignores clicks on an app that is starting. Without a window, it waits 15
+        # seconds for one.
+        wait_for(
+            "end of the start",
+            lambda: shell(f"{ENTRY}.state !== Shell.AppState.STARTING"),
+        )
+        shell(f"{ENTRY}.activate()")
 
 
     def find(title: str):

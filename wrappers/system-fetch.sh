@@ -46,6 +46,12 @@ drop_stale_root() {
   fi
 }
 
+# Usage: wants_root <name> <store path> <registry>
+wants_root() {
+  local app_path app_root
+  lookup "$1" "$3" && [[ "$app_root" == 1 && "$app_path" == "$2" ]]
+}
+
 # Usage: answer <text>    the user may have hung up, which is no failure
 #
 # Closing a connection with unread input would discard the answer, so read what
@@ -92,6 +98,12 @@ serve() {
   exec {lock}>"$STATE_DIR/locks/$name"
   if ! flock -w "$TIMEOUT" "$lock"; then
     refuse "another download of this app takes too long"
+  fi
+
+  # After a switch, a newer request can have been first. The root is for its version then.
+  if [[ "$app_root" == 1 && -r "$CURRENT_REGISTRY" ]] &&
+    ! wants_root "$name" "$app_path" "$CURRENT_REGISTRY"; then
+    app_root=0
   fi
 
   # A plain output path can only be substituted, never built. The root is made
