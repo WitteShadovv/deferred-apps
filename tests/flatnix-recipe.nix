@@ -145,6 +145,7 @@ let
     in
     lib.all (hasRecipe c) everyName
     && lib.all (installs c) everyName
+    && lib.all (n: c.programs.deferredApps.launchers.${n} ? deferredFlatnixRecipe) everyName
     && lib.all (n: !((find c n).flatnixWrapped or false)) everyName
     &&
       lib.sort lib.lessThan c.security.flatnix.exclude
@@ -526,6 +527,10 @@ in
         ]
         && !names broken [ "clipkg" ]
         && !names unsandboxed [ "guiapp" ]
+        # flatnix does not see the launchers that other parts of the configuration use
+        && (find c "guiapp").flatnixWrapped or false
+        && !(c.programs.deferredApps.launchers.guiapp.flatnixWrapped or false)
+        && lib.hasInfix "Started through programs.deferredApps.launchers" broken
         # The guard only warns
         && c.security.flatnix.exclude == [ ]
         && !hasRecipe c "guiapp"

@@ -9,8 +9,10 @@ together by themselves. With both enabled and nothing else set:
 |---|---|
 | `packages`, `apps`, `extraApps` | **Does not start.** flatnix puts the launcher into a sandbox, where it cannot download anything. |
 | `cliPackages`, `cliApps`, `cliOnly = true` | **Starts the app without a sandbox**, even an app that flatnix would sandbox when installed normally. |
+| Any of these, started through [`launchers.<name>`](options.md#use-an-app-elsewhere-in-the-configuration), for example at login | **Starts the app without a sandbox.** flatnix only changes installed packages, and this is the launcher before that change. |
 
-deferred-apps prints a warning with the names when you rebuild. You can:
+deferred-apps prints a warning with the names when you rebuild, but not while
+`programs.deferredApps.enable` is `false`, where `launchers` works too. You can:
 
 - install these apps normally, so that flatnix wraps them. This is the tested
   way to run an app in flatnix's sandbox.
@@ -39,6 +41,8 @@ What happens:
 3. **Later launches.** The launcher asks Nix for the wrapper again and starts
    it. Asking Nix took less than 0.1 s [in our test](measurements.md#flatnix-recipe-mode), and it needs no
    network.
+
+This also applies to an app that is started through `launchers.<name>`.
 
 The app gets the app ID, the permissions and the data directory that flatnix
 gives the installed app. Settings in `security.flatnix.apps.<name>` apply, with
