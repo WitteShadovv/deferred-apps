@@ -114,11 +114,15 @@ let
     # Force evaluation of all segment validations
     builtins.seq (builtins.deepSeq validatedSegments validatedSegments) pname;
 
+  # A name taken from a path, such as baseNameOf (lib.getExe pkgs.gimp), still refers to
+  # the package. The build of the launcher would download it.
+  plainName = name: if lib.isString name then builtins.unsafeDiscardStringContext name else name;
+
   # The ID may be given with or without the .desktop suffix
   validateDesktopId =
     desktopId:
     let
-      id = lib.removeSuffix ".desktop" desktopId;
+      id = plainName (lib.removeSuffix ".desktop" desktopId);
     in
     assert lib.assertMsg (
       builtins.match "[^-/[:space:]][^/[:space:]]*" id != null
@@ -212,7 +216,8 @@ let
   # This is evaluated lazily - no package build is triggered
   # Without mainProgram, the last part of a nested name is the better guess:
   # kdePackages.kate -> "kate"
-  getMainProgram = pname: (requirePackage pname).meta.mainProgram or (lib.last (parsePname pname));
+  getMainProgram =
+    pname: plainName ((requirePackage pname).meta.mainProgram or (lib.last (parsePname pname)));
 
   # Whether a license is unfree, as nixpkgs decides it. nixpkgs can combine licenses:
   # AND [ gpl3Plus unfree ] has no `free` of its own.
@@ -285,7 +290,7 @@ let
     );
 
   # Extract mainProgram from a package derivation
-  getMainProgramFromPackage = pkg: pkg.meta.mainProgram or (getPnameFromPackage pkg);
+  getMainProgramFromPackage = pkg: plainName (pkg.meta.mainProgram or (getPnameFromPackage pkg));
 
   # Extract description from a package derivation
   getDescriptionFromPackage = pkg: pkg.meta.description or "Application";
@@ -690,7 +695,10 @@ let
       # Guard these to avoid errors when package is null
       pkgPname = if hasPackage then getPnameFromPackage package else "";
       pkgExe =
-        if hasPackage then (if exe != null then exe else getMainProgramFromPackage package) else "";
+        if hasPackage then
+          (if exe != null then plainName exe else getMainProgramFromPackage package)
+        else
+          "";
       pkgDescription =
         if hasPackage then
           (if description != null then description else getDescriptionFromPackage package)
@@ -742,7 +750,7 @@ let
           pkgPname;
 
       # Get metadata from nixpkgs lookup
-      pnameExe = if exe != null then exe else getMainProgram validatedPname;
+      pnameExe = if exe != null then plainName exe else getMainProgram validatedPname;
       pnamePackage =
         if flakeRef == "nixpkgs" then getPackage validatedPname else findPackage validatedPname;
       pnameDescription =
@@ -873,7 +881,7 @@ let
       iconNames =
         if icon != null then
           [
-            iconText
+            (plainName iconText)
             finalExe
           ]
         else
@@ -1221,7 +1229,7 @@ let
       # explicit > package metadata > pname lookup
       exe =
         if (app.exe or null) != null then
-          app.exe
+          plainName app.exe
         else if hasPackage then
           getMainProgramFromPackage app.package
         else
@@ -1232,7 +1240,10 @@ let
       # The lowercase name. If the original spelling clashes, this clashes too.
       terminalCommand = lib.toLower exe;
       desktopId =
-        if (app.desktopId or null) != null then lib.removeSuffix ".desktop" app.desktopId else pname;
+        if (app.desktopId or null) != null then
+          plainName (lib.removeSuffix ".desktop" app.desktopId)
+        else
+          pname;
       source =
         app.source or (
           if hasPnameOverride && hasPackage then
