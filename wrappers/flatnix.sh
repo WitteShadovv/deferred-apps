@@ -14,25 +14,29 @@
 #   - Every Nix command goes through `clean_nix`. The user's nix.conf is in the
 #     home directory, and Nix loads any library that it names (plugin-files).
 #
-# Configuration: PNAME, DISPLAY_NAME, RECIPE, APP_PATH (the output with the program), APP_PATHS
-# (every output that is needed), DRV_PATH, STORE_DIR, GC_ROOT, KEEP_FOR, OFFLINE, PRE_DOWNLOAD_CHECK, SHOW_NOTIFICATION, NOTIFICATION_DETAIL, NOTIFICATION_TITLE,
-# NOTIFICATION_BODY, NIX_BIN, TOOLS_PATH, ICON, and LAUNCH: "terminal" or
-# "desktop".
+# Configuration, with the prefix _deferred_: PNAME, DISPLAY_NAME, RECIPE, APP_PATH
+# (the output with the program), APP_PATHS (every output that is needed), DRV_PATH,
+# STORE_DIR, GC_ROOT, KEEP_FOR, OFFLINE, PRE_DOWNLOAD_CHECK, SHOW_NOTIFICATION,
+# NOTIFICATION_DETAIL, NOTIFICATION_TITLE, NOTIFICATION_BODY, NIX_BIN, TOOLS_PATH,
+# ICON, and LAUNCH: "terminal" or "desktop".
+#
+# A variable that the user has exported stays exported when it gets another value. So
+# everything that exists when the app starts has the prefix, also in `main`.
 
 set -euo pipefail
 
-USER_PATH="${PATH-}"
-PATH="$TOOLS_PATH"
+_deferred_USER_PATH="${PATH-}"
+PATH="$_deferred_TOOLS_PATH"
 
 # {app} in title and body stands for the name of the app in the menu. In the body, the
 # desktop understands markup, and notify-send replaces backslash sequences.
 #
 # Usage: notify <urgency> <title> <body>
 notify() {
-  local name="$DISPLAY_NAME" name_in_text
-  local -a options=(--app-name="Deferred Apps" --urgency="$1" --icon="$ICON")
-  [ "$SHOW_NOTIFICATION" = "1" ] || return 0
-  if [ "$NOTIFICATION_DETAIL" = "generic" ]; then
+  local name="$_deferred_DISPLAY_NAME" name_in_text
+  local -a options=(--app-name="Deferred Apps" --urgency="$1" --icon="$_deferred_ICON")
+  [ "$_deferred_SHOW_NOTIFICATION" = "1" ] || return 0
+  if [ "$_deferred_NOTIFICATION_DETAIL" = "generic" ]; then
     name="an application"
     options=(--app-name="Deferred Apps" --urgency="$1" --hint=boolean:transient:true)
   fi
@@ -47,7 +51,7 @@ notify() {
 
 # Usage: die <message>
 die() {
-  echo "deferred-apps: ${1//\{app\}/"$PNAME"}" >&2
+  echo "deferred-apps: ${1//\{app\}/"$_deferred_PNAME"}" >&2
   notify normal "Failed to start {app}" "$1 Start it from a terminal to see the error."
   exit 1
 }
@@ -55,31 +59,31 @@ die() {
 # Run a Nix command with the system's settings only. The user's settings can
 # name another store, or a library that runs outside the sandbox.
 clean_nix() {
-  env -u NIX_CONFIG -u NIX_PATH NIX_USER_CONF_FILES=/dev/null "$NIX_BIN/$1" "${@:2}"
+  env -u NIX_CONFIG -u NIX_PATH NIX_USER_CONF_FILES=/dev/null "$_deferred_NIX_BIN/$1" "${@:2}"
 }
 
 is_available() {
-  clean_nix nix-store --check-validity "${APP_PATHS[@]}" 2>/dev/null
+  clean_nix nix-store --check-validity "${_deferred_APP_PATHS[@]}" 2>/dev/null
 }
 
 # Settings that can forbid a download
 may_download() {
-  if [ "$OFFLINE" = "1" ] || [ "${DEFERRED_APPS_OFFLINE-}" = "1" ]; then
+  if [ "$_deferred_OFFLINE" = "1" ] || [ "${DEFERRED_APPS_OFFLINE-}" = "1" ]; then
     die "{app} is not on this machine, and downloads are turned off."
   fi
   # A command of the configuration, so it gets the PATH of the user
-  if [ -n "$PRE_DOWNLOAD_CHECK" ]; then
-    PATH="$USER_PATH" DEFERRED_APP_NAME="$PNAME" DEFERRED_APP_PATH="$APP_PATH" \
-      /bin/sh -c "$PRE_DOWNLOAD_CHECK" >&2 </dev/null ||
+  if [ -n "$_deferred_PRE_DOWNLOAD_CHECK" ]; then
+    PATH="$_deferred_USER_PATH" DEFERRED_APP_NAME="$_deferred_PNAME" DEFERRED_APP_PATH="$_deferred_APP_PATH" \
+      /bin/sh -c "$_deferred_PRE_DOWNLOAD_CHECK" >&2 </dev/null ||
       die "{app} was not downloaded: the check before downloads failed."
   fi
 }
 
 # Download every output that the wrapper is built from
 fetch() {
-  clean_nix nix-store -r "${APP_PATHS[@]}" >/dev/null </dev/null && return 0
+  clean_nix nix-store -r "${_deferred_APP_PATHS[@]}" >/dev/null </dev/null && return 0
   # Not in a binary cache: build it, if the derivation is here
-  [ -f "$DRV_PATH" ] && clean_nix nix-store -r "$DRV_PATH" >/dev/null </dev/null &&
+  [ -f "$_deferred_DRV_PATH" ] && clean_nix nix-store -r "$_deferred_DRV_PATH" >/dev/null </dev/null &&
     is_available
 }
 
@@ -89,19 +93,19 @@ fetch() {
 prepare() {
   clean_nix nix-build --no-out-link \
     --option substitute false --option pure-eval false --option restrict-eval false \
-    "$RECIPE/launch.nix" </dev/null
+    "$_deferred_RECIPE/launch.nix" </dev/null
 }
 
 # Protect app and wrapper from garbage collection. The link is for Nix, this
 # script never follows it.
 add_gc_root() {
   local dir="${XDG_DATA_HOME:-${HOME:-}/.local/share}/deferred-apps/gcroots"
-  [ "$(readlink "$dir/$PNAME" 2>/dev/null)" != "$1" ] || return 0
+  [ "$(readlink "$dir/$_deferred_PNAME" 2>/dev/null)" != "$1" ] || return 0
   # Nix does not replace a link that leads out of the store
-  [ ! -L "$dir/$PNAME" ] || rm -f "$dir/$PNAME" || true
+  [ ! -L "$dir/$_deferred_PNAME" ] || rm -f "$dir/$_deferred_PNAME" || true
   if ! mkdir -p "$dir" ||
-    ! clean_nix nix-store --add-root "$dir/$PNAME" -r "$1" >/dev/null </dev/null; then
-    echo "deferred-apps: Could not create a GC root for $PNAME" >&2
+    ! clean_nix nix-store --add-root "$dir/$_deferred_PNAME" -r "$1" >/dev/null </dev/null; then
+    echo "deferred-apps: Could not create a GC root for $_deferred_PNAME" >&2
   fi
 }
 
@@ -120,7 +124,7 @@ uri_to_path() {
   printf '%b' "${uri//%/\\x}"
 }
 
-# Put the arguments into flatnix's desktop command. Sets COMMAND.
+# Put the arguments into flatnix's desktop command. Sets _deferred_COMMAND.
 #
 # Usage: expand_command <tagged words>... -- <arguments>...
 # The words are explained in lib/flatnix-check.py.
@@ -137,16 +141,16 @@ expand_command() {
     path=$(uri_to_path "$path" && printf .)
     paths+=("${path%.}")
   done
-  COMMAND=()
+  _deferred_COMMAND=()
   for word in "${words[@]}"; do
     case "$word" in
-      =*) COMMAND+=("${word#=}") ;;
-      U) COMMAND+=("$@") ;;
-      F) COMMAND+=("${paths[@]}") ;;
-      u) COMMAND+=("${@:1:1}") ;;
-      f) COMMAND+=("${paths[@]:0:1}") ;;
-      "~u"*) COMMAND+=("${word:2}") && COMMAND[-1]="${COMMAND[-1]//$'\x01'/"${1-}"}" ;;
-      "~f"*) COMMAND+=("${word:2}") && COMMAND[-1]="${COMMAND[-1]//$'\x01'/"${paths[0]-}"}" ;;
+      =*) _deferred_COMMAND+=("${word#=}") ;;
+      U) _deferred_COMMAND+=("$@") ;;
+      F) _deferred_COMMAND+=("${paths[@]}") ;;
+      u) _deferred_COMMAND+=("${@:1:1}") ;;
+      f) _deferred_COMMAND+=("${paths[@]:0:1}") ;;
+      "~u"*) _deferred_COMMAND+=("${word:2}") && _deferred_COMMAND[-1]="${_deferred_COMMAND[-1]//$'\x01'/"${1-}"}" ;;
+      "~f"*) _deferred_COMMAND+=("${word:2}") && _deferred_COMMAND[-1]="${_deferred_COMMAND[-1]//$'\x01'/"${paths[0]-}"}" ;;
       *) die "Unexpected desktop command of {app}." ;;
     esac
   done
@@ -163,57 +167,57 @@ takes_one_argument() {
 }
 
 main() {
-  local launch program arg
-  local -a words
+  local _deferred_launch _deferred_program _deferred_arg
+  local -a _deferred_words
 
   if ! is_available; then
     may_download
     # GNOME shows no popup for low urgency
     if [ -t 2 ]; then
-      notify low "$NOTIFICATION_TITLE" "$NOTIFICATION_BODY" >/dev/null 2>&1 &
+      notify low "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY" >/dev/null 2>&1 &
     else
-      notify normal "$NOTIFICATION_TITLE" "$NOTIFICATION_BODY" >/dev/null 2>&1 &
+      notify normal "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY" >/dev/null 2>&1 &
     fi
     fetch || die "Could not download {app}."
   fi
 
-  launch=$(prepare) ||
+  _deferred_launch=$(prepare) ||
     die "{app} has no working flatnix sandbox and was not started."
   # One path in the store, whatever happened above
-  [[ "$launch" == "$STORE_DIR"/* && "$launch" != *$'\n'* && "$launch" != *..* && -f "$launch/terminal" ]] ||
+  [[ "$_deferred_launch" == "$_deferred_STORE_DIR"/* && "$_deferred_launch" != *$'\n'* && "$_deferred_launch" != *..* && -f "$_deferred_launch/terminal" ]] ||
     die "{app} has no working flatnix sandbox and was not started."
 
-  if [ "$GC_ROOT" = "1" ]; then
-    add_gc_root "$launch"
+  if [ "$_deferred_GC_ROOT" = "1" ]; then
+    add_gc_root "$_deferred_launch"
     # A timer removes the root by its date, see lib/keep-for.nix
-    [ "$KEEP_FOR" != "1" ] ||
-      touch -h -c -- "${XDG_DATA_HOME:-${HOME:-}/.local/share}/deferred-apps/gcroots/$PNAME" 2>/dev/null || true
+    [ "$_deferred_KEEP_FOR" != "1" ] ||
+      touch -h -c -- "${XDG_DATA_HOME:-${HOME:-}/.local/share}/deferred-apps/gcroots/$_deferred_PNAME" 2>/dev/null || true
   fi
 
   # flatnix's launcher can ask nix-store for the dependencies of host files, and
   # that happens outside the sandbox, too
   export NIX_USER_CONF_FILES=/dev/null
 
-  if [ "$LAUNCH" = "desktop" ]; then
-    [ -f "$launch/desktop" ] ||
+  if [ "$_deferred_LAUNCH" = "desktop" ]; then
+    [ -f "$_deferred_launch/desktop" ] ||
       die "flatnix made no desktop entry for this program of {app}."
-    mapfile -d '' -t words <"$launch/desktop"
+    mapfile -d '' -t _deferred_words <"$_deferred_launch/desktop"
     # Apps that take one file (%u, %f) are started once for each file
-    if [ $# -gt 1 ] && takes_one_argument "${words[@]}"; then
-      for arg in "${@:2}"; do
-        expand_command "${words[@]}" -- "$arg"
-        PATH="$USER_PATH" "${COMMAND[@]}" &
+    if [ $# -gt 1 ] && takes_one_argument "${_deferred_words[@]}"; then
+      for _deferred_arg in "${@:2}"; do
+        expand_command "${_deferred_words[@]}" -- "$_deferred_arg"
+        PATH="$_deferred_USER_PATH" "${_deferred_COMMAND[@]}" &
       done
       set -- "$1"
     fi
-    expand_command "${words[@]}" -- "$@"
+    expand_command "${_deferred_words[@]}" -- "$@"
   else
-    program=$(<"$launch/terminal")
-    COMMAND=("$program" "$@")
+    _deferred_program=$(<"$_deferred_launch/terminal")
+    _deferred_COMMAND=("$_deferred_program" "$@")
   fi
 
-  PATH="$USER_PATH"
-  exec "${COMMAND[@]}"
+  PATH="$_deferred_USER_PATH"
+  exec "${_deferred_COMMAND[@]}"
 }
 
 main "$@"

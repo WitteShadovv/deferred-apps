@@ -191,35 +191,37 @@ let
         lib.concatStringsSep "\n" [
           # -p: ignore $BASH_ENV and functions from the environment
           "#!${pkgs.bash}/bin/bash -p"
-          (lib.toShellVars {
-            PNAME = name;
-            DISPLAY_NAME = launcher.deferred.displayName;
-            RECIPE = "${recipe}";
-            APP_PATH = launcher.deferred.outPath;
-            APP_PATHS = recipe.appPaths;
-            DRV_PATH =
-              if option "keepDrv" false then
-                builtins.unsafeDiscardOutputDependency package.drvPath
-              else
-                plain package.drvPath;
-            STORE_DIR = builtins.storeDir;
-            GC_ROOT = flag (option "gcRoot" false || option "keepFor" null != null);
-            KEEP_FOR = flag (option "keepFor" null != null);
-            OFFLINE = flag (option "offline" false);
-            PRE_DOWNLOAD_CHECK = toString (option "preDownloadCheck" "");
-            SHOW_NOTIFICATION = flag (option "showNotification" true);
-            NOTIFICATION_DETAIL = option "notificationDetail" "full";
-            NOTIFICATION_TITLE = option "notificationTitle" "Starting {app}...";
-            NOTIFICATION_BODY = option "notificationBody" "Downloading application (first run only)...";
-            NIX_BIN = "${recipe.nixBin}";
-            TOOLS_PATH = lib.makeBinPath [
-              pkgs.coreutils
-              pkgs.libnotify
-            ];
-          })
+          (lib.toShellVars (
+            lib.mapAttrs' (option: lib.nameValuePair "_deferred_${option}") {
+              PNAME = name;
+              DISPLAY_NAME = launcher.deferred.displayName;
+              RECIPE = "${recipe}";
+              APP_PATH = launcher.deferred.outPath;
+              APP_PATHS = recipe.appPaths;
+              DRV_PATH =
+                if option "keepDrv" false then
+                  builtins.unsafeDiscardOutputDependency package.drvPath
+                else
+                  plain package.drvPath;
+              STORE_DIR = builtins.storeDir;
+              GC_ROOT = flag (option "gcRoot" false || option "keepFor" null != null);
+              KEEP_FOR = flag (option "keepFor" null != null);
+              OFFLINE = flag (option "offline" false);
+              PRE_DOWNLOAD_CHECK = toString (option "preDownloadCheck" "");
+              SHOW_NOTIFICATION = flag (option "showNotification" true);
+              NOTIFICATION_DETAIL = option "notificationDetail" "full";
+              NOTIFICATION_TITLE = option "notificationTitle" "Starting {app}...";
+              NOTIFICATION_BODY = option "notificationBody" "Downloading application (first run only)...";
+              NIX_BIN = "${recipe.nixBin}";
+              TOOLS_PATH = lib.makeBinPath [
+                pkgs.coreutils
+                pkgs.libnotify
+              ];
+            }
+          ))
           ''
-            ICON="@icon@"
-            LAUNCH="@launch@"
+            _deferred_ICON="@icon@"
+            _deferred_LAUNCH="@launch@"
           ''
           (builtins.readFile ../wrappers/flatnix.sh)
         ]

@@ -188,7 +188,7 @@ let
       touch calls
 
       for launch in "" -desktop; do
-        sed -e "s|/@test@|$PWD|g" -e "s|^STORE_DIR=.*|STORE_DIR='$PWD/store'|" \
+        sed -e "s|/@test@|$PWD|g" -e "s|^_deferred_STORE_DIR=.*|_deferred_STORE_DIR='$PWD/store'|" \
           ${runtimeLauncher}/libexec/deferred-guiapp$launch > "launcher$launch"
         chmod +x "launcher$launch"
       done
@@ -632,7 +632,7 @@ in
     touch -h -d "50 days ago" "$ROOTS/guiapp"
     ./launcher > out 2> err || fail "start"
     [ -n "$(find "$ROOTS/guiapp" -mmin +60)" ] || fail "changed the date without keepFor"
-    sed "s|^KEEP_FOR=.*|KEEP_FOR=1|" launcher > keeping
+    sed "s|^_deferred_KEEP_FOR=.*|_deferred_KEEP_FOR=1|" launcher > keeping
     chmod +x keeping
     ./keeping > out 2> err || fail "start"
     [ -z "$(find "$ROOTS/guiapp" -mmin +60)" ] || fail "the date was not renewed"
@@ -647,7 +647,7 @@ in
     chmod +x tools/notify-send
     # Usage: use [<sed expression>]
     use() {
-      sed -e "s|^TOOLS_PATH='\{0,1\}|&$T/tools:|" -e "s|^SHOW_NOTIFICATION=.*|SHOW_NOTIFICATION=1|" \
+      sed -e "s|^_deferred_TOOLS_PATH='\{0,1\}|&$T/tools:|" -e "s|^_deferred_SHOW_NOTIFICATION=.*|_deferred_SHOW_NOTIFICATION=1|" \
         -e "''${1:-}" launcher > notifying
       chmod +x notifying
       rm -f store/app
@@ -677,11 +677,28 @@ in
 
     # The name in the menu, with characters that mean something in the text
     printf '%s\n' 'My \n <App> & Co' > name
-    printf '%s\n' "DISPLAY_NAME='$(cat name)'" "NOTIFICATION_BODY='{app}'" > names
-    use '/^PNAME=/r names'
+    printf '%s\n' "_deferred_DISPLAY_NAME='$(cat name)'" "_deferred_NOTIFICATION_BODY='{app}'" > names
+    use '/^_deferred_PNAME=/r names'
     expect 'SANDBOXED<>' ./notifying
     notified "Starting"
     grep -qF 'Starting My \n <App> & Co... My \\n &lt;App&gt; &amp; Co' calls || fail "wrong name"
+  '';
+
+  # Exported variables keep their value, whatever the launcher calls its own
+  flatnix-launcher-environment = mkRuntimeCheck "flatnix-launcher-environment" ''
+    printf '#!%s -p\nenv > "$T/seen"\n' "$BASH" > sandboxed
+    variables=()
+    for name in $(sed -n 's/^\(_deferred_\)\{0,1\}\([A-Z_]*\)=.*/\2/p' launcher) \
+      COMMAND launch program arg word words path paths name; do
+      [ "$name" = PATH ] || variables+=("$name=of the user")
+    done
+    [ "''${#variables[@]}" -gt 25 ] || fail "does not know the variables of the launcher"
+    for launcher in launcher launcher-desktop; do
+      env "''${variables[@]}" "./$launcher" file:///1 > out 2> err || fail "start"
+      for variable in "''${variables[@]}"; do
+        grep -qxF "$variable" seen || fail "$launcher changed $variable"
+      done
+    done
   '';
 
   flatnix-launcher-desktop = mkRuntimeCheck "flatnix-launcher-desktop" ''
@@ -779,7 +796,7 @@ in
     # Not in a cache: the build from the derivation, too
     rm store/app
     touch app.drv
-    sed -i "s|^DRV_PATH=.*|DRV_PATH='$T/app.drv'|" launcher
+    sed -i "s|^_deferred_DRV_PATH=.*|_deferred_DRV_PATH='$T/app.drv'|" launcher
     FAKE_UNCACHED=1 expect 'SANDBOXED<x>' ./launcher x
     grep -q "nix-store -r $T/app.drv" calls || fail "did not test a build"
     ! grep "user settings reach" calls || fail "the user's Nix settings were used"
