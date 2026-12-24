@@ -78,7 +78,7 @@ If your flake uses `outputs = inputs:` or `outputs = { ... }@inputs:`, skip step
 Run `sudo nixos-rebuild switch --flake .#myhost`, then open GIMP from your launcher or type `gimp` in a terminal. It is the smallest of the three: the window opens after a download of 107 to 306 MB.
 
 > [!IMPORTANT]
-> - **The first launch waits for the whole download.** v0.3.0 only sends one notification, without size or progress, and a terminal shows nothing; v0.4.0 shows both. The notification has low priority. According to their source code, KDE Plasma shows it as a popup by default, but GNOME only puts it in the notification list, so it can look as if nothing happens ([not tested on either](docs/options.md#notifications)).
+> - **The first launch waits for the whole download.** v0.3.0 only sends one notification, without size or progress, and a terminal shows nothing; v0.4.0 shows both. According to its source code, GNOME shows no popup for the notification of v0.3.0, only an entry in the notification list, so it can look as if nothing happens. With v0.4.0 it should be a popup ([not tested on GNOME](docs/options.md#notifications)).
 > - **If your caches do not have the package yet, Nix builds it on your machine instead**, which can take long for a large app.
 > - **Spotify, Discord, Steam and VS Code are unfree** and not in the public binary cache. They need extra settings and are built on your machine at first launch: read [Unfree apps](#unfree-apps) first.
 

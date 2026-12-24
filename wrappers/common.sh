@@ -620,7 +620,13 @@ prepare_download() {
     ask_user
     SECONDS=0 # for ask_to_open: the time since the user did something
   fi
-  notify low "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
+  # GNOME shows no popup for low urgency, and then a click seems to do nothing. A
+  # terminal shows the download itself.
+  if has_terminal; then
+    notify low "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
+  else
+    notify normal "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
+  fi
 }
 _deferred_DOWNLOAD_SIZE=""
 _deferred_UNPACKED_SIZE=""

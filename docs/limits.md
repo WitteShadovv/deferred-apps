@@ -6,7 +6,7 @@ This page describes v0.4.0, which is [not released yet](../README.md#v030-and-v0
 
 ## First launch and network
 
-- **The first launch waits for the whole download.** Blender 5.3.1 is 994 MB on an empty store and about 710 MB next to [a GNOME- or KDE-like set of packages](measurements.md#apps). The notification about it has low priority: GNOME should put it in the notification list [without a popup](options.md#notifications). v0.3.0 shows no progress, and nothing at all in a terminal.
+- **The first launch waits for the whole download.** Blender 5.3.1 is 994 MB on an empty store and about 710 MB next to [a GNOME- or KDE-like set of packages](measurements.md#apps). A [notification](options.md#notifications) shows the size and the progress. v0.3.0 shows no progress, nothing at all in a terminal, and on GNOME its notification should only be in the notification list, without a popup.
 - **A click can start a long build.** If your caches do not have the package, for example because Hydra has not built that revision, Nix builds it on your machine. A terminal shows the names of the builds, but the notification on the desktop does not mention them. With `confirmDownload = "ask"`, the question does. v0.3.0 shows the build in a terminal only.
 - **A second click starts the app twice.** It waits for the same download, then both copies start, unless the app itself prevents that.
 - **An app you have not opened yet does not start offline.** Neither does one whose package was updated or garbage collected since. You can [download it ahead of time](../README.md#faq), or [with every rebuild](../README.md#apps-that-must-work-offline).

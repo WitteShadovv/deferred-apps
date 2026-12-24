@@ -135,7 +135,7 @@ Please report security problems privately, as described in [SECURITY.md](../SECU
 
 | What you see | Likely reason | What to do |
 |---|---|---|
-| You click and nothing seems to happen | The download is running, and you missed the low-priority notification. With v0.3.0, a failed launch looks the same | Wait, or run the command in a terminal. v0.4.0 shows the progress there and sends a notification if the launch fails |
+| You click and nothing seems to happen | The download is running, and you missed the notification. With v0.3.0, GNOME should only put it in the notification list, and a failed launch looks the same | Wait, or run the command in a terminal. v0.4.0 shows the progress there and sends a notification if the launch fails |
 | The app does not start without a network | It is not downloaded yet, was updated, or was garbage collected | [Download it ahead of time](../README.md#faq), add it to `preload` (v0.4.0), or install it normally |
 | The first launch takes very long | No cache has the package, so your machine is building it | Wait, or install it normally so that the build happens during the rebuild |
 | Spotify, Discord or a package you changed yourself fails to start | It has to be built, and its build recipe is gone | [Build it yourself](limits.md#unfree-and-custom-packages-can-lose-their-build-recipe). `keepDrv` (v0.4.0) [keeps the recipe](options.md#packages-that-no-cache-has) |

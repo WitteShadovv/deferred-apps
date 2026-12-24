@@ -618,6 +618,33 @@ in
     env -u HOME ./launcher > out 2> err || fail "needs HOME"
   '';
 
+  flatnix-launcher-notifications = mkRuntimeCheck "flatnix-launcher-notifications" ''
+    mkdir tools
+    printf '%s\n' '#!${pkgs.runtimeShell} -p' 'echo "notify-send $*" >> "$CALLS"' > tools/notify-send
+    chmod +x tools/notify-send
+    # Usage: use [<sed expression>]
+    use() {
+      sed -e "s|^TOOLS_PATH='\{0,1\}|&$T/tools:|" -e "s|^SHOW_NOTIFICATION=.*|SHOW_NOTIFICATION=1|" \
+        -e "''${1:-}" launcher > notifying
+      chmod +x notifying
+      rm -f store/app
+      : > calls
+    }
+    # The launcher does not wait for the notification
+    notified() {
+      for _ in $(seq 100); do grep -q "^notify-send .*$1" calls && return; sleep 0.1; done
+      fail "no notification: $1"
+    }
+
+    # GNOME shows no popup for low urgency
+    use
+    expect 'SANDBOXED<>' ./notifying
+    notified "--urgency=normal .*Starting guiapp"
+    use
+    ${pkgs.util-linux}/bin/script -qec ./notifying /dev/null > out < /dev/null || fail "start in a terminal"
+    notified "--urgency=low .*Starting guiapp"
+  '';
+
   flatnix-launcher-desktop = mkRuntimeCheck "flatnix-launcher-desktop" ''
     expect 'SANDBOXED<--file-forwarding><--><app><@@u><@@>' ./launcher-desktop
     expect 'SANDBOXED<--file-forwarding><--><app><@@u><file:///a%20b><https://x><@@>' \

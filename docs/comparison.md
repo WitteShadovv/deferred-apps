@@ -145,7 +145,7 @@ We have not compared download sizes with Flatpak.
 
 - It is one short Nix file that you can read in a few minutes.
 - With a desktop entry you write yourself, double-clicking a file can start an app that is not downloaded yet, with any version. Deferred Apps v0.3.0 has no file associations. v0.4.0 has them for some packages, and for others if you list the file types.
-- Its notification stays visible during the download and then says how many seconds it took. That of v0.3.0 only announces the start. v0.4.0 updates it with the size and the progress and says when the app is ready. Both have low priority, and according to its source, GNOME only puts those in the notification list.
+- Its notification stays visible during the download and then says how many seconds it took. That of v0.3.0 only announces the start. v0.4.0 updates it with the size and the progress and says when the app is ready. Those of Lazy Apps and v0.3.0 have low priority, and according to its source, GNOME only puts these in the notification list. The first one of v0.4.0 has normal priority.
 - It does not download icons to build the wrapper. v0.3.0 needs a whole icon theme for that, v0.4.0 its source, 30 MB, unless you set `iconTheme.resolve = false`. The icon name in your entry is looked up in the themes you have installed.
 
 **What Deferred Apps does better**

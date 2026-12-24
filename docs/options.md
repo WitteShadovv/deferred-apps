@@ -286,7 +286,7 @@ With v0.3.0 there is only the first notification. With `apps` it appears on ever
 
 The modules always add `libnotify`, which provides `notify-send`. If the command is missing, the wrapper skips the notification.
 
-Download notifications have low urgency, and no option changes that. GNOME Shell shows no popup for these, only an entry in the notification list. KDE Plasma shows a popup unless you turned that off for low-priority notifications. Notifications about failures have normal urgency. We read this in the source of GNOME Shell 51.1 and Plasma and have not tested it on either desktop.
+GNOME Shell shows no popup for notifications with low urgency, only an entry in the notification list. KDE Plasma shows a popup unless you turned that off for low-priority notifications. So the first notification of a download has normal urgency, like those about failures. The updates with the size and the progress have low urgency, and so has everything about a download that you start in a terminal. The notification of v0.3.0 has low urgency. We read this in the source of GNOME Shell 51.1 and Plasma and have not tested it on either desktop, also not if the popup stays on the screen when its text changes.
 
 ## Garbage collection
 

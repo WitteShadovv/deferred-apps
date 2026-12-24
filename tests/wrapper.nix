@@ -527,6 +527,20 @@ in
     [ "$(count notify-send)" = 0 ] || fail "second launch should not notify"
   '';
 
+  # GNOME shows no popup for low urgency. One is enough, the updates are quiet.
+  wrapper-notify-urgency = mkRuntimeCheck "wrapper-notify-urgency" (packageApp { }) ''
+    launch
+    launched ""
+    [ "$(count "--urgency=normal")" = 1 ] || fail "should show one popup"
+    grep -F notify-send "$CALLS" | head -n 1 | grep -q -- "--urgency=normal .*Starting" || fail "the first one should be the popup"
+    [ "$(count "--urgency=low")" = 2 ] || fail "size and end should be quiet"
+
+    uninstall
+    launch_tty ""
+    [ "$(count "--urgency=low")" = 3 ] || fail "should notify"
+    ! called "--urgency=normal" || fail "the terminal shows it already"
+  '';
+
   wrapper-notify-pname = mkRuntimeCheck "wrapper-notify-pname" (pnameApp { }) ''
     launch
     launched ""
