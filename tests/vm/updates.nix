@@ -38,6 +38,9 @@ let
   silentOld = mkDemo "vm-silent" "1.0";
   silentNew = mkDemo "vm-silent" "2.0";
 
+  # Asks before it opens, and has no GC root
+  asking = mkDemo "vm-asking" "1.0";
+
   binaryCache =
     (pkgs.mkBinaryCache {
       rootPaths = [
@@ -45,15 +48,21 @@ let
         new
         silentOld
         silentNew
+        asking
       ];
     }).overrideAttrs
       { unsafeDiscardReferences.out = true; };
 
-  # Writes the text of each notification into a file
+  # Writes the text of each notification into a file. A question stays open until the
+  # test creates the file `open`.
   notifySend = pkgs.writeShellScriptBin "notify-send" ''
     line="$*"
     echo "''${line//$'\n'/ | }" >> "$HOME/notifications"
     echo 1
+    [[ $line == *--action* ]] || exit 0
+    echo 2 >&3
+    until [ -e "$HOME/open" ]; do sleep 0.2; done
+    printf 'open\n\n' >&3
   '';
 
   plain = builtins.unsafeDiscardStringContext;
@@ -73,6 +82,13 @@ pkgs.testers.runNixOSTest {
       updates = "background";
       keepFor = "60d";
       cli.enable = true;
+      iconTheme.resolve = false;
+      extraApps.vm-asking = {
+        package = asking;
+        gcRoot = false;
+        openAfterDownload = "ask";
+        openAfterDownloadThreshold = 0;
+      };
     };
 
     specialisation.updated.configuration.programs.deferredApps.cliPackages = [
@@ -99,6 +115,9 @@ pkgs.testers.runNixOSTest {
       "${lib.getExe pkgs.darkhttpd} ${binaryCache} --addr 127.0.0.1 --port ${toString cachePort}";
 
     documentation.enable = false;
+
+    # Only the test script refers to it, so a garbage collection would delete it
+    system.extraDependencies = [ notifySend ];
   };
 
   testScript = ''
@@ -107,6 +126,7 @@ pkgs.testers.runNixOSTest {
     OLD = "${plain old.outPath}"
     NEW = "${plain new.outPath}"
     SILENT_NEW = "${plain silentNew.outPath}"
+    ASKING = "${plain asking.outPath}"
     ROOTS = "/home/alice/.local/share/deferred-apps/gcroots"
     NOTIFICATIONS = "/home/alice/notifications"
 
@@ -258,5 +278,24 @@ pkgs.testers.runNixOSTest {
         # It is a normal first launch again
         click_starts("vm-demo", "2.0")
         machine.succeed(f"test -L {link}")
+
+    with subtest("openAfterDownload: the app is protected while the question is open"):
+        machine.succeed("systemctl kill --signal=STOP binary-cache.service")
+        machine.execute(f"rm -f {NOTIFICATIONS}")
+        command = (
+            "export XDG_RUNTIME_DIR=/run/user/$(id -u) PATH=${notifySend}/bin:$PATH; "
+            "vm-asking > asked 2>&1 < /dev/null &"
+        )
+        machine.succeed(f"su - alice -c {shlex.quote(command)}")
+        machine.succeed("sleep 3")
+        machine.succeed("systemctl kill --signal=CONT binary-cache.service")
+        wait_for_notification("vm-asking is ready")
+        machine.succeed("nix-collect-garbage")
+        assert is_valid(ASKING)
+        machine.fail("grep 'this is' /home/alice/asked")
+        machine.succeed("su - alice -c 'touch open'")
+        machine.wait_until_succeeds("grep 'this is vm-asking 1.0' /home/alice/asked", timeout=30)
+        machine.succeed("nix-collect-garbage")
+        assert not is_valid(ASKING)
   '';
 }

@@ -55,7 +55,7 @@ The test suite is organized in `tests/`.
 | `error.nix` | expected failures and validation errors |
 | `compat.nix` | `default.nix` compatibility checks |
 | `cli-mode.nix` | CLI-only wrappers, `cliPackages`, and `cliApps` |
-| `wrapper.nix` | wrapper scripts run against fake `nix` commands and a real Nix, and shellcheck |
+| `wrapper.nix` | wrapper scripts run against fake `nix` commands and a real Nix, and shellcheck; `notification-server.py` plays the desktop for the real `notify-send` |
 | `wrapper-output.nix` | manifest, desktop entry, icon and commands of a wrapper |
 | `app-set.nix` | how the modules combine the app lists, `extraApps` and global settings |
 | `cli.nix` | the `deferred-apps` command |
@@ -84,7 +84,7 @@ nix build .#vmTests.updates -L
 
 `system-fetch` covers the [fetch service](docs/selinux.md#the-fetch-service) on a machine where ordinary users may not use the Nix daemon.
 
-`updates` covers `updates = "background"` and `keepFor` with two versions of a small app: the old one starts without a network and the user is told, a download that is killed starts again, a second click does not download twice, the launch waits if nobody can be told, a rollback does not start the newer version, and the timer ends the protection after 60 days. A stand-in for `notify-send` records the notifications; how they look needs a real desktop.
+`updates` covers `updates = "background"` and `keepFor` with two versions of a small app: the old one starts without a network and the user is told, a download that is killed starts again, a second click does not download twice, the launch waits if nobody can be told, a rollback does not start the newer version, the timer ends the protection after 60 days, and an app is not garbage collected while the question of `openAfterDownload` is open. A stand-in for `notify-send` records the notifications; how they look needs a real desktop.
 
 ## Test Helpers
 

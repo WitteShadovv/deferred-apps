@@ -186,6 +186,7 @@ start_old_version() {
       download_update </dev/null >/dev/null 2>&1 &
     )
   fi
+  release_lock
   ensure_gc_root "$_deferred_OLD_PATH"
   run_app "$_deferred_OLD_PATH/bin/$_deferred_EXE" "$@"
 }

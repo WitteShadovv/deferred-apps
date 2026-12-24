@@ -408,6 +408,34 @@ in
       && !isOn (background // { apps = [ "hello" ]; })
     );
 
+  app-set-open-after-download =
+    let
+      packages.packages = [ pkgs.hello ];
+      ask.openAfterDownload = "ask";
+      asks =
+        module:
+        lib.hasInfix "ask_to_open()" (scriptOf module)
+        && lib.hasInfix "\n_deferred_OPEN_AFTER_DOWNLOAD=\"ask\"\n" (scriptOf module);
+      has = module: line: lib.hasInfix "\n_deferred_OPEN_AFTER_DOWNLOAD_${line}\n" (scriptOf module);
+    in
+    mkCheck "app-set-open-after-download" (
+      !asks packages
+      && asks (packages // ask)
+      && asks (ask // { apps = [ "hello" ]; })
+      && asks (packages // { extraApps.hello = ask; })
+      && !asks (packages // ask // { extraApps.hello.openAfterDownload = "always"; })
+      && !asks (ask // { cliPackages = [ pkgs.hello ]; })
+      && has (packages // ask) ''THRESHOLD="45"''
+      && has (
+        packages
+        // ask
+        // {
+          openAfterDownloadThreshold = 10;
+          extraApps.hello.openAfterDownloadThreshold = 90;
+        }
+      ) ''THRESHOLD="90"''
+    );
+
   # ===========================================================================
   # COMMAND AND ICONS
   # ===========================================================================

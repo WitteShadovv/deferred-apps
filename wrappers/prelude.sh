@@ -6,6 +6,7 @@
 #   prelude.sh               this file
 #   _deferred_NAME="value"   the configuration of the app, see `wrapperConfig`
 #   common.sh                functions shared by both modes
+#   open.sh                  only with openAfterDownload = "ask"
 #   update.sh                only for packages with updates = "background"
 #   package.sh or pname.sh   the code of the mode, ends by running `main`
 #

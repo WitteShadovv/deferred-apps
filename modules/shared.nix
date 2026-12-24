@@ -79,6 +79,11 @@ let
       "background"
     ];
     updatesMaxAge = duration;
+    openAfterDownload = lib.types.enum [
+      "always"
+      "ask"
+    ];
+    openAfterDownloadThreshold = lib.types.ints.unsigned;
   };
 
   # A number of days, or "12h", "60d", "8w"
@@ -393,6 +398,8 @@ let
         keepFor = mkOverride "keepFor" "\n\nThis or `gcRoot` for the same app wins over both global settings: `gcRoot = true` keeps the app forever, `gcRoot = false` does not protect it.";
         updates = mkOverride "updates" "\n\nNote: This has no effect on apps that are configured by name only.";
         updatesMaxAge = mkOverride "updatesMaxAge" "";
+        openAfterDownload = mkOverride "openAfterDownload" "";
+        openAfterDownloadThreshold = mkOverride "openAfterDownloadThreshold" "";
       };
     }
   );
@@ -465,6 +472,8 @@ let
       confirmDownload = setting "confirmDownload";
       minFreeSpaceMb = setting "minFreeSpaceMb";
       notificationDetail = setting "notificationDetail";
+      openAfterDownload = setting "openAfterDownload";
+      openAfterDownloadThreshold = setting "openAfterDownloadThreshold";
     }
     // (
       if package != null then
@@ -780,6 +789,32 @@ in
         update that could not be downloaded, as a number of days or a duration such as
         `"12h"`. The time counts from the first launch after the update. After that,
         the launch waits for the download.
+      '';
+    };
+
+    openAfterDownload = lib.mkOption {
+      type = downloadTypes.openAfterDownload;
+      default = "always";
+      example = "ask";
+      description = ''
+        EXPERIMENTAL: what to do after a long download. `"always"` opens the app.
+        With `"ask"`, a notification with an Open button says that the app is ready,
+        so that no window takes the keyboard while you do something else. If you close
+        the notification, or after 30 minutes, the app does not start.
+
+        The app still opens by itself after a download of up to
+        `openAfterDownloadThreshold` seconds, if it was started in a terminal, and if
+        the desktop has no buttons in notifications. This has no effect on CLI-only
+        apps.
+      '';
+    };
+
+    openAfterDownloadThreshold = lib.mkOption {
+      type = downloadTypes.openAfterDownloadThreshold;
+      default = 45;
+      description = ''
+        With `openAfterDownload = "ask"`: ask if more than this many seconds have
+        passed since the app was started, or since the question of `confirmDownload`.
       '';
     };
 

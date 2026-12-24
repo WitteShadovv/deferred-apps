@@ -184,6 +184,7 @@ let
         lib.optional (option "confirmDownload" "never" != "never") "confirmDownload"
         ++ lib.optional (option "minFreeSpaceMb" 0 != 0) "minFreeSpaceMb"
         ++ lib.optional (option "updates" "wait" != "wait") "updates = \"background\""
+        ++ lib.optional (option "openAfterDownload" "always" != "always") "openAfterDownload"
         ++ lib.optional (option "actions" { } != { }) "actions";
       flag = b: if b then "1" else "0";
       script = pkgs.writeText "${launcherName name}-flatnix" (

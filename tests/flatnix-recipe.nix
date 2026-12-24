@@ -673,6 +673,7 @@ in
         { minFreeSpaceMb = 100; }
         { actions.new-window.name = "New Window"; }
         { updates = "background"; }
+        { openAfterDownload = "ask"; }
       ]
   );
 

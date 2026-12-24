@@ -520,6 +520,10 @@ let
   #                           download in the "background" (only used with package, defaults to "wait")
   #   updatesMaxAge         - with "background", wait for an update that is missing for longer than
   #                           this, a duration like keepFor (defaults to 7)
+  #   openAfterDownload     - "always", or "ask" with an Open button in a notification if the
+  #                           download took long (defaults to "always", no effect with cliOnly)
+  #   openAfterDownloadThreshold - with "ask", a download is long after this many seconds
+  #                           (defaults to 45)
   #
   # Optional (downloads):
   #   offline               - never download, only start what is there. Setting
@@ -579,6 +583,8 @@ let
       keepFor ? null,
       updates ? "wait",
       updatesMaxAge ? 7,
+      openAfterDownload ? "always",
+      openAfterDownloadThreshold ? 45,
     }:
     assert lib.assertOneOf "deferred-apps: confirmDownload" confirmDownload [
       "never"
@@ -592,6 +598,13 @@ let
       "wait"
       "background"
     ];
+    assert lib.assertOneOf "deferred-apps: openAfterDownload" openAfterDownload [
+      "always"
+      "ask"
+    ];
+    assert lib.assertMsg (
+      builtins.isInt openAfterDownloadThreshold && openAfterDownloadThreshold >= 0
+    ) "deferred-apps: openAfterDownloadThreshold must be a whole number of at least 0";
     assert lib.assertMsg (!(gcRoot && keepFor != null))
       "deferred-apps: set either gcRoot = true (keep the app forever) or keepFor (until it was not used for that time), not both";
     assert keepFor == null || durationToHours "keepFor" keepFor > 0;
@@ -611,6 +624,8 @@ let
       hasPname = pname != null;
       # Apps by name are looked up at every launch, so there is no version to wait for
       updatesInBackground = hasPackage && updates == "background";
+      # Terminal programs have no window that could take the keyboard
+      asksToOpen = openAfterDownload == "ask" && !cliOnlyBool;
       hasGcRoot = gcRoot || keepFor != null;
 
       # Validate: must have exactly one of pname or package
@@ -839,6 +854,10 @@ let
         PRE_DOWNLOAD_CHECK = if preDownloadCheck == null then "" else toString preDownloadCheck;
         CONFIRM_DOWNLOAD = confirmDownload;
         MIN_FREE_SPACE_MB = toString minFreeSpaceMb;
+        OPEN_AFTER_DOWNLOAD = if asksToOpen then "ask" else "always";
+      }
+      // lib.optionalAttrs asksToOpen {
+        OPEN_AFTER_DOWNLOAD_THRESHOLD = toString openAfterDownloadThreshold;
       }
       // (
         if hasPackage then
@@ -874,6 +893,7 @@ let
             ))
             (builtins.readFile ./wrappers/common.sh)
           ]
+          ++ lib.optional asksToOpen (builtins.readFile ./wrappers/open.sh)
           ++ lib.optional updatesInBackground (builtins.readFile ./wrappers/update.sh)
           ++ [
             (builtins.readFile (if hasPackage then ./wrappers/package.sh else ./wrappers/pname.sh))

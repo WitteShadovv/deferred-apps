@@ -616,7 +616,10 @@ prepare_download() {
     look_up_size
     check_free_space
   fi
-  [ "$_deferred_CONFIRM_DOWNLOAD" != "ask" ] || ask_user
+  if [ "$_deferred_CONFIRM_DOWNLOAD" = "ask" ]; then
+    ask_user
+    SECONDS=0 # for ask_to_open: the time since the user did something
+  fi
   notify low "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
 }
 _deferred_DOWNLOAD_SIZE=""
@@ -795,6 +798,7 @@ Available: $_deferred_programs"
   fi
 
   clear_progress
+  [ "$_deferred_OPEN_AFTER_DOWNLOAD" != "ask" ] || ask_to_open
   release_lock
   trap - HUP INT TERM EXIT
   # Try it even if it looks forbidden, so that the refusal is logged

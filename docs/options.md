@@ -16,6 +16,7 @@ The latest release is v0.3.0. Options marked **v0.4.0** need the next release, w
 - [Garbage collection](#garbage-collection)
 - [Keep apps as long as you use them](#keep-apps-as-long-as-you-use-them)
 - [Updates in the background](#updates-in-the-background)
+- [A question before the app opens](#a-question-before-the-app-opens)
 - [Terminal commands](#terminal-commands)
 - [What the modules change](#what-the-modules-change)
 
@@ -36,6 +37,8 @@ The latest release is v0.3.0. Options marked **v0.4.0** need the next release, w
 | `keepFor` | null, int or str | `null` | v0.5.0 | Experimental: [protect apps until you have not used them](#keep-apps-as-long-as-you-use-them) for this long: a number of days, or `"12h"`, `"60d"`, `"8w"` |
 | `updates` | `"wait"` or `"background"` | `"wait"` | v0.5.0 | Experimental: wait for an update, or [start the old version and download it behind](#updates-in-the-background) |
 | `updatesMaxAge` | int or str | `7` | v0.5.0 | Experimental: how long an old version may still start, written like `keepFor` |
+| `openAfterDownload` | `"always"` or `"ask"` | `"always"` | v0.5.0 | Experimental: after a long download, open the app or [ask first](#a-question-before-the-app-opens) |
+| `openAfterDownloadThreshold` | int, 0 or more | `45` | v0.5.0 | Experimental: seconds after which a download is long |
 | `keepDrv` | bool | `false` | v0.4.0 | Keep what is needed to [build packages that no cache has](#packages-that-no-cache-has) |
 | `offline` | bool | `false` | v0.4.0 | [Never download](#when-an-app-may-be-downloaded) on launch |
 | `confirmDownload` | `"never"` or `"ask"` | `"never"` | v0.4.0 | [Ask](#when-an-app-may-be-downloaded) before each download |
@@ -72,7 +75,7 @@ For each `extraApps.<name>`:
 | `allowUnfree` | null or bool | `null` | | Overrides the global `allowUnfree`; ignored with `package` |
 | `gcRoot` | null or bool | `null` | | Overrides the global `gcRoot` |
 
-These override the global option of the same name for one app, and `null` (default) means no override. All need v0.4.0: `keepDrv`, `offline`, `confirmDownload`, `preDownloadCheck` (`""` for no check), `minFreeSpaceMb`, `showNotification`, `notificationTitle`, `notificationBody`, `notificationDetail`. These need v0.5.0: `keepFor`, `updates`, `updatesMaxAge`.
+These override the global option of the same name for one app, and `null` (default) means no override. All need v0.4.0: `keepDrv`, `offline`, `confirmDownload`, `preDownloadCheck` (`""` for no check), `minFreeSpaceMb`, `showNotification`, `notificationTitle`, `notificationBody`, `notificationDetail`. These need v0.5.0: `keepFor`, `updates`, `updatesMaxAge`, `openAfterDownload`, `openAfterDownloadThreshold`.
 
 ## `packages` or `apps`
 
@@ -370,6 +373,38 @@ If offline mode is on or `preDownloadCheck` fails, nothing is downloaded, and th
 Closing the app or the terminal does not stop the download; logging out can. Then the next launch starts it again. `deferred-apps status` shows "update downloading" or "update waiting". For all this, the launcher keeps the last versions and the time of the first launch after an update in `~/.local/state/deferred-apps/updates/`. With `keepFor` or `gcRoot`, both versions are protected until the new one has started, so they take up space together.
 
 Not supported in [flatnix's recipe mode](flatnix.md), which stops with an error. We have tested this with small programs in a virtual machine, not yet on a real desktop.
+
+## A question before the app opens
+
+Needs v0.5.0, experimental. A large app can take minutes to download, and you do something else meanwhile. Then its window opens and can take your keyboard in the middle of a sentence. With `openAfterDownload = "ask"`, a notification tells you instead:
+
+```nix
+programs.deferredApps = {
+  enable = true;
+  packages = with pkgs; [ libreoffice blender ];
+  openAfterDownload = "ask";
+  openAfterDownloadThreshold = 45;                  # seconds, this is the default
+  extraApps.blender.openAfterDownload = "always";   # open this one right away
+};
+```
+
+> **libreoffice is ready**<br>
+> Open it when it suits you.<br>
+> [Open]
+
+**Open**, or a click on the text, starts the app with the files you opened it with. If the desktop supports it, the window comes to the front.
+
+If you close the notification, or do nothing for 30 minutes, the app does not start. It is downloaded, so your next click opens it at once. A new click while the notification is there does the same and removes the notification. Then only what you clicked last is opened.
+
+The app still opens by itself:
+
+- if no more than `openAfterDownloadThreshold` seconds have passed since your click, or since you agreed to the download with `confirmDownload = "ask"`
+- if it was started in a terminal, and always if it is in `cliPackages` or `cliApps`
+- if the desktop has no buttons in notifications, or `showNotification` is off
+
+The launcher only asks after a download that it had to wait for. While the question is open, garbage collection does not remove the app, also without `gcRoot`.
+
+The notification has normal urgency. In GNOME it moves to the notification list after some seconds, and the button still works there. "Do not disturb" hides it. We read this in the source of GNOME Shell and Plasma, and tested the launcher with the real `notify-send` and a simulated desktop, not on a real one. [flatnix's recipe mode](flatnix.md) does not support this option and stops with an error.
 
 ## Terminal commands
 
