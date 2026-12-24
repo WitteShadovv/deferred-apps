@@ -573,6 +573,29 @@ let
     );
     lib.listToAttrs (map (app: lib.nameValuePair app.name app.args) resolvedApps);
 
+  # Entries of a linkFarm for what the launcher of an app needs from its package
+  linksTo =
+    directory: name: package:
+    [
+      {
+        name = "${directory}/${name}";
+        # The output that the wrapper runs
+        path = lib.getBin package;
+      }
+    ]
+    # flatnix's recipe mode needs every output that it wraps
+    ++
+      map
+        (output: {
+          name = "${directory}/${name}^${output}";
+          path = package.${output};
+        })
+        (
+          lib.filter (output: package.${output}.outPath != (lib.getBin package).outPath) (
+            launchers.${name}.deferredFlatnixRecipe.appOutputs or [ ]
+          )
+        );
+
   # Packages of the apps in `preload`. The wrappers have no reference to their
   # packages, so this adds one: links in a package that is part of the profile.
   preloadLinks =
@@ -584,25 +607,7 @@ let
     in
     # What `nix shell` resolves at runtime can differ from anything known here
     if app ? package then
-      [
-        {
-          name = "share/deferred-apps/preload/${name}";
-          # The output that the wrapper runs
-          path = lib.getBin app.package;
-        }
-      ]
-      # flatnix's recipe mode needs every output that it wraps
-      ++
-        map
-          (output: {
-            name = "share/deferred-apps/preload/${name}^${output}";
-            path = app.package.${output};
-          })
-          (
-            lib.filter (output: app.package.${output}.outPath != (lib.getBin app.package).outPath) (
-              launchers.${name}.deferredFlatnixRecipe.appOutputs or [ ]
-            )
-          )
+      linksTo "share/deferred-apps/preload" name app.package
     else
       throw "deferred-apps: preload needs the exact package of '${name}', but it is configured by name only. Move it from 'apps' to 'packages', or set 'extraApps.${name}.package'.";
 
@@ -616,6 +621,36 @@ let
   # name -> launcher
   launchers = lib.mapAttrs (_: deferredAppsLib.mkDeferredApp) finalApps;
   wrappers = lib.attrValues launchers;
+
+  # The same for other parts of the configuration. lib.getExe needs a program in bin,
+  # so a launcher without terminal command gets one here. The installed one does not.
+  publicLaunchers = lib.mapAttrs (
+    name: launcher:
+    let
+      program = "deferred-${name}";
+    in
+    if launcher.meta ? mainProgram then
+      launcher
+    else
+      pkgs.runCommand launcher.name
+        {
+          inherit (launcher) pname version;
+          meta = lib.getAttrs [ "description" "priority" ] launcher.meta // {
+            mainProgram = program;
+          };
+          passthru = {
+            inherit (launcher) deferred;
+          }
+          // lib.optionalAttrs (launcher ? deferredFlatnixRecipe) {
+            inherit (launcher) deferredFlatnixRecipe;
+          };
+        }
+        ''
+          mkdir -p "$out/bin"
+          ln -s ${launcher}/* "$out"
+          ln -s ${launcher}/libexec/${lib.escapeShellArg program} "$out/bin/"
+        ''
+  ) launchers;
 
   # All packages for the profile (shared between NixOS and HM)
   deferredPackages =
@@ -1065,6 +1100,21 @@ in
         works for apps from `packages`, `cliPackages` and
         `extraApps.<name>.package`, but not for apps that are only configured by
         name.
+      '';
+    };
+
+    launchers = lib.mkOption {
+      type = lib.types.lazyAttrsOf lib.types.package;
+      readOnly = true;
+      default = publicLaunchers;
+      defaultText = lib.literalMD "the launchers of all configured apps";
+      description = ''
+        The launcher of each app, by the name of the app, for use in other parts of
+        the configuration. `lib.getExe` gives the program to start, and
+        `deferred.desktopId` the name of the desktop file.
+
+        Unlike `''${pkgs.blender}`, a launcher does not make the real package part of
+        your system. The launchers also exist if `enable` is false.
       '';
     };
 

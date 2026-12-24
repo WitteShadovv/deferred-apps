@@ -682,6 +682,139 @@ in
     );
 
   # ===========================================================================
+  # LAUNCHERS FOR OTHER PARTS OF THE CONFIGURATION
+  # ===========================================================================
+
+  app-set-launchers =
+    let
+      launchersOf = modules: (evalApps modules).config.programs.deferredApps.launchers;
+      modules = [
+        {
+          packages = [ pkgs.hello ];
+          cliPackages = [ pkgs.jq ];
+          apps = [ "tree" ];
+          extraApps = {
+            hidden = {
+              package = pkgs.cowsay;
+              createTerminalCommand = false;
+              desktopId = "org.example.Hidden";
+            };
+            Mixed = {
+              package = pkgs.hello;
+              exe = "Mixed-Case";
+            };
+          };
+        }
+      ];
+      launchers = launchersOf modules;
+      installed = lib.listToAttrs (
+        map (launcher: lib.nameValuePair launcher.deferred.name launcher) (wrappersOf modules)
+      );
+      withoutHidden = lib.filterAttrs (name: _: name != "hidden");
+    in
+    assert
+      lib.attrNames launchers == [
+        "Mixed"
+        "hello"
+        "hidden"
+        "jq"
+        "tree"
+      ];
+    # The same ones as in the profile, if they have a terminal command
+    assert
+      lib.mapAttrs (_: launcher: launcher.outPath) (withoutHidden launchers)
+      == lib.mapAttrs (_: launcher: launcher.outPath) (withoutHidden installed);
+    assert launchers.hidden.deferred == installed.hidden.deferred;
+    # One broken app does not break the others
+    assert
+      lib.getExe
+        (launchersOf [
+          {
+            packages = [ pkgs.hello ];
+            extraApps.broken = {
+              package = pkgs.hello;
+              exe = "broken";
+              description = throw "broken";
+            };
+          }
+        ]).hello == lib.getExe launchers.hello;
+    # The module does not have to be enabled
+    assert
+      lib.getExe
+        (evalHomeModule {
+          programs.deferredApps.packages = [ pkgs.hello ];
+        }).config.programs.deferredApps.launchers.hello == lib.getExe launchers.hello;
+    # Read-only
+    assert
+      !(builtins.tryEval (lib.attrNames (launchersOf (modules ++ [ { launchers = { }; } ])))).success;
+    pkgs.runCommand "check-app-set-launchers" { } ''
+      fail() { echo "FAIL: $1"; exit 1; }
+      check() {
+        [ -x "$2" ] || fail "$1: no program $2"
+        [ "$(basename "$(readlink -f "$2")")" = "deferred-$1" ] || fail "$1: $2 is not its launcher"
+      }
+      ${lib.concatStrings (
+        lib.mapAttrsToList (name: launcher: ''
+          check ${name} ${lib.getExe launcher}
+        '') launchers
+      )}
+      [ ! -e ${installed.hidden}/bin ] || fail "the installed launcher has a terminal command"
+      [ -f ${launchers.hidden}/share/applications/${launchers.hidden.deferred.desktopId} ] ||
+        fail "no desktop file"
+      # Up to the point where it needs Nix, which is not here
+      if ${lib.getExe launchers.hidden} 2>log; then fail "started without Nix"; fi
+      grep -q "Nix was not found" log || { cat log; fail "the launcher does not run"; }
+      touch $out
+    '';
+
+  app-set-launchers-closure =
+    let
+      launchers =
+        (evalApps [
+          {
+            packages = [ pkgs.hello ];
+            extraApps.cow = {
+              package = pkgs.cowsay;
+              createTerminalCommand = false;
+            };
+          }
+        ]).config.programs.deferredApps.launchers;
+      plain = builtins.unsafeDiscardStringContext;
+    in
+    mkClosureCheck "app-set-launchers-closure"
+      (pkgs.writeText "autostart" ''
+        ${lib.getExe launchers.hello}
+        ${lib.getExe launchers.cow}
+      '')
+      {
+        requiredPatterns = [
+          "/[0-9a-z]+-deferred-hello"
+          "/[0-9a-z]+-deferred-cow"
+        ];
+        forbiddenPatterns = [
+          "^${plain pkgs.hello.outPath}$"
+          "^${plain pkgs.cowsay.outPath}$"
+          "papirus"
+          "\\.drv$"
+        ];
+      };
+
+  # Documentation must not depend on the configured apps
+  app-set-launchers-documentation =
+    let
+      docs = pkgs.nixosOptionsDoc {
+        options.programs.deferredApps =
+          (evalApps [ { apps = [ "does-not-exist" ]; } ]).options.programs.deferredApps;
+      };
+      entry = docs.optionsNix."programs.deferredApps.launchers";
+    in
+    mkCheck "app-set-launchers-documentation" (
+      entry.readOnly
+      && entry.default._type == "literalMD"
+      && lib.isString (builtins.unsafeDiscardStringContext (builtins.toJSON docs.optionsNix))
+    );
+
+  # ===========================================================================
   # PRELOAD
   # ===========================================================================
 

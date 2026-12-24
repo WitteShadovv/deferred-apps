@@ -544,6 +544,81 @@ in
     '';
 
   # ===========================================================================
+  # LAUNCHERS IN THE REST OF THE CONFIGURATION
+  # ===========================================================================
+
+  # The examples of docs/options.md
+  module-launchers-examples =
+    let
+      eval = evalModule (
+        { config, ... }:
+        let
+          inherit (config.programs.deferredApps) launchers;
+        in
+        {
+          programs.deferredApps = {
+            enable = true;
+            packages = [
+              pkgs.hello
+              pkgs.cowsay
+            ];
+            extraApps.cowsay.mimeTypes = [ "application/x-blender" ];
+          };
+          environment.etc."xdg/autostart/hello.desktop".source =
+            "${launchers.hello}/share/applications/${launchers.hello.deferred.desktopId}";
+          systemd.user.services.hello = {
+            wantedBy = [ "graphical-session.target" ];
+            path = [ "/run/current-system/sw" ];
+            serviceConfig.ExecStart = "${lib.getExe launchers.hello} --greeting=hi";
+          };
+          xdg.mime.defaultApplications."application/x-blender" = launchers.cowsay.deferred.desktopId;
+        }
+      );
+      inherit (eval.config.environment) etc;
+      profile = pkgs.buildEnv {
+        name = "launchers-profile";
+        paths = deferredFrom eval.config.environment.systemPackages;
+        inherit (eval.config.environment) pathsToLink;
+      };
+      files = pkgs.linkFarm "launchers-files" {
+        autostart = etc."xdg/autostart/hello.desktop".source;
+        unit = eval.config.systemd.user.units."hello.service".unit;
+        mimeapps = etc."xdg/mimeapps.list".source;
+        inherit profile;
+      };
+      plain = builtins.unsafeDiscardStringContext;
+    in
+    pkgs.runCommand "check-module-launchers-examples"
+      {
+        nativeBuildInputs = [ pkgs.glib ];
+        exportReferencesGraph = [
+          "closure"
+          files
+        ];
+      }
+      ''
+        fail() { echo "FAIL: $1"; exit 1; }
+        program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' ${files}/autostart)
+        [ -x "$program" ] || fail "autostart entry starts nothing: $program"
+        unit=${files}/unit/hello.service
+        grep -qx 'ExecStart=.*-deferred-hello-.*/bin/hello --greeting=hi' "$unit" || fail "wrong command"
+        grep -q '^Environment="PATH=/run/current-system/sw/bin:' "$unit" || fail "the launcher cannot find Nix"
+
+        # What the desktop makes of it
+        mkdir -p home config/xdg
+        cp ${files}/mimeapps config/xdg/mimeapps.list
+        export HOME="$PWD/home" XDG_CONFIG_DIRS="$PWD/config/xdg"
+        export XDG_DATA_DIRS="${files}/profile/share:${pkgs.shared-mime-info}/share"
+        gio mime application/x-blender > mime
+        grep -q "Default application .*: cowsay.desktop" mime || { cat mime; fail "not the default"; }
+
+        for app in ${plain pkgs.hello.outPath} ${plain pkgs.cowsay.outPath}; do
+          if grep -qx "$app" closure; then fail "$app is installed"; fi
+        done
+        touch $out
+      '';
+
+  # ===========================================================================
   # MODULE ENABLE/DISABLE TESTS
   # ===========================================================================
 

@@ -251,13 +251,22 @@ in
     let
       eval = import "${homeManagerSource}/modules" {
         inherit pkgs;
-        configuration = {
+        configuration = { config, ... }: {
           imports = [ ../modules/home-manager.nix ];
           home = {
             username = "testuser";
             homeDirectory = "/home/testuser";
             stateVersion = "25.11";
             packages = [ pkgs.hello ];
+          };
+          # As in docs/options.md
+          xdg.autostart = {
+            enable = true;
+            entries =
+              let
+                app = config.programs.deferredApps.launchers.cowsay;
+              in
+              [ "${app}/share/applications/${app.deferred.desktopId}" ];
           };
           # Not needed here and slow to build
           manual.manpages.enable = false;
@@ -284,6 +293,8 @@ in
       # Nor may the two overwrite their lists of apps
       grep -q -- "> ../keep-for-home$" ${toString service.Service.ExecStart} ||
         { echo "FAIL: writes the list of the NixOS module"; exit 1; }
+      grep -q '^Exec=.*/libexec/deferred-cowsay' ${eval.config.xdg.configFile.autostart.source}/cowsay.desktop ||
+        { echo "FAIL: cowsay does not start at login"; exit 1; }
       cd ${eval.config.home.path}
       fail() { echo "FAIL: $1"; exit 1; }
       grep -qx 'Name=Cow' share/applications/cowsay.desktop || fail "desktop file not linked"
