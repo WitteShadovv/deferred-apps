@@ -18,7 +18,8 @@ import pathlib
 import re
 import sys
 
-TYPES = ["added", "changed", "deprecated", "removed", "fixed", "security"]
+# In the order of the notes
+TYPES = ["upgrading", "added", "changed", "deprecated", "removed", "fixed", "security"]
 NAME = re.compile(rf"[a-z0-9]+(?:-[a-z0-9]+)*\.({'|'.join(TYPES)})\.md")
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FRAGMENTS = ROOT / "changelog.d"
