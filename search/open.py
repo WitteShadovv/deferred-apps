@@ -12,7 +12,6 @@ import os
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 
 import run
@@ -196,11 +195,12 @@ def watch_start(work, name):
 @contextlib.contextmanager
 def picked_once(attribute):
     """Yields a function that ends the lock, or None if a window is open."""
-    base = (
-        os.environ.get("XDG_RUNTIME_DIR")
-        or tempfile.gettempdir() + f"/deferred-apps-{os.getuid()}"
-    )
-    directory = os.path.join(base, "deferred-apps", "get")
+    # Never in /tmp, where another user could hold the lock
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime:
+        directory = os.path.join(runtime, "deferred-apps", "get")
+    else:
+        directory = run.state_directory("locks")
     os.makedirs(directory, mode=0o700, exist_ok=True)
     flags = os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW
     lock = os.open(os.path.join(directory, f"open-{attribute}.lock"), flags, 0o600)

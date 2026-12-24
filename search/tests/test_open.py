@@ -432,6 +432,14 @@ class OpenTest(unittest.TestCase):
         )
         return text.replace("\u200b", "")
 
+    def test_lock_without_a_runtime_directory(self):
+        # Another user could hold a lock in /tmp
+        del os.environ["XDG_RUNTIME_DIR"]
+        os.environ["XDG_STATE_HOME"] = str(self.fake / "state")
+        with self.open.picked_once("kdePackages.kdenlive"):
+            locks = list((self.fake / "state").rglob("open-*.lock"))
+        self.assertEqual(len(locks), 1)
+
     def test_direction_characters_are_removed(self):
         text = self.question(
             name="view\u202ere", description="Safe \u202egro.live\u2066"
