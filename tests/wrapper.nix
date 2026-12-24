@@ -1272,24 +1272,27 @@ in
     eventually grep -qx "close $id" "$NOTIFICATIONS"
     nothing_left
 
-    # A click in the moment before the question is on the screen
-    uninstall
-    : > "$NOTIFICATIONS"
-    {
-      echo "#!$BASH"
-      echo '[[ $* != *--action* ]] || sleep 0.5'
-      echo 'exec ${pkgs.libnotify}/bin/notify-send "$@"'
-    } > fakes/notify-send
-    chmod +x fakes/notify-send
-    click first
-    eventually test -p "$PIPE"
-    launch second
-    launched second
-    ended
-    [ "$status" = 0 ] && [ "$(cat stdout)" = "launched: second" ] || fail "early click: exit status $status"
-    question
-    eventually grep -qx "close $id" "$NOTIFICATIONS"
-    nothing_left
+    # A click in the moment before the question is on the screen, or before the
+    # launcher has even started to show it
+    for slow in --action "is downloaded"; do
+      uninstall
+      : > "$NOTIFICATIONS"
+      {
+        echo "#!$BASH"
+        echo "[[ \$* != *'$slow'* ]] || sleep 0.5"
+        echo 'exec ${pkgs.libnotify}/bin/notify-send "$@"'
+      } > fakes/notify-send
+      chmod +x fakes/notify-send
+      click first
+      eventually test -p "$PIPE"
+      launch second
+      launched second
+      ended
+      [ "$status" = 0 ] && [ "$(cat stdout)" = "launched: second" ] || fail "early click ($slow): exit status $status"
+      question
+      eventually grep -qx "close $id" "$NOTIFICATIONS"
+      nothing_left
+    done
     rm fakes/notify-send
 
     # A click during the download: in the end there is one question, that of the
@@ -1435,9 +1438,11 @@ in
     mkUpdateCheck "wrapper-question-update"
       {
         openAfterDownload = "ask";
-        openAfterDownloadThreshold = 0;
+        # Not for the first launch, which waits for its download
+        openAfterDownloadThreshold = 60;
       }
       ''
+        sed -i 's/THRESHOLD="60"/THRESHOLD="0"/' wrapper
         FAKE_SLEEP=1.2 launch
         started fake-out
         settle

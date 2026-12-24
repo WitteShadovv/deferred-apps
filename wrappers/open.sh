@@ -50,15 +50,17 @@ ask_to_open() {
   # A launch has the lock if the app was missing
   if [ -z "$_deferred_LOCK_FD" ] || [ "$SECONDS" -le "$_deferred_OPEN_AFTER_DOWNLOAD_THRESHOLD" ] ||
     [ -t 0 ] || [ -t 1 ] || has_terminal || ! notifications_enabled ||
-    ! { rm -f -- "$pipe" && mkfifo -m 600 -- "$pipe"; } 2>/dev/null; then
+    ! mkfifo -m 600 -- "$pipe.$$" 2>/dev/null; then
     return 0
   fi
+  # Open it before another launch can find it, or what that one writes is lost
+  exec {fd}<>"$pipe.$$"
+  mv -fT -- "$pipe.$$" "$pipe" || true
 
   # The question is a new notification. Some desktops show no popup for one that is
   # replaced (Plasma), or do not say when it was closed (GNOME).
   update_notification low "{app} is downloaded" "" --expire-time=1
   _deferred_NOTIFICATION_ID=""
-  exec {fd}<>"$pipe"
   show_question 1>&"$fd" 2>/dev/null </dev/null &
   _deferred_CHILD=$!
   while IFS= read -r -t "$patience" -u "$fd" answer || answer=timeout; do
