@@ -61,7 +61,7 @@ Two directories are flakes of their own, so that their inputs stay out of `flake
 | Directory | Focus |
 | --- | --- |
 | `tests/flatnix/` | [the real flatnix](docs/flatnix.md#tests), run by its own workflow |
-| `tests/selinux/` | [nixos-selinux](docs/selinux.md#tests) in enforcing mode, run by hand |
+| `tests/selinux/` | [nixos-selinux](docs/selinux.md#tests) in enforcing mode, also weekly in the `SELinux` workflow |
 
 ## VM tests
 
