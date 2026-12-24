@@ -1,6 +1,6 @@
 # keepFor: remove the GC roots of apps that were not started for some time.
 #
-# The date of the link is the only record: launchers renew it (`renew_gc_root` in
+# The date of the link is the only record: launchers renew it (`ensure_gc_root` in
 # ../wrappers/common.sh), and the script made here removes links that are older than
 # the limit of their app. The next garbage collection then frees the package.
 #

@@ -99,7 +99,6 @@ main() {
     fi
   fi
   ensure_gc_root "$_deferred_OUT_PATH"
-  renew_gc_root 1
   clean_temp_roots
   [ "$_deferred_UPDATES" != "background" ] || remember_version
 

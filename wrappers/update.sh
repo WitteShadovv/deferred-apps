@@ -116,26 +116,40 @@ may_start_old_version() {
   fi
 }
 
+# The words for the two versions
+#
+# Results: _deferred_OPENING, _deferred_UPDATE, _deferred_UPDATE_READY, _deferred_OLD
+name_versions() {
+  _deferred_OPENING="{app}${_deferred_OLD_VERSION:+ $_deferred_OLD_VERSION} is opening"
+  _deferred_UPDATE="Version $_deferred_VERSION"
+  _deferred_UPDATE_READY="{app} $_deferred_VERSION is ready"
+  _deferred_OLD="${_deferred_OLD_VERSION:-the old version}"
+  if [ "$_deferred_OLD_VERSION" = "$_deferred_VERSION" ] || [ -z "$_deferred_VERSION" ]; then
+    _deferred_UPDATE="An updated build${_deferred_VERSION:+ of $_deferred_VERSION}"
+    _deferred_UPDATE_READY="The updated build of {app} is ready"
+    _deferred_OLD="the old build${_deferred_VERSION:+ of $_deferred_VERSION}"
+  fi
+}
+
 # Tell the user which version starts and what happens to the update. Fails if that
 # is not possible.
 #
 # Usage: announce_old_version <why there is no download, or empty>
 announce_old_version() {
-  local told="" title="{app}${_deferred_OLD_VERSION:+ $_deferred_OLD_VERSION} is opening" text
-  text="Version $_deferred_VERSION"
-  if [ "$_deferred_OLD_VERSION" = "$_deferred_VERSION" ] || [ -z "$_deferred_VERSION" ]; then
-    text="An updated build${_deferred_VERSION:+ of $_deferred_VERSION}"
-  fi
+  local told="" status="is ${1:-downloading. It opens next time.}"
+  name_versions
   if has_terminal; then
-    say "deferred-apps: ${title//\{app\}/"$_deferred_PNAME"}. $text is ${1:-downloading. It opens next time.}"
+    say "deferred-apps: ${_deferred_OPENING//\{app\}/"$_deferred_PNAME"}. $_deferred_UPDATE $status"
     told=1
   fi
   if [ "$_deferred_NOTIFICATION_DETAIL" = "generic" ]; then
-    title="An application is opening"
-    text="A newer version"
+    _deferred_OPENING="An application is opening"
+    _deferred_UPDATE="A newer version"
+    _deferred_UPDATE_READY="The update of {app} is ready"
+    _deferred_OLD="the old version"
   fi
   # Normal urgency: GNOME shows no popup for low
-  notify normal "$title" "$text is ${1:-downloading. It opens next time.}"
+  notify normal "$_deferred_OPENING" "$_deferred_UPDATE $status"
   # Sending it turns notifications off if nobody listens
   notifications_enabled || [ -n "$told" ]
 }
@@ -173,7 +187,6 @@ start_old_version() {
     )
   fi
   ensure_gc_root "$_deferred_OLD_PATH"
-  renew_gc_root 1
   run_app "$_deferred_OLD_PATH/bin/$_deferred_EXE" "$@"
 }
 
@@ -201,19 +214,8 @@ download_update() {
   done
 
   _deferred_NOTIFICATION_TITLE="An update of {app} is downloading"
-  _deferred_NOTIFICATION_BODY="Version $_deferred_VERSION opens next time."
-  _deferred_STILL_USED="${_deferred_OLD_VERSION:-the old version}"
-  local ready="{app} $_deferred_VERSION is ready"
-  if [ "$_deferred_OLD_VERSION" = "$_deferred_VERSION" ] || [ -z "$_deferred_VERSION" ]; then
-    _deferred_NOTIFICATION_BODY="The updated build${_deferred_VERSION:+ of $_deferred_VERSION} opens next time."
-    _deferred_STILL_USED="the old build${_deferred_VERSION:+ of $_deferred_VERSION}"
-    ready="The updated build of {app} is ready"
-  fi
-  if [ "$_deferred_NOTIFICATION_DETAIL" = "generic" ]; then
-    _deferred_NOTIFICATION_BODY="The newer version opens next time."
-    _deferred_STILL_USED="the old version"
-    ready="The update of {app} is ready"
-  fi
+  _deferred_NOTIFICATION_BODY="$_deferred_UPDATE opens next time."
+  _deferred_STILL_USED="$_deferred_OLD"
   # Add the size while the first notification is still on the screen. After that,
   # change it rarely and quietly.
   _deferred_SIZE_URGENCY=normal
@@ -231,6 +233,6 @@ download_update() {
   is_present "$_deferred_OUT_PATH" || die_download "$_deferred_NIX_ERRORS" "$_deferred_OUT_PATH"
   ensure_gc_root "$_deferred_OUT_PATH"
   clean_temp_roots
-  notify normal "$ready" "Close and open it again to use it."
+  notify normal "$_deferred_UPDATE_READY" "Close and open it again to use it."
   exit 0
 }

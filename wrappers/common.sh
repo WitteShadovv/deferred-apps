@@ -465,10 +465,6 @@ wants_gc_root() {
   [ "$_deferred_GC_ROOT" = "1" ] && [ -n "$_deferred_GC_ROOT_DIR" ] && [ -z "$_deferred_STORE_UNREACHABLE" ]
 }
 
-warn_no_gc_root() {
-  say "deferred-apps: Could not create a GC root for $_deferred_PNAME"
-}
-
 # The roots must point to this version of the package, not to an older one.
 #
 # This only looks at the links. Nix may not know them, for example if the home
@@ -489,32 +485,25 @@ ensure_gc_root() {
   if [ "$_deferred_GC_ROOT" = "1" ] && [ -z "$_deferred_GC_ROOT_DIR" ]; then
     say "deferred-apps: No GC root for $_deferred_PNAME: neither HOME nor XDG_DATA_HOME is set"
   fi
-  if ! wants_gc_root || [ -n "$_deferred_ROOT_ADDED" ]; then
-    return 0
-  fi
+  wants_gc_root || return 0
+  local number link="$_deferred_GC_ROOT_DIR/$_deferred_ROOT_NAME"
+  local -a links=("$link")
   # Adding a root again is harmless, but takes time. So trust the links, except
   # after a download and on the first launch of a session.
-  if [ -z "$_deferred_ROOT_UNKNOWN" ] && has_gc_root "$@"; then
-    return 0
+  if [ -z "$_deferred_ROOT_ADDED" ] && { [ -n "$_deferred_ROOT_UNKNOWN" ] || ! has_gc_root "$@"; }; then
+    if ! mkdir -p "$_deferred_GC_ROOT_DIR" ||
+      ! nix-store --add-root "$link" --indirect -r "$@" >/dev/null </dev/null; then
+      say "deferred-apps: Could not create a GC root for $_deferred_PNAME"
+    fi
   fi
-  if ! mkdir -p "$_deferred_GC_ROOT_DIR" ||
-    ! nix-store --add-root "$_deferred_GC_ROOT_DIR/$_deferred_ROOT_NAME" --indirect -r "$@" >/dev/null </dev/null; then
-    warn_no_gc_root
+  # With keepFor, a timer removes roots by the date of the link, see
+  # lib/keep-for.nix. So every launch renews that date.
+  if [ "$_deferred_KEEP_FOR" = "1" ]; then
+    for ((number = 2; number <= $#; number++)); do
+      links+=("$link-$number")
+    done
+    touch --no-dereference --no-create -- "${links[@]}" 2>/dev/null || true
   fi
-}
-
-# With keepFor, a timer removes roots by the date of the link, see lib/keep-for.nix.
-# So every launch renews that date.
-#
-# Usage: renew_gc_root <number of roots>
-renew_gc_root() {
-  local number
-  local -a links=("$_deferred_GC_ROOT_DIR/$_deferred_ROOT_NAME")
-  [ "$_deferred_KEEP_FOR" = "1" ] && wants_gc_root || return 0
-  for ((number = 2; number <= $1; number++)); do
-    links+=("${links[0]}-$number")
-  done
-  touch --no-dereference --no-create -- "${links[@]}" 2>/dev/null || true
 }
 
 # Create a directory for roots that protect a download until ensure_gc_root adds
