@@ -3660,6 +3660,18 @@ in
     grep -q "fake download failure" stderr || fail "error is hidden"
   '';
 
+  # An error page of a cache is part of a message. Some terminals also take the
+  # characters U+0080 to U+009F as the start of a control sequence.
+  wrapper-control-characters = mkRuntimeCheck "wrapper-control-characters" (packageApp { }) ''
+    printf '@nix {"action":"msg","level":1,"msg":"\\u001b]0;one\\u0007 \302\2350;two\302\234 \302\2333J Größe à\177"}\n' > log
+    printf 'raw \033]0;three\007 \302\2350;four\302\234 Größe\n' >> log
+    export FAKE_LOG="$PWD/log"
+    launch
+    launched ""
+    grep -q "two.*Größe à" stderr && grep -q "raw.*four.*Größe" stderr || fail "the message is gone"
+    ! LC_ALL=C grep -q $'[\001-\010\013-\037\177]\|\302[\200-\237]' stderr || fail "control characters: $(cat -v stderr)"
+  '';
+
   # Every pause is longer than the limit, which is shortened to a second
   wrapper-stall = mkRuntimeCheck "wrapper-stall" (packageApp { }) ''
     sed 's|^_deferred_STALL_AFTER=30|_deferred_STALL_AFTER=1|; s|^_deferred_PROGRESS_PAUSE=2|_deferred_PROGRESS_PAUSE=9|' wrapper > impatient

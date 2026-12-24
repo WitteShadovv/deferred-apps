@@ -370,9 +370,16 @@ _deferred_NIX_LOG_FILTER='
     }
     return result
   }
+  # Text from a server must not control the terminal. The second kind are the characters
+  # U+0080 to U+009F in UTF-8.
+  function clean(line) {
+    gsub(/[\001-\010\013-\037\177]/, "", line)
+    gsub(/\302[\200-\237]/, "", line)
+    return line
+  }
   function emit(line) { print line; fflush() }
 
-  !/^@nix / { emit($0); next }
+  !/^@nix / { emit(clean($0)); next }
   /"action":"result"/ {
     type = number("type")
     if (type != 105 && type != 106) next
@@ -401,7 +408,7 @@ _deferred_NIX_LOG_FILTER='
     if (type == 105) {
       builds[number("id")]
       running++
-      emit("\001B" text("text"))
+      emit("\001B" clean(text("text")))
     }
     next
   }
@@ -421,7 +428,7 @@ _deferred_NIX_LOG_FILTER='
       emit("\001S" message)
     } else if (message ~ /derivations? will be built/) {
       emit("\001W")
-    } else if (number("level") <= 1) emit(message)
+    } else if (number("level") <= 1) emit(clean(message))
   }
 '
 
