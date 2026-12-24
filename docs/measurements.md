@@ -118,6 +118,19 @@ The two versions were measured at different times, so the difference between the
 
 The [demo recordings](media/README.md#about-the-current-recording) are the only first launches with a real download that we have timed, for 40 MB in a virtual machine: 10.0 to 11.6 seconds in three recordings limited to 50 Mbit/s, and 12 to 44 seconds in seven earlier ones without a limit.
 
+## Compressed copies
+
+The archives that [`keepCompressed`](options.md#compressed-copies) (v0.4.0, experimental) keeps, measured on 2026-12-24 on a laptop with an NVMe disk, an Intel Core i7-9750H and ext4. The system already contained a desktop and many apps. What it contains is left out in all columns; on a smaller system, everything here is more.
+
+| App | Archives | Unpacked | Unpacking, 3 runs |
+|---|--:|--:|--:|
+| GIMP 3.2.8, 27 store paths | 99 MB | 438 MB | 2.8 to 2.9 s |
+| LibreOffice 26.8.3.1, 52 store paths | 350 MB | 1,804 MB | 16.0 to 21.8 s |
+
+The script of the service fetched the archives from cache.nixos.org. `nix-store --realise` then unpacked them into an empty store in another directory, with the signature check on, and with the archives dropped from the page cache before each run. Other programs were running (load average 7 to 8 on 12 threads). While more was running (load average 13 to 18), GIMP took 6 to 12 s and LibreOffice 39 s. We did not measure the launch of a real app.
+
+btrfs with zstd (level 3) would store the same unpacked files in about 174 MB for GIMP and 617 MB for LibreOffice. This is an estimate: we compressed the contents in pieces of 128 KiB, as btrfs does, and rounded up to 4 KiB.
+
 ## flatnix recipe mode
 
 [Recipe mode](flatnix.md#recipe-mode-experimental) with VLC 3.0.24, and the flatnix and nixpkgs revisions in `tests/flatnix/flake.lock`:
