@@ -14,6 +14,7 @@ And one for `rescue`: it changes no file and switches to nothing.
 
 import argparse
 import contextlib
+import errno
 import fcntl
 import json
 import os
@@ -3061,7 +3062,11 @@ if __name__ == "__main__":
             setattr(sys, stream, open(os.devnull, mode))  # noqa: SIM115
     code = None
     try:
-        code = main()
+        try:
+            code = main()
+        except SystemExit as stop:
+            # From argparse, for example after --help
+            code = stop.code
         sys.stdout.flush()
     except CliError as error:
         warn(str(error))
@@ -3074,4 +3079,10 @@ if __name__ == "__main__":
         if code is None:
             # Others end here before they have done their work
             code = EXIT_OK if sys.argv[1] in READ_ONLY else EXIT_FAILED
+    except OSError as error:
+        if error.errno != errno.ENOSPC:
+            raise
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        warn(error.strerror)
+        code = EXIT_FAILED
     sys.exit(code)

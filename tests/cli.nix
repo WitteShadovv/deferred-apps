@@ -661,6 +661,15 @@ in
     echo "$ALPHA" > "$CACHED"
     unread status
     expect 0
+    unread --help
+    expect 0
+    [ ! -s stderr ] || fail "--help: $(cat stderr)"
+    if [ -c /dev/full ]; then
+      status=0
+      deferred-apps status > /dev/full 2> stderr || status=$?
+      expect 1
+      grep -qx "deferred-apps: No space left on device" stderr || fail "full disk: $(cat stderr)"
+    fi
     FAKE_NO_DAEMON=1 unread doctor
     expect 1
     unread fetch alpha
