@@ -11,8 +11,9 @@
 #                                      source by itself, so nothing else changes, and
 #                                      it checks the signatures as for a download
 #
-# The service runs as root like the Nix daemon: only root may write to the archives, add
-# GC roots for paths of the system, and read the passwords of private binary caches.
+# The service runs as a system user of its own, which owns the archives, and nothing of
+# it runs as root. The Nix daemon adds its GC roots, as for any user, and systemd hands
+# it a copy of the passwords for private binary caches.
 {
   config,
   lib,
@@ -23,7 +24,8 @@
 let
   cfg = config.programs.deferredApps;
   inherit (cfg.compressedCopies) dir apps;
-  rootsDir = "/nix/var/nix/gcroots/deferred-apps-compressed";
+  user = "deferred-apps-compressed";
+  exe = "${script}/libexec/deferred-apps-keep-compressed";
 
   table = pkgs.writeText "deferred-apps-compressed" (
     lib.concatMapStrings (app: "${app.name}\t${app.path}\t${toString app.minFreeSpaceMb}\n") apps
@@ -42,18 +44,16 @@ let
           config.systemd.package
           pkgs.coreutils
           pkgs.curl
-          pkgs.gawk
-          pkgs.gnused
         ]
       }
       ${lib.toShellVars {
         TABLE = "${table}";
         DIR = dir;
-        ROOTS_DIR = rootsDir;
         SYSTEM = "/run/current-system";
         STORE = builtins.storeDir;
         RETRY_AFTER = 15;
       }}
+      NETRC_FILE="''${CREDENTIALS_DIRECTORY:-}/netrc"
     ''
     + builtins.readFile ../wrappers/keep-compressed.sh;
   };
@@ -90,12 +90,9 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       # The last name was removed, so no service is left to clean up. Does nothing if
-      # the directories do not exist.
+      # the directory does not exist.
       (lib.mkIf (apps == [ ]) {
-        systemd.tmpfiles.rules = [
-          "R ${dir}"
-          "R ${rootsDir}"
-        ];
+        systemd.tmpfiles.rules = [ "R ${dir}" ];
       })
       (lib.mkIf (apps != [ ]) {
         assertions = [
@@ -106,38 +103,77 @@ in
         ];
 
         nix.settings.trusted-substituters = [ "file://${dir}" ];
+        # Not nix.settings.allowed-users: a definition there would replace the default "*"
+        # and lock everybody else out. This adds to either.
+        nix.extraOptions = ''
+          extra-allowed-users = ${user}
+        '';
 
-        systemd.services.deferred-apps-compressed = {
-          description = "Download of compressed copies of deferred apps";
-          # Not a oneshot unit that stays active: every switch starts it again, because
-          # each system contains other paths. The switch does not wait for it.
-          wantedBy = [ "multi-user.target" ];
-          after = [
-            "nix-daemon.socket"
-            "network.target"
-          ];
-          environment = {
-            NIX_REMOTE = "daemon";
-            HOME = "/tmp";
-            NIX_SSL_CERT_FILE = config.security.pki.caBundle;
-          }
-          // config.networking.proxy.envVars;
-          serviceConfig = import ./service-hardening.nix // {
-            Type = "exec";
-            NotifyAccess = "all";
-            ExecStart = "${script}/libexec/deferred-apps-keep-compressed";
-            Restart = "no";
-            StateDirectory = baseNameOf dir;
-            # Not only its own directory, which may not exist yet
-            ReadWritePaths = [ (dirOf rootsDir) ];
-            # Nix starts threads for every processor
-            TasksMax = 1024;
-            # Unlike the other services, this one downloads by itself
-            PrivateNetwork = false;
-            RestrictAddressFamilies = "AF_UNIX AF_INET AF_INET6";
-            Nice = 19;
-            CPUSchedulingPolicy = "batch";
-            IOSchedulingClass = "idle";
+        users = {
+          users.${user} = {
+            isSystemUser = true;
+            group = user;
+            description = "Deferred Apps compressed copies";
+          };
+          groups.${user} = { };
+        };
+
+        systemd = {
+          # Launchers write to this file if they could not unpack an archive
+          paths.deferred-apps-compressed = {
+            description = "Requests to check compressed copies of deferred apps";
+            wantedBy = [ "paths.target" ];
+            pathConfig.PathModified = "${dir}/damaged";
+          };
+          # The script then reads all archives, if it has not done so for six days
+          timers.deferred-apps-compressed = {
+            description = "Weekly check of compressed copies of deferred apps";
+            wantedBy = [ "timers.target" ];
+            timerConfig = {
+              OnCalendar = "weekly";
+              Persistent = true;
+              RandomizedDelaySec = "1h";
+            };
+          };
+
+          services.deferred-apps-compressed = {
+            description = "Download of compressed copies of deferred apps";
+            # Not a oneshot unit that stays active: every switch starts it again, because
+            # each system contains other paths. The switch does not wait for it.
+            wantedBy = [ "multi-user.target" ];
+            after = [
+              "nix-daemon.socket"
+              "network.target"
+            ];
+            # Any user can start it through the path unit, which must not make it fail
+            startLimitIntervalSec = 0;
+            environment = {
+              NIX_REMOTE = "daemon";
+              HOME = "/tmp";
+              NIX_SSL_CERT_FILE = config.security.pki.caBundle;
+            }
+            // config.networking.proxy.envVars;
+            serviceConfig = import ./service-hardening.nix // {
+              Type = "exec";
+              NotifyAccess = "all";
+              ExecStart = exe;
+              User = user;
+              Group = user;
+              # Only root can read the original. Without the second line, a missing file would
+              # be an error.
+              LoadCredential = "netrc:${config.nix.settings.netrc-file or "/etc/nix/netrc"}";
+              SetCredential = "netrc:#";
+              Restart = "no";
+              StateDirectory = baseNameOf dir;
+              # Nix starts threads for every processor
+              TasksMax = 1024;
+              # Unlike the other services, this one downloads by itself
+              PrivateNetwork = false;
+              RestrictAddressFamilies = "AF_UNIX AF_INET AF_INET6";
+              Nice = 19;
+              CPUSchedulingPolicy = "batch";
+              IOSchedulingClass = "idle";
+            };
           };
         };
       })

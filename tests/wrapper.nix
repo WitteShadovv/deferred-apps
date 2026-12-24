@@ -1581,13 +1581,15 @@ in
     mkRuntimeCheck "wrapper-archive-unusable" (packageApp { archiveDir = "/@store@/../archives"; })
       ''
         mkdir -p archives/ready
-        touch archives/ready/fake-out
+        touch archives/ready/fake-out archives/damaged
         export FAKE_BAD_COPY=1
         launch
         launched ""
         [ "$(downloads)" = 2 ] || fail "should download after that"
         grep -qF "The compressed copy of fake could not be used, so it has to be downloaded" "$LOGS/fake.log" || fail "should say why"
         called "Downloading application (first run only)... | Download size: 8.1 MiB" || fail "a download should look like one"
+        # The service is asked to look for damage
+        [ -s archives/damaged ] || fail "should ask for a check"
       '';
 
   # A second click while a large app is unpacked, and Stop

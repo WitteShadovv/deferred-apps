@@ -37,6 +37,10 @@ unpack_archives() {
   fi
 
   say "deferred-apps: The compressed copy of $_deferred_PNAME could not be used, so it has to be downloaded"
+  # Lets the service look for damage. It does not use what is written.
+  if [ -w "$_deferred_ARCHIVE_DIR/damaged" ]; then
+    { echo >>"$_deferred_ARCHIVE_DIR/damaged"; } 2>/dev/null || true
+  fi
   _deferred_UNPACKING="" _deferred_NIX_OPTIONS=()
   _deferred_DOWNLOAD_SIZE="" _deferred_UNPACKED_SIZE="" _deferred_WILL_BUILD=""
   _deferred_NOTIFICATION_TITLE="$title" _deferred_NOTIFICATION_BODY="$body"

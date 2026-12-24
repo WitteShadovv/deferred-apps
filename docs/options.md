@@ -393,7 +393,7 @@ See [how we measured](measurements.md#compressed-copies).
 - apps by name only (`apps`, `cliApps`): the rebuild stops with an error
 - packages that no binary cache has, such as most unfree ones and those you changed, and packages without a signature that your system trusts. The service says so, and the app is downloaded or built at the first launch as usual.
 - binary caches with other addresses than `https://`, `http://` and `file://`, for example `s3://`
-- Home Manager. The service needs root, so the option only exists in the NixOS module and for the apps listed there.
+- Home Manager. The service needs its own system user, so the option only exists in the NixOS module and for the apps listed there.
 - [flatnix's recipe mode](flatnix.md): the rebuild stops with an error
 - users who download with [`systemFetch`](selinux.md): that service does not use the copies
 
@@ -403,8 +403,10 @@ See [how we measured](measurements.md#compressed-copies).
 - It downloads as soon as there is a network, also over a metered connection. `confirmDownload` and `DEFERRED_APPS_OFFLINE` are about downloads by launches, so they stop neither the service nor the unpacking. `minFreeSpaceMb` counts for both.
 - Paths that your system contains anyway are not stored again. A GC root keeps them until the service has adapted the copies to a new system, so an old library can stay a little longer after an update.
 - An update of the app is downloaded after the rebuild, also if you never open it. The copy of the old version is deleted when the new one is complete, or when the service gives up on the new one, because no binary cache has it undamaged and with a trusted signature. After a rollback, the copy of the older version is downloaded again.
-- The copies are in `/var/lib/deferred-apps-compressed`. Only root can write there, and Nix checks the signatures when it unpacks. `nix.settings.trusted-substituters` gets this directory, so that every user may unpack from it. Nix does not use it by itself.
-- Removing a name deletes its copy at the next switch. Remove all names before you remove the module or set `enable = false`. Otherwise delete `/var/lib/deferred-apps-compressed` and `/nix/var/nix/gcroots/deferred-apps-compressed` yourself.
+- The service runs as the system user `deferred-apps-compressed`, not as root. This user is added to those that may connect to the Nix daemon. It also gets a copy of the netrc file with the passwords for private binary caches (`nix.settings.netrc-file`, by default `/etc/nix/netrc`), if there is one.
+- The service reads all copies about once a week, and soon after a launch could not unpack one, but at most every ten minutes. Damaged ones are downloaded again. For this, every user can write to the file `damaged` next to the copies. Its contents are not used.
+- The copies are in `/var/lib/deferred-apps-compressed`. Only root and that system user can change them, and Nix checks the signatures when it unpacks. `nix.settings.trusted-substituters` gets this directory, so that every user may unpack from it. Nix does not use it by itself.
+- Removing a name deletes its copy at the next switch. Remove all names before you remove the module or set `enable = false`. Otherwise delete `/var/lib/deferred-apps-compressed` yourself.
 
 If you only need an app for one trip, `deferred-apps fetch gimp` is simpler. It takes the normal space, and only until the next garbage collection unless you set `gcRoot = true` or `keepFor`.
 

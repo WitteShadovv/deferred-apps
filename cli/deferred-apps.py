@@ -1192,6 +1192,13 @@ def fetch_app(nix, app, manifests):
                 show_errors=True,
             )
             present = not nix.invalid(paths)
+            if not present:
+                # Lets the service look for damage
+                with contextlib.suppress(OSError):
+                    flags = os.O_WRONLY | os.O_APPEND | os.O_NONBLOCK
+                    request = os.open(os.path.join(source, "damaged"), flags)
+                    with os.fdopen(request, "w") as file:
+                        file.write("\n")
         if not present:
             say(f"{app.name}: downloading")
             sys.stdout.flush()

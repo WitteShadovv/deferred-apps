@@ -60,8 +60,6 @@ let
     pkgs.nix
     pkgs.coreutils
     pkgs.curl
-    pkgs.gawk
-    pkgs.gnused
   ];
 
   installed = lib.head (
@@ -81,7 +79,7 @@ in
       && !lib.hasInfix "unpack_archives()" (builtins.readFile (launcher off "jq").wrapperScript)
       # The last name was removed: nothing stays behind
       && lib.elem "R /var/lib/deferred-apps-compressed" off.systemd.tmpfiles.rules
-      && lib.elem "R /nix/var/nix/gcroots/deferred-apps-compressed" off.systemd.tmpfiles.rules
+      && !(off.users.users ? deferred-apps-compressed)
     );
 
   keep-compressed-module =
@@ -102,6 +100,13 @@ in
       # Nix does not ask the archives by itself, so other commands do not change
       && !lib.elem source basic.nix.settings.substituters
       && !lib.elem "R /var/lib/deferred-apps-compressed" basic.systemd.tmpfiles.rules
+      # Nothing of it runs as root
+      && unit.serviceConfig.User == "deferred-apps-compressed"
+      && !lib.any (name: lib.hasPrefix "ExecStart" name && name != "ExecStart") (
+        lib.attrNames unit.serviceConfig
+      )
+      && lib.hasPrefix "/nix/store/" unit.serviceConfig.ExecStart
+      && lib.hasInfix "extra-allowed-users = deferred-apps-compressed" basic.nix.extraOptions
       # A switch must start it again, and not wait for it
       && unit.serviceConfig.Type == "exec"
       && !(unit.serviceConfig.RemainAfterExit or false)
@@ -140,6 +145,7 @@ in
         nativeBuildInputs = [
           pkgs.nix
           pkgs.curl
+          pkgs.python3Minimal
         ];
         cache = pkgs.mkBinaryCache {
           rootPaths = [
@@ -194,7 +200,7 @@ in
 
         # The script, with an end instead of the pause before another attempt
         {
-          echo 'TABLE="$PWD/table" DIR="$PWD/kept" ROOTS_DIR="$PWD/roots" SYSTEM="$PWD/system"'
+          echo 'TABLE="$PWD/table" DIR="$PWD/kept" SYSTEM="$PWD/system"'
           echo 'STORE=${builtins.storeDir} RETRY_AFTER=1'
           echo 'sleep() { echo "would try again"; ATTEMPTS=$((''${ATTEMPTS:-1} - 1)); [ "$ATTEMPTS" -gt 0 ] || exit 0; }'
           cat ${../wrappers/keep-compressed.sh}
@@ -208,7 +214,7 @@ in
             while read -r kind value; do
               case "$kind" in
                 nar) [ -f "kept/$value.narinfo" ] && [ -f "kept/nar/$value.nar" ] || fail "$marker lacks $value" ;;
-                root) [ "$(readlink "roots/$(basename "$value")")" = "$value" ] || fail "$marker lacks $value" ;;
+                root) [ "$(readlink "kept/roots/$(basename "$value")")" = "$value" ] || fail "$marker lacks $value" ;;
               esac
             done < "$marker"
           done
@@ -222,6 +228,31 @@ in
         said "app: not every binary cache could be reached. Trying again later." || fail "login page"
         said "would try again" || fail "should try again"
         ! ready ${app} || fail "ready without archives"
+
+        # A signature does not cover a line that Nix does not read. The name in this one
+        # once ended up in a program for sed, which runs commands.
+        cp -r signed evil
+        name='|;eid>PWNED;#'
+        chmod u+w "evil/$(hash ${app}).narinfo"
+        echo " References: $name" >> "evil/$(hash ${app}).narinfo"
+        printf 'StorePath: ${builtins.storeDir}/%s\nURL: nar/x\nNarSize: 1\n' "$name" > "evil/$name.narinfo"
+        nix store verify --no-contents --store "file://$PWD/evil" ${app} \
+          --trusted-public-keys "$(nix key convert-secret-to-public < key)" || fail "this should test a valid signature"
+        configure "file://$PWD/evil"
+        attempt
+        [ ! -e PWNED ] || fail "a cache can run commands"
+        ! ready ${app} || fail "forged metadata was used"
+        for line in "FileSize: 09" "FileSize: 1x" 'FileSize: PATH[$(touch PWNED)]'  "NarSize: 5" "StorePath: ${app}" \
+          "References: ../../x" "URL: nar/../../x" "no colon" "Sig: a b"; do
+          cp "signed/$(hash ${app}).narinfo" "evil/$(hash ${app}).narinfo"
+          case "$line" in FileSize*) sed -i '/^FileSize:/d' "evil/$(hash ${app}).narinfo" ;; esac
+          echo "$line" >> "evil/$(hash ${app}).narinfo"
+          rm -rf kept
+          attempt
+          ! ready ${app} || fail "should refuse: $line"
+          [ ! -e PWNED ] || fail "runs a command: $line"
+        done
+        rm -rf kept
 
         # Without a trusted signature, the launcher could not use it
         configure "file://$PWD/unsigned"
@@ -251,7 +282,7 @@ in
 
         # What the system contains is not stored again, but protected
         ! has ${base} || fail "base is part of the system"
-        [ "$(readlink roots/${baseNameOf base})" = ${base} ] || fail "base is not protected"
+        [ "$(readlink kept/roots/${baseNameOf base})" = ${base} ] || fail "base is not protected"
         # The archives have the signature
         nix store verify --no-contents --store "file://$PWD/kept" ${app} ${library} || fail "signature"
 
@@ -269,7 +300,7 @@ in
         configure "file://$PWD/signed"
         attempt
         has ${base} && ready ${app} || fail "base should be archived"
-        [ -z "$(ls roots)" ] || fail "base needs no protection any more"
+        [ -z "$(ls kept/roots)" ] || fail "base needs no protection any more"
 
         # An update: the old archives stay until the new ones are there
         want app ${update}
@@ -299,7 +330,7 @@ in
           fail "should be repaired"
 
         # A cache disappears during the download: another one has everything
-        rm -rf kept roots
+        rm -rf kept
         want app ${app}
         cp -r signed lan
         configure "file://$PWD/lan" "file://$PWD/signed"
@@ -314,7 +345,7 @@ in
         grep -qF "/lan/" source || fail "the download should have started at lan"
 
         # The same with metadata left over from an interrupted run
-        rm -rf kept roots
+        rm -rf kept
         mkdir -p kept/work/nar
         for info in good/*.narinfo; do
           name=$(basename "$info" .narinfo)
@@ -325,13 +356,13 @@ in
         ready ${app} || fail "still tied to the cache that is gone"
 
         # The first cache has it without a signature, the second one with it
-        rm -rf kept roots
+        rm -rf kept
         configure "file://$PWD/unsigned" "file://$PWD/signed"
         attempt
         ready ${app} || fail "the signed cache was not used"
 
         # A crash left empty metadata
-        rm -rf kept roots
+        rm -rf kept
         configure "file://$PWD/signed"
         mkdir -p kept/work
         : > "kept/work/$(hash ${library}).narinfo"
@@ -340,7 +371,7 @@ in
 
         # A cache states a wrong size
         for size in 5 99999999; do
-          rm -rf kept roots wrong
+          rm -rf kept wrong
           cp -r signed wrong
           sed -i "s/^FileSize: .*/FileSize: $size/" "wrong/$(hash ${library}).narinfo"
           configure "file://$PWD/wrong"
@@ -352,12 +383,94 @@ in
         done
 
         # A file that stays damaged is not downloaded without end
-        rm -rf kept roots
+        rm -rf kept
         cp -r signed broken
         printf X | dd of="broken/$nar" bs=1 seek=200000 conv=notrunc status=none
         configure "file://$PWD/broken"
         ATTEMPTS=9 attempt
         [ "$(grep -c "app: downloading" output)" = 3 ] && ! ready ${app} || fail "should stop after three downloads"
+
+        # Servers that send without end and do not say how much
+        cat > server.py <<'EOF'
+        import http.server, os, sys
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args): pass
+            def do_GET(self):
+                path = self.path.lstrip("/")
+                kind, _, name = path.partition("/")
+                self.send_response(200)
+                self.end_headers()
+                try:
+                    if name.endswith(kind):
+                        while True: self.wfile.write(b"x" * 65536)
+                    if os.path.exists("good/" + name):
+                        self.wfile.write(open("good/" + name, "rb").read())
+                except OSError: pass
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        print(server.server_port, file=open("port.new", "w"), flush=True)
+        os.rename("port.new", "port")
+        server.serve_forever()
+        EOF
+        python3 server.py &
+        server=$!
+        until [ -e port ]; do sleep 0.1; done
+        rm -rf kept
+        want app ${app}
+        configure "http://127.0.0.1:$(cat port)/narinfo"
+        attempt
+        said "not every binary cache could be reached" || fail "endless metadata"
+        configure "http://127.0.0.1:$(cat port)/''${nar##*.}"
+        ATTEMPTS=9 attempt
+        said "a file is larger than it can be" && ! ready ${app} || fail "endless archive"
+        [ "$(grep -c "app: downloading" output)" = 3 ] || fail "should stop after three endless downloads"
+        # Also with a question mark, which is a pattern for the shell
+        configure "http://127.0.0.1:$(cat port)/none?priority=10"
+        attempt
+        ready ${app} || fail "a cache with options was left out"
+        kill "$server"
+
+        # Damage that keeps the size: found after a launcher asked, but not at every run
+        damage() { printf X | dd of="kept/nar/$(hash ${library}).nar" bs=1 seek=200000 conv=notrunc status=none; }
+        configure "file://$PWD/signed"
+        damage
+        touch -d "1 hour ago" kept/checked
+        attempt
+        ! said "Checking the archives" || fail "should not check at every run"
+        echo >> kept/damaged
+        attempt
+        said "The archive of ${library} is damaged" && ready ${app} || fail "should be replaced"
+        cmp "good/$nar" "kept/nar/$(hash ${library}).nar" || fail "still damaged"
+        # Not too often
+        echo >> kept/damaged
+        attempt
+        ! said "Checking the archives" || fail "a user can keep it busy"
+        # By itself after a week, also without a network
+        damage
+        touch -d "8 days ago" kept/checked
+        configure "file://$PWD/gone"
+        attempt
+        said "The archive of ${library} is damaged" && ! ready ${app} || fail "weekly check"
+        configure "file://$PWD/signed"
+        attempt
+
+        # A crash cut off the file that says what the app needs: the archives are good
+        inode=$(stat -c %i "kept/nar/$(hash ${library}).nar")
+        for content in "" "app app" "app app
+        nar $(hash ${app})"; do
+          echo "$content" > "kept/ready/${baseNameOf app}"
+          configure "file://$PWD/gone"
+          attempt
+          ready ${app} && [ "$(tail -n 1 "kept/ready/${baseNameOf app}")" = end ] || fail "should be written again"
+          [ "$(stat -c %i "kept/nar/$(hash ${library}).nar")" = "$inode" ] || fail "good archives were deleted"
+        done
+        # Nothing can be written: no success, and no failure of the unit
+        mv kept/ready ready
+        : > kept/ready
+        attempt
+        said "Cannot write to" || fail "write errors"
+        rm kept/ready
+        mv ready kept/ready
+        configure "file://$PWD/signed"
 
         # An unfinished download that nobody wants goes, also if another app stays without
         # a copy. That of an app that can still get ready stays.
@@ -378,11 +491,11 @@ in
         ln -sfn ${system} system
         want app ${app}
         attempt
-        [ -L roots/${baseNameOf base} ] && ready ${app} || fail "the old version should be there"
+        [ -L kept/roots/${baseNameOf base} ] && ready ${app} || fail "the old version should be there"
         ln -sfn ${later} system
         want app ${system}
         attempt
-        ! ready ${app} && ! has ${app} && [ -z "$(ls roots)" ] || fail "the old version is still there"
+        ! ready ${app} && ! has ${app} && [ -z "$(ls kept/roots)" ] || fail "the old version is still there"
 
         # In no cache, for example because it was built here
         attempt
