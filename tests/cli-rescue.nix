@@ -28,6 +28,7 @@ let
       inherit (pkgs.stdenv.hostPlatform) system;
       modules = [
         minimalNixosConfig
+        { nixpkgs = { inherit pkgs; }; }
         config
       ];
     };

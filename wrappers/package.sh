@@ -24,7 +24,9 @@ look_up_size() {
 # What to do about a package that is in no binary cache
 cache_advice() {
   echo "This happens with packages from overlays, modified, unfree and private packages.
-Solutions:
+To start it now, build it in your configuration:
+https://github.com/WitteShadovv/deferred-apps/blob/main/docs/limits.md#unfree-and-custom-packages-can-lose-their-build-recipe
+To avoid this from the next rebuild on:
   1. Set 'keepDrv = true' for this app, so that it can be built when needed
   2. Use the 'apps' option instead of 'packages' for this package
   3. Set up your own binary cache"
@@ -86,14 +88,16 @@ fetch() {
 }
 
 main() {
+  local _deferred_present=""
   if is_present "$_deferred_OUT_PATH"; then
+    _deferred_present=1
     leave_to_first "$@"
   else
     remember_stopped
     # Before an old version starts: this is fast, and needs no network
     [ -z "$_deferred_ARCHIVE_DIR" ] || unpack_archives "$@"
   fi
-  if ! is_present "$_deferred_OUT_PATH"; then
+  if [ -z "$_deferred_present" ] && ! is_present "$_deferred_OUT_PATH"; then
     # Only returns if the launch has to wait for the download
     [ "$_deferred_UPDATES" != "background" ] || start_old_version "$@"
     lock_download "$@"

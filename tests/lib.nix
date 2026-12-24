@@ -33,6 +33,8 @@ let
       modules = [
         self.nixosModules.default
         minimalNixosConfig
+        # The same packages for every system, instead of evaluating them each time
+        { nixpkgs = { inherit pkgs; }; }
         config
       ];
     };

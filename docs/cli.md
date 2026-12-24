@@ -6,9 +6,10 @@ ahead of time, and helps to free space again. It needs v0.4.0.
 ```console
 $ deferred-apps status
 NAME     STATE                  ON DISK
-blender  not downloaded         -
 hello    downloaded, protected  36.3 MiB
+blender  not downloaded         -
 
+1 of 2 apps are downloaded.
 Together 36.3 MiB. Sizes include dependencies, which can be shared.
 ```
 

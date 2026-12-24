@@ -1046,6 +1046,8 @@ def cmd_status(args):
         )
         return EXIT_OK
     if entries:
+        # Few of many apps are downloaded. The JSON output keeps the order of names.
+        entries.sort(key=lambda entry: entry["state"] != "downloaded")
         print_table(
             ["NAME", "STATE", "ON DISK"],
             [[e["name"], describe_app(e), human_size(e["diskSize"])] for e in entries],
@@ -1062,6 +1064,8 @@ def cmd_status(args):
         )
     if closures or folder_closures:
         say()
+        if len(entries) > 1:
+            say(f"{len(closures)} of {len(entries)} apps are downloaded.")
         say(
             f"Together {human_size(total)}. Sizes include dependencies, which can be shared."
         )
@@ -1469,7 +1473,8 @@ def cmd_clean(args):
     if others:
         warn(f"left alone, not made by Deferred Apps: {', '.join(others)}")
     if not chosen:
-        say("Nothing to remove.")
+        say("Nothing to remove: no links protect this from garbage collection.")
+        say("nix-collect-garbage removes downloaded apps that are not in use.")
         return EXIT_OK
     say(f"Links in {gc_root_dir()}:")
     for root, reason in chosen:
