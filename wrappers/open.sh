@@ -72,8 +72,12 @@ ask_to_open() {
   done
   case "$answer" in
     open | default) IFS= read -r -t 1 -u "$fd" token || token="" ;;
-    # Only a question that is on the screen can be withdrawn
-    opened) [ -n "$id" ] || IFS= read -r -t 1 -u "$fd" id || true ;;
+    # Only a question that is on the screen can be withdrawn. A busy desktop can take
+    # some time to show it, and nobody waits for this launch any more.
+    opened)
+      release_lock
+      [ -n "$id" ] || IFS= read -r -t 60 -u "$fd" id || true
+      ;;
     timeout) if [ -n "$id" ]; then answer=unanswered; else answer=failed; fi ;;
   esac
   # The pipe with this name can be the one of the newer launch

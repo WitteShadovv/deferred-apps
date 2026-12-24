@@ -1501,12 +1501,13 @@ in
 
     # A click in the moment before the question is on the screen, or before the
     # launcher has even started to show it
-    for slow in --action "is downloaded"; do
+    for slow in "0.5 --action" "2 --action" "0.5 is downloaded"; do
+      read -r delay words <<< "$slow"
       uninstall
       : > "$NOTIFICATIONS"
       {
         echo "#!$BASH"
-        echo "[[ \$* != *'$slow'* ]] || sleep 0.5"
+        echo "[[ \$* != *'$words'* ]] || sleep $delay"
         echo 'exec ${pkgs.libnotify}/bin/notify-send "$@"'
       } > fakes/notify-send
       chmod +x fakes/notify-send
