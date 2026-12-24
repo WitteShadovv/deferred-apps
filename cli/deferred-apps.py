@@ -62,6 +62,7 @@ NAME_RE = re.compile(r"[A-Za-z0-9+_?=][A-Za-z0-9+._?=-]{0,200}")
 STORE_PATH_RE = re.compile(
     re.escape(STORE_DIR) + r"/[0-9a-z]{32}-[A-Za-z0-9+_?=][A-Za-z0-9+._?=-]{0,210}"
 )
+UPDATE_ROOT = ".update-"
 FOLDER_NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
 FOLDER_PARENT_RE = re.compile(r"(/[A-Za-z0-9_][A-Za-z0-9._-]*)+")
 ATTR_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_'+-]*(\.[A-Za-z0-9_][A-Za-z0-9_'+-]*)*")
@@ -475,7 +476,6 @@ class Nix:
             )
         return missing
 
-    def closure(self, paths):
     def pending_builds(self, drv_path):
         """The recipes that a build of this one would still run."""
         result = self.run("nix", "build", "--no-link", "--dry-run", f"{drv_path}^out")
@@ -483,6 +483,7 @@ class Nix:
             raise CliError(f"nix failed: {error_summary(result.stderr)}")
         return {match[0] for match in DRV_RE.finditer(result.stderr)}
 
+    def closure(self, paths):
         return set(self.query("-qR", *paths))
 
     def sizes(self, paths):
@@ -627,7 +628,8 @@ def scan_roots():
                 date = os.stat(name, dir_fd=fd, follow_symlinks=False).st_mtime
             except OSError:
                 target = ""
-            if NAME_RE.fullmatch(name) and STORE_PATH_RE.fullmatch(target):
+            app_name = name.removeprefix(UPDATE_ROOT)
+            if NAME_RE.fullmatch(app_name) and STORE_PATH_RE.fullmatch(target):
                 links[name] = target, date
             else:
                 others.append(name)
@@ -650,6 +652,9 @@ def root_belongs_to(root_name, app_name):
 
 
 def root_owner(root_name, apps):
+    # An update that was downloaded behind the app, see wrappers/update.sh
+    if root_name.startswith(UPDATE_ROOT):
+        return apps.get(root_name.removeprefix(UPDATE_ROOT))
     if root_name in apps:
         return apps[root_name]
     base = root_name.rpartition("-")[0]
@@ -726,21 +731,26 @@ def report_problems(manifests, need_apps=True):
 
 
 def waiting_update(app, nix):
-    """Whether an older version is there for the launcher to start while an update is
-    missing, see wrappers/update.sh: "downloading", "waiting" or None."""
+    """The update that is missing while the launcher starts an older version, or None.
+    See wrappers/update.sh for the files."""
     state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
         "~/.local/state"
     )
     record = f"{state_home}/deferred-apps/updates/{app.name}"
-    paths = []
-    for path in (f"{record}.waiting", record):
-        try:
-            with open(path, errors="replace") as file:
-                paths.append(file.readline(1000).partition("|")[0])
-        except OSError:
-            return None
-    wanted, old = paths
-    if wanted not in app.out_paths or not STORE_PATH_RE.fullmatch(old):
+    try:
+        with open(f"{record}.waiting", errors="replace") as file:
+            waiting = file.readline(1000).rstrip("\n").split("|")
+            failure = file.readline(1000).strip()
+        with open(record, errors="replace") as file:
+            old, _, old_version = file.readline(1000).rstrip("\n").partition("|")
+    except OSError:
+        return None
+    if (
+        len(waiting) != 3
+        or waiting[0] not in app.out_paths
+        or not STORE_PATH_RE.fullmatch(old)
+        or not re.fullmatch(r"[1-9][0-9]{0,11}", waiting[2])
+    ):
         return None
     if nix.invalid([old]):
         return None
@@ -750,14 +760,24 @@ def waiting_update(app, nix):
         if runtime_dir
         else os.path.join(os.path.dirname(gc_root_dir()), "locks")
     )
+    state = "waiting"
     try:
-        with open(f"{lock_dir}/{app.name}.lock") as lock:
+        with open(f"{lock_dir}/{app.name}.lock", errors="replace") as lock:
+            downloading = lock.readline(1000).strip()
             fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
     except BlockingIOError:
-        return "downloading"
+        # It can also be the download of another version
+        if downloading == waiting[0]:
+            state = "downloading"
     except OSError:
         pass
-    return "waiting"
+    return {
+        "state": state,
+        "usedVersion": old_version or None,
+        "version": waiting[1] or None,
+        "missingSince": int(waiting[2]),
+        "failure": failure.replace("{app}", app.name) or None,
+    }
 
 
 @dataclass
@@ -845,10 +865,26 @@ def folder_entries(nix, folders):
     return entries
 
 
+def describe_update(update):
+    used = update["usedVersion"] or "older version"
+    wanted = f"update to {update['version']}" if update["version"] else "update"
+    if update["usedVersion"] == update["version"]:
+        wanted = "update"
+    if update["state"] == "downloading":
+        return f"{used} in use, {wanted} is downloading"
+    days = max(0, int(time.time() - update["missingSince"])) // (24 * 3600)
+    text = f"{used} in use, {wanted} missing"
+    if days:
+        text += f" for {days} day{'s' if days > 1 else ''}"
+    if update["failure"]:
+        text += ", the last download failed"
+    return text
+
+
 def describe_app(entry):
     state = entry["state"].replace("-", " ")
     if entry["update"]:
-        state = f"update {entry['update']}"
+        state = describe_update(entry["update"])
     if entry["protected"]:
         state += ", protected"
         if entry["protectedUntil"] is not None:
@@ -862,10 +898,11 @@ def describe_app(entry):
 
 
 def describe_folder(entry):
-    if entry["update"]:
-        return f"update {entry['update']}"
     if entry["download"] == "downloading":
         return "downloading"
+    if entry["update"]:
+        failed = ", the last download failed" if entry["download"] == "failed" else ""
+        return f"update {entry['update']}{failed}"
     state = entry["state"].replace("-", " ")
     if entry["download"] == "failed":
         state += ", the last download failed"
@@ -1186,7 +1223,7 @@ def cmd_clean(args):
                 found = [
                     root
                     for root in roots
-                    if root_belongs_to(root.name, name)
+                    if root_belongs_to(root.name.removeprefix(UPDATE_ROOT), name)
                     and root_owner(root.name, manifests.apps) is None
                 ]
                 if not found:
@@ -1979,6 +2016,11 @@ class Configuration:
             raise CliError(
                 f"the configuration does not work with a launcher: {error_summary(error)}"
             )
+        # The build before can have taken hours
+        if value["original"] != build_drv:
+            raise CliError(
+                "the configuration has changed in the meantime. Start rescue again."
+            )
         return value["build"]
 
 
@@ -2016,11 +2058,6 @@ def find_failures(nix, messages):
 def failure_reason(failure):
     """At most the reason and the last lines of the log."""
     reasons = [line for line in failure.details if line.startswith("Reason:")]
-        # The build before can have taken hours
-        if value["original"] != build_drv:
-            raise CliError(
-                "the configuration has changed in the meantime. Start rescue again."
-            )
     log = [line for line in failure.details if line.startswith(">") and line != ">"]
     return [*(reasons or failure.details)[:1], *log[-3:]]
 
@@ -2034,6 +2071,9 @@ def needed_directly_by(nix, drv_path, pending):
 
 def find_replaceable(nix, failures, value):
     """The one installed app that all failures belong to. Raises CliError."""
+    # Not everything that refers to a recipe needs it: with keepDrv, a launcher is
+    # built and only contains the recipe of its app
+    pending = nix.pending_builds(value["build"])
     owners = {}
     for failure in failures:
         affected = set(nix.query("-q", "--referrers-closure", failure.drv_path))
@@ -2071,9 +2111,6 @@ def cmd_rescue(args):
     nix = Nix()
     configuration = Configuration(nix, args.flake, args.impure)
     say(f"Evaluating {configuration.name}")
-    # Not everything that refers to a recipe needs it: with keepDrv, a launcher is
-    # built and only contains the recipe of its app
-    pending = nix.pending_builds(value["build"])
     sys.stdout.flush()
     value = configuration.describe()
     say("Building it, to find what fails")

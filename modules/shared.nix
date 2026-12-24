@@ -598,8 +598,8 @@ let
   # ===========================================================================
 
   # Links that launchers with keepFor can make. The first has the name of the app.
-  # More exist for the outputs of apps by name, and for an update that was downloaded
-  # in the background. Never a link that belongs to another app.
+  # More exist for an update that was downloaded in the background, and for the
+  # outputs of apps by name. Never a link that belongs to another app.
   expiringLinks = lib.concatLists (
     lib.mapAttrsToList (
       name: app:
@@ -609,7 +609,10 @@ let
           hours = baseLib.durationToHours "keepFor" app.keepFor;
         })
         (
-          [ name ]
+          [
+            name
+            ".update-${name}"
+          ]
           ++ lib.filter (link: !(finalApps ? ${link})) (map (n: "${name}-${toString n}") (lib.range 2 20))
         )
     ) (lib.filterAttrs (_: app: app.keepFor != null) finalApps)
@@ -770,7 +773,7 @@ in
         `"wait"` downloads it before the app starts. `"background"` starts the version
         that ran last, if it is still there, and downloads the new one behind it. A
         notification says so at every such launch, and when the new version is ready.
-        If it cannot be shown, the launch waits.
+        If it cannot be sent, the launch waits. "Do not disturb" hides it.
 
         Leave this on `"wait"` for browsers and mail programs: an old version can
         have known security holes. After a garbage collection, the old version is

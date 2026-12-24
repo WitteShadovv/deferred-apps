@@ -22,8 +22,8 @@ The experimental options of v0.5.0 add these states:
 | State | Meaning |
 |-------|---------|
 | `downloaded, protected for 43 more days` | [`keepFor`](options.md#keep-apps-as-long-as-you-use-them): the time that is left if you do not start the app |
-| `update downloading` | [`updates = "background"`](options.md#updates-in-the-background): the update is downloading, and the version you used last is still there |
-| `update waiting` | The same, but nothing is downloading it now. The next launch tries again. |
+| `1.0 in use, update to 2.0 is downloading` | [`updates = "background"`](options.md#updates-in-the-background): the version you used last is still there, and starts until the update is |
+| `1.0 in use, update to 2.0 missing for 3 days, the last download failed` | The same, but nothing is downloading it now. The next launch tries again. |
 
 [Folders that download themselves](deferred-folders.md) (v0.5.0, NixOS) have a table
 of their own, unless you give names of apps:
@@ -155,7 +155,8 @@ Nothing is active yet. To switch to it, run:
   `homeConfigurations`, such as `.#alice` or `.#alice@laptop`. Without a name, it is
   the host name. Add `--impure` if your rebuild needs it.
 
-It explains the problem and stops when a launcher would not help: when several
+It explains the problem and stops when a launcher would not help, or when the
+configuration changed during the first build. A launcher does not help when several
 installed packages need what failed, more than one app failed, a service or
 another part of the system needs it as well, the package has no known program, or
 Nix refuses the package because it is marked as broken, insecure or unfree.
@@ -196,7 +197,9 @@ without a new number. Sizes are in bytes, unknown values are `null`.
 
 - `status`: `apps`, `folders` (v0.5.0), `totalDiskSize` and `problems`. Each app has `name`,
   `displayName`, `mode`, `state` (`downloaded`, `not-downloaded`, `unknown`),
-  `update` (`downloading`, `waiting` or `null`; v0.5.0),
+  `update` (v0.5.0; `null`, or `state` (`downloading`, `waiting`), `usedVersion`,
+  `version`, `missingSince` in seconds since 1970, and `failure`, the reason if the
+  last download failed),
   `protected`, `protectedUntil` (with `keepFor`, in seconds since 1970; v0.5.0),
   `gcRoot`, `diskSize`, `storePaths`, `installable`, `exe`,
   `desktopId`, `cliOnly`, `manifest` and `reason` (why the state is unknown).

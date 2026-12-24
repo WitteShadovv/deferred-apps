@@ -251,6 +251,13 @@ let
     uninstall() {
       rm -rf "$STORE"/* && : > "$VALID"
     }
+    # In a terminal that nobody looks at, as under a desktop that was started from a
+    # text console: it is not the controlling terminal
+    launch_hidden_tty() {
+      status=0
+      : > "$CALLS"
+      ${lib.getExe pkgs.python3} ${./hidden-terminal.py} ./wrapper "$@" > stdout 2> stderr || status=$?
+    }
     # Notifications that are new, not updates of one that is on the screen
     count_new() { grep -F notify-send "$CALLS" | grep -vcF -- --replace-id || true; }
     downloads() { grep -E -- '^nix build|^nix-store --realise' "$CALLS" | grep -vcF -- --dry-run || true; }
@@ -778,13 +785,16 @@ in
     started fake-out
     settle
     # Told before anything is downloaded, with a popup and both versions
-    told=$(grep -n "notify-send --urgency=normal .*fake 1.0 is opening Version 2.0 is downloading. It opens next time." "$CALLS" | cut -d: -f1)
+    told=$(grep -n "notify-send --urgency=normal .*-- Old version opened: fake 1.0 The update to 2.0 is downloading. It opens next time.$" "$CALLS" | cut -d: -f1)
     download=$(grep -n -- "--realise" "$CALLS" | cut -d: -f1)
     [ -n "$told" ] && [ "$told" -lt "$download" ] || fail "the user was not told first"
-    called "An update of fake is downloading Version 2.0 opens next time. | Download size: 8.1 MiB" || fail "no size"
+    # The notification with the size replaces the first one, and still says it
+    called "--replace-id=7 -- Old version opened: fake 1.0 The update to 2.0 is downloading. It opens next time. | Download size: 8.1 MiB" || fail "no size"
     grep -F notify-send "$CALLS" | tail -n 1 | grep -q -- "--urgency=normal .*fake 2.0 is ready Close and open it again to use it." ||
       fail "the user does not know that it is ready"
-    [ "$(count_new)" = 1 ] || fail "should replace its own notification"
+    # New, because Plasma shows no popup for a replaced one
+    [ "$(count_new)" = 2 ] || fail "the end needs a notification of its own"
+    called "--replace-id=7 -- The update of fake is downloaded" || fail "the first one stays"
     [ ! -s stderr ] || fail "nothing belongs on stderr without a terminal"
     [ ! -e "$ROOTS" ] || fail "should not create GC roots"
 
@@ -802,8 +812,8 @@ in
     launch
     started fake-out
     settle
-    called "fake 1.0 is opening An updated build of 1.0 is downloading. It opens next time." || fail "wrong text"
-    called "The updated build of fake is ready" || fail "should say when it is ready"
+    called "Old version opened: fake 1.0 An update with the same version number is downloading. It opens next time." || fail "wrong text"
+    called "The update of fake is ready" || fail "should say when it is ready"
     launch
     started fake-build
   '';
@@ -831,8 +841,30 @@ in
     use_old && launch && use_new
     launch_tty ""
     grep -q "launched: fake-out" stdout || fail "should start the old version"
-    grep -B 1 "launched: fake-out" stdout | grep -q "deferred-apps: fake 1.0 is opening. Version 2.0 is downloading. It opens next time." ||
+    grep -B 1 "launched: fake-out" stdout | grep -q "deferred-apps: Old version opened: fake 1.0. The update to 2.0 is downloading. It opens next time." ||
       fail "should say so before the app starts"
+    settle
+
+    # Unless nobody sees it
+    forget fake-new
+    launch_hidden_tty
+    started fake-new
+    # Also if it is the console behind the desktop
+    forget fake-new
+    rm "$UPDATES/fake"
+    use_old && launch && use_new
+    sed 's|/proc/$$/stat|'"$PWD"'/console|' wrapper > on-console
+    cat on-console > wrapper
+    echo "1 (a) b) S 1 1 1 1025 1" > console
+    WAYLAND_DISPLAY=wayland-1 launch_tty ""
+    grep -q "launched: fake-new" stdout || fail "counted a console that the desktop covers"
+    forget fake-new
+    rm "$UPDATES/fake"
+    use_old && launch && use_new
+    sed 's|/proc/$$/stat|'"$PWD"'/console|' wrapper > on-console
+    cat on-console > wrapper
+    launch_tty ""
+    grep -q "launched: fake-out" stdout || fail "a console without a desktop is enough"
     settle
     launch
     started fake-new
@@ -852,7 +884,7 @@ in
         FAKE_FAIL=1 launch
         started fake-out
         settle
-        called "An application is opening A newer version is downloading. It opens next time." || fail "should tell"
+        called "Old version opened: an application An update is downloading. It opens next time." || fail "should tell"
         called "The update of an application could not be downloaded You are still using the old version." || fail "should report the failure"
         ! grep notify-send "$CALLS" | grep -i "fake\|--icon\|1\.0\|2\.0" || fail "notification names the app"
         launch
@@ -864,22 +896,32 @@ in
 
   wrapper-update-failure = mkUpdateCheck "wrapper-update-failure" { } ''
     export FAKE_FAIL=1 FAKE_ERROR="error: unable to download 'http://x': Could not resolve hostname (6)"
-    for _ in 1 2; do
+    expected="is downloading. It opens next time."
+    for _ in 1 2 3; do
       launch
       started fake-out
       settle
-      called "Version 2.0 is downloading" || fail "should say so every time"
+      called "Old version opened: fake 1.0 The update to 2.0 $expected" || fail "should say so every time"
+      expected="is downloading again. The last attempt failed: Could not download fake: no network connection to the server."
+      [ "$(count_new)" = 2 ] || fail "the failure needs a notification of its own"
       called "The update of fake could not be downloaded You are still using 1.0. Could not download fake: no network connection to the server." ||
         fail "should report the failure with its reason"
       grep -q "Could not resolve hostname" "$LOGS/fake.log" || fail "log lacks the error of Nix"
     done
 
     # After a week without success, it waits
-    since=$(cut -d "|" -f 3 "$UPDATES/fake.waiting")
+    since=$(head -n 1 "$UPDATES/fake.waiting" | cut -d "|" -f 3)
     echo "$NEW|2.0|$((since - 8 * 86400))" > "$UPDATES/fake.waiting"
     launch
     [ "$status" = 1 ] || fail "should exit with 1, got $status"
-    grep -q "waiting for too long" stderr || fail "should say why it waits"
+    day=$(date -d "@$((since - 8 * 86400))" +%F)
+    why="The old version is still there, but does not start: its update has been missing since $day, which is too long."
+    grep -qF "deferred-apps: The update of fake is downloaded first. $why" stderr || fail "should say why it waits"
+    called "Updating fake before it opens $why" || fail "the notification should say why it waits"
+    ! called "first run" || fail "this is not the first run"
+    called "Failed to start fake Could not download fake: no network connection to the server. $why" || fail "should say why the old one does not start"
+    DEFERRED_APPS_OFFLINE=1 launch
+    called "offline mode is on. $why" || fail "offline: should say why the old one does not start"
     # A newer update does not start the time again
     use_newer
     launch
@@ -888,7 +930,7 @@ in
     launch
     started fake-out
     settle
-    [ "$(cat "$UPDATES/fake.waiting")" = "$STORE/fake-newer|3.0|$((since - 6 * 86400))" ] || fail "should keep the time"
+    [ "$(head -n 1 "$UPDATES/fake.waiting")" = "$STORE/fake-newer|3.0|$((since - 6 * 86400))" ] || fail "should keep the time"
     unset FAKE_FAIL FAKE_ERROR
     launch
     started fake-out
@@ -902,7 +944,7 @@ in
     launch
     started fake-out
     settle
-    since=$(cut -d "|" -f 3 "$UPDATES/fake.waiting")
+    since=$(head -n 1 "$UPDATES/fake.waiting" | cut -d "|" -f 3)
     echo "$NEW|2.0|$((since - 7000))" > "$UPDATES/fake.waiting"
     launch
     started fake-out
@@ -914,6 +956,7 @@ in
     echo "$NEW|2.0|$((since + 90000))" > "$UPDATES/fake.waiting"
     launch
     [ "$status" = 1 ] || fail "should not trust a time in the future"
+    called "does not start: the clock was changed" || fail "should say why"
   '';
 
   # Only versions that this launcher has started and that Nix calls valid
@@ -1002,7 +1045,7 @@ in
     started fake-out
     settle
     [ "$(downloads)" = 0 ] || fail "should not download"
-    called "fake 1.0 is opening Version 2.0 is not downloaded: offline mode is on." || fail "should say why"
+    called "Old version opened: fake 1.0 The update to 2.0 is not downloaded: offline mode is on." || fail "should say why"
     ! called "is ready" || fail "nothing is ready"
   '';
 
@@ -1017,7 +1060,7 @@ in
         started fake-out
         settle
         [ "$(downloads)" = 0 ] || fail "should not download"
-        called "Version 2.0 is not downloaded: the check before downloads failed." || fail "should say why"
+        called "The update to 2.0 is not downloaded: the preDownloadCheck does not allow it now." || fail "should say why"
         touch allowed
         launch
         started fake-out
@@ -1061,14 +1104,24 @@ in
     launch
     started fake-out
     [ $((SECONDS - before)) -lt 2 ] || fail "should not wait"
-    called "Version 2.0 is downloading" || fail "should say it again"
+    called "The update to 2.0 is downloading. It opens next time." || fail "should say it again"
+    cat "$CALLS" >> first
+
+    # A newer version is wanted in the meantime
+    use_newer
+    launch
+    started fake-out
+    called "Old version opened: fake 1.0 The update to 3.0 follows at a later start, because another version is still downloading." ||
+      fail "names the wrong download"
+    use_new
     settle
     cat first >> "$CALLS"
     [ "$(downloads)" = 1 ] || fail "should download once"
+    ! grep -qxF "$STORE/fake-newer" "$VALID" || fail "this should test a missing version"
 
     # Both versions are protected until the new one starts
     [ "$(readlink "$ROOTS/fake")" = "$OLD" ] || fail "the running version lost its root"
-    [ "$(readlink "$ROOTS/fake-2")" = "$NEW" ] || fail "the new version has no root"
+    [ "$(readlink "$ROOTS/.update-fake")" = "$NEW" ] || fail "the new version has no root"
     launch
     started fake-new
     [ "$(readlink "$ROOTS/fake")" = "$NEW" ] || fail "root was not updated"
@@ -1082,7 +1135,7 @@ in
     FAKE_UNCACHED=1 launch
     started fake-out
     settle
-    [ "$(readlink "$ROOTS/fake-2")" = "$NEW" ] || fail "the new version has no root"
+    [ "$(readlink "$ROOTS/.update-fake")" = "$NEW" ] || fail "the new version has no root"
     [ "$(ls -A "$ROOTS" | wc -l)" = 2 ] || fail "left something behind: $(ls -A "$ROOTS")"
 
     # Back to the old version: the update needs no protection any more
@@ -1091,10 +1144,66 @@ in
     [ "$(ls -A "$ROOTS")" = fake ] || fail "left something behind: $(ls -A "$ROOTS")"
 
     # Another app is called fake-2
+    forget fake-new
     ln -s "$STORE/other" "$ROOTS/fake-2"
     use_new && launch
+    settle
+    [ "$(readlink "$ROOTS/fake-2")" = "$STORE/other" ] || fail "took the root of another app"
+    launch
     started fake-new
-    [ -L "$ROOTS/fake-2" ] || fail "removed the root of another app"
+    [ "$(readlink "$ROOTS/fake-2")" = "$STORE/other" ] || fail "removed the root of another app"
+  '';
+
+  # Notifications are off, so the next launch in a terminal reports the failure
+  wrapper-update-failure-terminal =
+    mkUpdateCheck "wrapper-update-failure-terminal" { showNotification = false; }
+      ''
+        FAKE_FAIL=1 launch_tty ""
+        grep -q "The update to 2.0 is downloading. It opens next time." stdout || fail "should say what it does"
+        settle
+        launch_tty ""
+        grep -q "The update to 2.0 is downloading again. The last attempt failed: Could not download fake: " stdout ||
+          fail "should report the last failure"
+        settle
+        [ "$(wc -l < "$UPDATES/fake.waiting")" -le 2 ] && [ -z "$(sed -n 2p "$UPDATES/fake.waiting")" ] ||
+          fail "should forget the failure after a success"
+      '';
+
+  # The status command looks at the lock, which is not a download
+  wrapper-update-lock-check = mkUpdateCheck "wrapper-update-lock-check" { } ''
+    flock --shared "$XDG_RUNTIME_DIR/deferred-apps/fake.lock" sleep 0.1 &
+    sleep 0.05
+    launch
+    started fake-out
+    settle
+    [ "$(downloads)" = 1 ] || fail "should download"
+    called "The update to 2.0 is downloading. It opens next time." || fail "wrong text"
+  '';
+
+  # Damaged files never stop the app
+  wrapper-update-damaged-files = mkUpdateCheck "wrapper-update-damaged-files" { } ''
+    for time in 0999999999 -5 99999999999999999999 "1 2"; do
+      echo "$NEW|2.0|$time" > "$UPDATES/fake.waiting"
+      launch
+      started fake-out
+      settle
+      launch
+      started fake-new
+      forget fake-new
+      use_old && launch && started fake-out
+      rm "$UPDATES/fake"
+      launch
+      use_new
+    done
+    launch
+    settle
+    chmod 000 "$UPDATES/fake"
+    launch
+    started fake-new
+    echo "$NEW|2.0|0999999999" > "$UPDATES/fake.waiting"
+    chmod 000 "$UPDATES/fake.waiting"
+    launch
+    started fake-new
   '';
 
   # The download outlives the app and its terminal
@@ -1240,6 +1349,9 @@ in
     question
     eventually grep -qx "close $id" "$NOTIFICATIONS"
     nothing_left
+    # Who comes back later still learns the result
+    tail -n 2 "$NOTIFICATIONS" | grep -q "^notify .* replaces=0 urgency=1 .* actions= Download finished: fake | Start it again when you need it.$" ||
+      fail "the question left nothing behind"
 
     # Stopping the launcher takes the question away
     uninstall
@@ -1295,6 +1407,7 @@ in
     done
     rm fakes/notify-send
 
+    closed_both() { [ "$(grep -c "^close" "$NOTIFICATIONS")" = 2 ]; }
     # A click during the download: in the end there is one question, that of the
     # newest click
     for ((round = 1; round <= 5; round++)); do
@@ -1316,7 +1429,7 @@ in
       ended
       launched second
       [ "$(downloads)" = 1 ] || fail "should download once"
-      [ "$(grep -c "^close" "$NOTIFICATIONS")" = 2 ] || fail "left a question on the screen"
+      eventually closed_both
       nothing_left
     done
   '';
@@ -1339,6 +1452,15 @@ in
     uninstall
     launch_tty ""
     grep -q "launched:" stdout || fail "did not start in a terminal"
+    [ "$(questions)" = 0 ] || fail "asked in a terminal"
+    # Nobody looks at this terminal, so the notification is right
+    uninstall
+    launch_hidden_tty &
+    hidden=$!
+    question
+    user Click "$id" open
+    wait "$hidden" || fail "exit status $?"
+    : > "$NOTIFICATIONS"
     uninstall
     sed -i 's/THRESHOLD="0"/THRESHOLD="45"/' wrapper
     opens
@@ -1393,7 +1515,7 @@ in
         click
         question
         # A transient notification would disappear before it is answered
-        grep -q "transient=False actions=default,Open,open,Open an application is ready |" "$NOTIFICATIONS" ||
+        grep -q "transient=False actions=default,Open,open,Open An application is ready |" "$NOTIFICATIONS" ||
           fail "wrong question"
         ! grep -q fake "$NOTIFICATIONS" || fail "shows the name"
         user Click "$id" open

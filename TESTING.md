@@ -55,7 +55,7 @@ The test suite is organized in `tests/`.
 | `error.nix` | expected failures and validation errors |
 | `compat.nix` | `default.nix` compatibility checks |
 | `cli-mode.nix` | CLI-only wrappers, `cliPackages`, and `cliApps` |
-| `wrapper.nix` | wrapper scripts run against fake `nix` commands and a real Nix, and shellcheck; `notification-server.py` plays the desktop for the real `notify-send` |
+| `wrapper.nix` | wrapper scripts run against fake `nix` commands and a real Nix, and shellcheck; `notification-server.py` plays the desktop for the real `notify-send`, `hidden-terminal.py` a terminal that nobody sees |
 | `wrapper-output.nix` | manifest, desktop entry, icon and commands of a wrapper |
 | `app-set.nix` | how the modules combine the app lists, `extraApps` and global settings |
 | `cli.nix` | the `deferred-apps` command |

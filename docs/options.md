@@ -342,12 +342,12 @@ programs.deferredApps = {
 };
 ```
 
-**You are always told.** Before the old version starts, a notification names both versions:
+**A notification says so** before the old version starts, and names both versions:
 
-> **libreoffice 26.8.2 is opening**<br>
-> Version 26.8.3 is downloading. It opens next time.
+> **Old version opened: libreoffice 26.8.2**<br>
+> The update to 26.8.3 is downloading. It opens next time.
 
-It then shows the size and the progress, and ends with one of these:
+The size and the progress are added to this text. At the end comes a new notification, one of these:
 
 > **libreoffice 26.8.3 is ready**<br>
 > Close and open it again to use it.
@@ -355,22 +355,24 @@ It then shows the size and the progress, and ends with one of these:
 > **The update of libreoffice could not be downloaded**<br>
 > You are still using 26.8.2. Could not download libreoffice: no network connection to the server.
 
-In a terminal, the first message is also printed before the app starts. If the version number is the same and only the build changed, it says "An updated build of 26.8.3 is downloading". With `notificationDetail = "generic"` the name and the versions are left out.
+After a failure, the next launch says "The update to 26.8.3 is downloading again. The last attempt failed:" and the reason. In a terminal, the first message is also printed before the app starts. If only something else in the package changed, it says "An update with the same version number is downloading". If the download of another version is still running, the wanted one follows at a later start, and the notification says that. With `notificationDetail = "generic"` the name and the versions are left out.
 
-These notifications have normal urgency, so that GNOME shows them as a popup; only the progress is quiet. If there is no terminal and a notification cannot be sent, because `notify-send` is missing, nobody answers it or `showNotification` is off, the old version does **not** start and the launch waits. The launcher cannot know whether you see the notification: "Do not disturb" hides it.
+These notifications have normal urgency, so that GNOME shows them as a popup; only the progress is quiet. If there is no terminal and a notification cannot be sent, because `notify-send` is missing, nobody answers it or `showNotification` is off, the old version does **not** start and the launch waits. This includes a desktop that was started from a text console without a notification service.
+
+**The launcher cannot know whether you see the notification.** "Do not disturb" hides it, and then nothing on the screen says that the version is old. If you work like that, leave `updates` on `"wait"`, or look at `deferred-apps status`.
 
 **Leave browsers and mail programs on `"wait"`.** They open content from strangers, and the update may close a security hole.
 
 When the launch waits for the download as with `"wait"`:
 
 - The old version is gone, for example after a garbage collection, or you have not started the app since you turned the option on.
-- The update has been missing for longer than `updatesMaxAge`, 7 days by default, counted from the first launch after the update. A newer update does not start this time again.
+- The update has been missing for longer than `updatesMaxAge`, 7 days by default, counted from the first launch after the update. A newer update does not start this time again. **From then on, the app does not start without a network**, although the old version is still there: the notification says "Updating libreoffice before it opens" and since when the update has been missing. For a longer time offline, set `updatesMaxAge` higher, for example `"8w"`.
 - You went back to an older system generation. The newer version does not start in its place. (One case is not recognised: the older build has the same version number, and you have never started it.)
 - `confirmDownload = "ask"`: you are asked first, then it waits.
 
 If offline mode is on or `preDownloadCheck` fails, nothing is downloaded, and the old version starts with a message that says so. If `minFreeSpaceMb` forbids the download, a notification follows.
 
-Closing the app or the terminal does not stop the download; logging out can. Then the next launch starts it again. `deferred-apps status` shows "update downloading" or "update waiting". For all this, the launcher keeps the last versions and the time of the first launch after an update in `~/.local/state/deferred-apps/updates/`. With `keepFor` or `gcRoot`, both versions are protected until the new one has started, so they take up space together.
+Closing the app or the terminal does not stop the download; logging out can. Then the next launch starts it again. `deferred-apps status` shows which version is in use, for how long the update has been missing, and if the last download failed. For all this, the launcher keeps the last versions and the time of the first launch after an update in `~/.local/state/deferred-apps/updates/`. With `keepFor` or `gcRoot`, both versions are protected until the new one has started, so they take up space together.
 
 Not supported in [flatnix's recipe mode](flatnix.md), which stops with an error. We have tested this with small programs in a virtual machine, not yet on a real desktop.
 
@@ -394,7 +396,7 @@ programs.deferredApps = {
 
 **Open**, or a click on the text, starts the app with the files you opened it with. If the desktop supports it, the window comes to the front.
 
-If you close the notification, or do nothing for 30 minutes, the app does not start. It is downloaded, so your next click opens it at once. A new click while the notification is there does the same and removes the notification. Then only what you clicked last is opened.
+If you close the notification, or do nothing for 30 minutes, the app does not start. After the 30 minutes, a notification without a button takes the place of the question. The app is downloaded, so your next click opens it at once. A new click while the notification is there does the same and removes the notification. Then only what you clicked last is opened.
 
 The app still opens by itself:
 

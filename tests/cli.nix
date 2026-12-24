@@ -321,16 +321,29 @@ in
     json '.apps[0] | .state == "not-downloaded" and .update == null'
     echo "$ALPHA_OLD" > "$VALID"
     run status alpha --json
-    json '.apps[0] | .state == "not-downloaded" and .update == "waiting"'
+    json '.apps[0] | .state == "not-downloaded" and .update == {"state": "waiting",
+      "usedVersion": "1.0", "version": "2.0", "missingSince": 1700000000, "failure": null}'
     run status
-    grep -Eq '^alpha +update waiting +-$' stdout || fail "alpha"
-    exec 5> "$XDG_RUNTIME_DIR/deferred-apps/alpha.lock"
+    grep -Eq '^alpha +1[.]0 in use, update to 2[.]0 missing for [0-9]{3,} days +-$' stdout || fail "alpha"
+    # The last download failed
+    printf '%s\n' "$ALPHA|2.0|$(($(date +%s) - 90000))" "Could not download {app}: reason" > "$updates/alpha.waiting"
+    run status
+    grep -Eq '^alpha +1[.]0 in use, update to 2[.]0 missing for 1 day, the last download failed +-$' stdout || fail "alpha"
+    run status alpha --json
+    json '.apps[0].update.failure == "Could not download alpha: reason"'
+    # The lock says which version is being downloaded
+    lock="$XDG_RUNTIME_DIR/deferred-apps/alpha.lock"
+    echo "$ALPHA" > "$lock"
+    exec 5>> "$lock"
     ${pkgs.util-linux}/bin/flock 5
     run status
-    grep -Eq '^alpha +update downloading +-$' stdout || fail "alpha"
+    grep -Eq '^alpha +1[.]0 in use, update to 2[.]0 is downloading +-$' stdout || fail "alpha"
+    echo "$OTHER" > "$lock"
+    run status alpha --json
+    json '.apps[0].update.state == "waiting"'
     exec 5>&-
     # Another version than the installed one, or damaged
-    for line in "$ALPHA_OLD|2.0|1700000000" "" $'\xff|'; do
+    for line in "$ALPHA_OLD|2.0|1700000000" "" $'\xff|' "$ALPHA|2.0|x" "$ALPHA|2.0"; do
       echo "$line" > "$updates/alpha.waiting"
       run status alpha --json
       expect 0
@@ -474,6 +487,12 @@ in
     echo "$SHARED" > "$VALID"
     run status
     line docs 'update waiting +-'
+    units activating inactive
+    run status
+    line docs 'downloading +-'
+    units failed inactive
+    run status
+    line docs 'update waiting, the last download failed +-'
 
     # Names are names of apps
     run status alpha
@@ -814,6 +833,14 @@ in
     echo "$ALPHA_OLD|1.0" > "$updates/alpha"
     run clean --stale --yes
     [ -L "$ROOTS/alpha" ] || fail "removed the root of a version that is in use"
+    # The update that was downloaded behind the app has a link of its own
+    root .update-alpha "$ALPHA"
+    run clean --stale --yes
+    [ -L "$ROOTS/.update-alpha" ] || fail "removed the root of the update"
+    ! grep -q "not made by Deferred Apps.*update-alpha" stderr || fail "does not know the link"
+    run clean alpha --yes
+    [ ! -e "$ROOTS/.update-alpha" ] && [ ! -L "$ROOTS/.update-alpha" ] || fail "left the root of the update"
+    root alpha "$ALPHA_OLD"
     rm "$updates/alpha.waiting"
     grep -vxF "$GAMMA_MAN" "$VALID" > tmp && cp tmp "$VALID"
     run clean --stale --yes
