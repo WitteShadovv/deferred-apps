@@ -439,6 +439,8 @@ Needs v0.4.0. If you write `${pkgs.blender}` somewhere in your configuration, Bl
 
 `<name>` is the name in `apps`, `cliApps` or `extraApps`, and for a package its `pname`: `launchers.Pinta` for `pkgs.pinta`. With a wrong name, evaluation stops with "attribute missing", and Nix suggests similar names. You can read `launchers`, but not set it. It also works while `enable` is `false`, but then only what uses a launcher gets it: there is no menu entry and no command.
 
+**With [flatnix](flatnix.md), an app that is started through `launchers` runs without a sandbox**, unless you use flatnix's recipe mode. That is so even if the launcher in the menu does not start at all.
+
 We have tested the generated files of the examples, and a systemd user service in a virtual machine, but no login to a real desktop.
 
 ### Start an app at login
@@ -455,7 +457,6 @@ in
   programs.deferredApps = {
     enable = true;
     packages = [ pkgs.signal-desktop ];
-    preload = [ "signal-desktop" ];  # see below
   };
 
   environment.etc."xdg/autostart/signal-desktop.desktop".source =
@@ -472,7 +473,7 @@ xdg.autostart = {
 };
 ```
 
-**An app that starts at login also downloads at login**, the first time and after each update. If the network is not up yet, the launch fails and a notification says so. So add the app to [`preload`](../README.md#apps-that-must-work-offline): then it is downloaded with the rebuild. The experimental [`updates = "background"`](#updates-in-the-background) is the other way: the old version starts at once. It does not help with the first download.
+**An app that starts at login also downloads at login**, the first time and after each update. If the network is not up yet, the launch fails and a notification says so. If the app must be there at every login, install it normally. The experimental [`updates = "background"`](#updates-in-the-background) helps after an update: the old version starts at once. It does not help with the first download.
 
 If you need arguments, or want systemd to look after the app, write a user service. On NixOS:
 
@@ -527,20 +528,23 @@ Without flakes: `nix-build '<nixpkgs/nixos>' -A config.system.build.deferredApps
 - **It contains** the apps in `packages`, `cliPackages` and `extraApps.<name>.package`, each with the output that its launcher runs, and the [folders](deferred-folders.md) in `paths`. Apps that are configured by name only are missing, because their version is not known before the launch. A warning lists them.
 - **It needs the disk space of all apps.** The link `result` protects them from garbage collection until you delete it.
 
-This is not `preload`. Your system does not refer to this build, so a rebuild never downloads it and nothing changes on the machine that uses the system:
+Your system does not refer to this build, so a rebuild never downloads it, and nothing changes on the machine that uses the system. The target only exists with `programs.deferredApps.enable = true`. On a host without that, the build stops with "attribute 'deferredApps' not found".
 
-| | `preload` | `system.build.deferredApps` |
-|---|---|---|
-| Downloads | with every rebuild | only when you build it |
-| Which apps | those you name | all with a known package |
-| Part of your system | yes | no |
-| Good for | apps that must work offline | checking before a switch, CI, filling a cache |
+**With CI or a home server**, build it there and put the result in a binary cache of your own. Your computers then download the apps that they would have to build otherwise. They must use that cache and have the same configuration and `flake.lock`.
 
-**With CI or a home server**, build it there and put the result in a binary cache of your own. Your computers then download the apps that they would have to build otherwise. They must use that cache and trust its key, and have the same configuration and `flake.lock`:
+Apps that were built locally have no signature, and other computers refuse them. So create a key once, and sign the apps before you copy them:
 
 ```bash
-nix copy --to ssh://homeserver .#nixosConfigurations.myhost.config.system.build.deferredApps
+# Once. Keep the first file secret
+nix-store --generate-binary-cache-key homeserver-1 cache-key.secret cache-key.public
+
+apps=.#nixosConfigurations.myhost.config.system.build.deferredApps
+nix build "$apps"
+nix store sign --recursive --key-file cache-key.secret "$apps"
+nix copy --to ssh://homeserver "$apps"
 ```
+
+Add the content of `cache-key.public` to `nix.settings.trusted-public-keys` on your computers and on the server. You do not need `nix store sign` if the cache server signs what it serves, as nix-serve and harmonia can. We have tested the signature with a cache in a local folder, not over SSH.
 
 **Do not put unfree apps in a public cache.** Most of their licenses do not allow you to pass them on. The build contains the unfree apps of your configuration, so use a private cache, or leave them out of the configuration that CI builds.
 
