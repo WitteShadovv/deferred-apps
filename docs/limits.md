@@ -10,7 +10,7 @@ This page describes v0.4.0, which is [not released yet](../README.md#v030-and-v0
 - **A click can start a long build.** If your caches do not have the package, for example because Hydra has not built that revision, Nix builds it on your machine. A terminal shows the names of the builds. The notification on the desktop only mentions a build once nothing has moved for 30 seconds. With `confirmDownload = "ask"`, the question does. v0.3.0 shows the build in a terminal only.
 - **A download can stand still for minutes.** After 30 seconds without progress, the notification and the terminal say so. By default, Nix gives up after 5 minutes without data. Unpacking a very large package on a slow disk may look the same; we have not tested that. v0.3.0 does not say anything.
 - **A second click starts the app twice.** It waits for the same download, then both copies start, unless the app itself prevents that.
-- **An app you have not opened yet does not start offline.** Neither does one whose package was updated or garbage collected since. You can [download it ahead of time](../README.md#faq), or [with every rebuild](../README.md#apps-that-must-work-offline).
+- **An app you have not opened yet does not start offline.** Neither does one whose package was updated or garbage collected since. If an app must work offline, install it normally, or [download it ahead of time](../README.md#faq) with `deferred-apps fetch`.
 - **Updates are downloaded when you open the app**, not during the rebuild. The experimental [`updates = "background"`](options.md#updates-in-the-background) (v0.4.0) starts the old version meanwhile and tells you so. That version may have known security holes.
 - **Problems appear later.** If a package no longer builds, or a vendor removed a file, the rebuild still succeeds and the first launch fails.
 
@@ -19,7 +19,7 @@ This page describes v0.4.0, which is [not released yet](../README.md#v030-and-v0
 - **A used app takes the same space as an installed one** until it is garbage collected. With automatic garbage collection (`nix.gc.automatic`) and the default `gcRoot = false`, you download it again after each run.
 - **Building the wrappers downloads icons and build tools**, up to 54 MB, also again after updates; with v0.3.0 up to 226 MB. See [A deferred rebuild](measurements.md#a-deferred-rebuild).
 - **Nothing removes GC roots for you**, unless you use the experimental [`keepFor`](options.md#keep-apps-as-long-as-you-use-them) (v0.4.0). With v0.3.0 and `packages`, they do not follow updates either; see [Garbage collection](options.md#garbage-collection).
-- **Nix does not see that your system uses these apps**, because the wrapper stores the path as plain text. `nix why-depends` and closure listings leave them out, `nix copy` of your system does not copy them, and a vulnerability scanner that reads the closure does not check them. Apps in `preload` are the exception.
+- **Nix does not see that your system uses these apps**, because the wrapper stores the path as plain text. `nix why-depends` and closure listings leave them out, `nix copy` of your system does not copy them, and a vulnerability scanner that reads the closure does not check them.
 - **Evaluation is not faster.** Five deferred apps cost the same evaluation work as five installed apps.
 
 ## Desktop integration
@@ -37,7 +37,7 @@ This page describes v0.4.0, which is [not released yet](../README.md#v030-and-v0
 - **Users who may not use Nix cannot download.** This includes confined SELinux logins. An experimental, opt-in service on NixOS [downloads the apps that you list for them](selinux.md).
 - `packages` runs exactly the store path fixed at evaluation, and Nix verifies what it downloads as usual.
 - `apps` runs whatever `flakeRef` points to at launch, with `--impure` for unfree packages.
-- **The offline mode and the questions before a download only bind the wrapper.** They do not limit what the app itself or other programs download.
+- **`DEFERRED_APPS_OFFLINE=1` and the questions before a download only bind the wrapper.** They do not limit what the app itself or other programs download.
 
 ## Unfree and custom packages can lose their build recipe
 
@@ -79,8 +79,7 @@ This is also a way to do the slow part right after a rebuild. The result stays u
 | the Nix daemon refused this user, or is not running | Check `nix.settings.allowed-users` and the `nix-daemon` service |
 | Nix was not found in PATH | Check that `nix-store` works where you start the app |
 | Nix reported an error | Read the messages of Nix in the terminal or the log |
-| offline mode is on | Your configuration or `DEFERRED_APPS_OFFLINE=1` forbids the download |
-| the check before downloads failed | Your `preDownloadCheck` stopped it |
+| offline mode is on | The environment variable `DEFERRED_APPS_OFFLINE=1` forbids the download |
 | there is no way to ask for confirmation | Install `zenity` or `kdialog`, or start the app from a terminal |
 | lacks the configured executable | Set [`exe`](options.md#terminal-commands) to one of the programs that are listed |
 

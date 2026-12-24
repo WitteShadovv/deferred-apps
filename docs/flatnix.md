@@ -106,7 +106,6 @@ program. Set another one with
   such as `~/.bashrc` or a desktop entry that hides this one. Write access to
   `~/.config/nix` or all of `~/.config` is enough, too: the next Nix command that
   you run yourself loads what the app put there. Do not give apps such access.
-  `preDownloadCheck` runs with your `PATH`, so use absolute paths in it.
 - **More on the disk.** The recipe brings flatnix's build tools into the
   system: [about 290 MiB](measurements.md#flatnix-recipe-mode) in total, half of it Python. Most desktop systems have
   a good part of it already, and all recipes share it.
@@ -119,9 +118,6 @@ program. Set another one with
 - **Some launcher options are not supported.** `confirmDownload`,
   `minFreeSpaceMb`, `actions`, `updates = "background"` and
   `openAfterDownload = "ask"` are errors in recipe mode.
-
-Apps in [`preload`](../README.md#apps-that-must-work-offline) also start without a
-network the first time: only the sandbox wrapper is still built then.
 
 With `gcRoot = true` or `keepFor` one GC root keeps the app and its wrapper.
 
