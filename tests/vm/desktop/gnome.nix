@@ -16,10 +16,12 @@ pkgs.testers.runNixOSTest {
   nodes.machine = {
     imports = [ common.module ];
 
-    services.displayManager.gdm.enable = true;
-    services.desktopManager.gnome.enable = true;
-    # Without them, the calculator is not installed
-    services.gnome.core-apps.enable = false;
+    services = {
+      displayManager.gdm.enable = true;
+      desktopManager.gnome.enable = true;
+      # Without them, the calculator is not installed
+      gnome.core-apps.enable = false;
+    };
     # Covers the screen after the first login
     environment.gnome.excludePackages = [ pkgs.gnome-tour ];
 

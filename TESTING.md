@@ -78,6 +78,7 @@ nix build .#vmTests.first-launch -L
 | `updates` | `updates = "background"`, `keepFor` and `openAfterDownload` with two versions of an app |
 | `deferred-paths` | [folders](docs/deferred-folders.md): what starts a download, waiting readers, garbage collection, sleep and switches |
 | `keep-compressed` | [compressed copies](docs/options.md#compressed-copies): offline launch, garbage collection, unsigned and damaged archives, access rights, a cache with a password |
+| `gnome` | a real app on a real GNOME desktop: popup, progress, second click, Stop button, window, start without the cache |
 
 ## Test helpers
 
