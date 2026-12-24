@@ -887,6 +887,25 @@ in
         settle
       '';
 
+  # A desktop can take the text of a notification for markup
+  wrapper-update-markup = mkUpdateCheck "wrapper-update-markup" { } ''
+    sed -i 's|^_deferred_VERSION="2.0"|_deferred_VERSION="2<b>\&\\\\0"|' wrapper
+    grep -qxF '_deferred_VERSION="2<b>&\\0"' wrapper || fail "could not change the version"
+    sed -i '1s/|1\.0$/|1<i>/' "$UPDATES/fake"
+    export XDG_STATE_HOME="$PWD/a&b"
+    cp -r "$HOME/.local/state" "$XDG_STATE_HOME"
+    LOGS="$XDG_STATE_HOME/deferred-apps/log"
+    FAKE_FAIL=1 launch
+    started fake-out
+    settle
+    called 'Old version opened: Fake 1<i> The update to 2&lt;b&gt;&amp;\\0 is downloading' || fail "wrong text"
+    called "You are still using 1&lt;i&gt;." || fail "wrong text about the failure"
+    called "/a&amp;b/deferred-apps/log/fake.log" || fail "wrong path"
+    launch_tty ""
+    grep -qF 'The update to 2<b>&\0 is downloading' stdout || fail "a terminal has no markup"
+    settle
+  '';
+
   # ===========================================================================
   # FAILURES
   # ===========================================================================

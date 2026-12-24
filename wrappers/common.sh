@@ -125,15 +125,17 @@ public_name() {
   fi
 }
 
-# The same for the text of notifications and dialogs. There, the desktop understands
-# markup, and before that the programs replace backslash sequences.
+# For the text of notifications and dialogs. There, the desktop understands markup, and
+# before that the programs replace backslash sequences.
+escape_text() {
+  local text=${1//\\/"\\\\"}
+  text=${text//&/"&amp;"}
+  text=${text//</"&lt;"}
+  printf '%s\n' "${text//>/"&gt;"}"
+}
+
 public_name_in_text() {
-  local name
-  name=$(public_name)
-  name=${name//\\/"\\\\"}
-  name=${name//&/"&amp;"}
-  name=${name//</"&lt;"}
-  printf '%s\n' "${name//>/"&gt;"}"
+  escape_text "$(public_name)"
 }
 
 _deferred_NOTIFICATION_ID="" # the notification to replace, empty before the first one
@@ -222,7 +224,7 @@ die() {
   message+="${_deferred_TOO_OLD:+ $_deferred_TOO_OLD}"
   # The path of the log contains the name of the app
   if [ -n "$_deferred_LOG_FILE" ] && [ "$_deferred_NOTIFICATION_DETAIL" != "generic" ]; then
-    message+=$'\n'"Details: $_deferred_LOG_FILE"
+    message+=$'\n'"Details: $(escape_text "$_deferred_LOG_FILE")"
   fi
   if [ -n "$_deferred_STILL_USED" ]; then
     retire_notification "The update of {app} was not downloaded"
