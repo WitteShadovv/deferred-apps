@@ -51,8 +51,8 @@ in
     type = lib.types.bool;
     default = false;
     description = ''
-      Whether to silence the warning that confined SELinux logins cannot download
-      deferred apps, for example because these users do not need them.
+      Whether to silence the warning that confined SELinux logins cannot
+      download deferred apps.
     '';
   };
 

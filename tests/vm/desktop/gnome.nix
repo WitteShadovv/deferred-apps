@@ -16,17 +16,23 @@ pkgs.testers.runNixOSTest {
   nodes.machine = {
     imports = [ common.module ];
 
-    services.displayManager.gdm.enable = true;
-    services.desktopManager.gnome.enable = true;
-    # Without them, the calculator is not installed
-    services.gnome.core-apps.enable = false;
+    services = {
+      displayManager.gdm.enable = true;
+      desktopManager.gnome.enable = true;
+      # Without them, the calculator is not installed
+      gnome.core-apps.enable = false;
+    };
     # Covers the screen after the first login
     environment.gnome.excludePackages = [ pkgs.gnome-tour ];
 
-    systemd.user.services."org.gnome.Shell@".serviceConfig.ExecStart = [
-      ""
-      "${pkgs.gnome-shell}/bin/gnome-shell --unsafe-mode"
-    ];
+    systemd.user.services."org.gnome.Shell@" = {
+      # The one of the session. Otherwise the launchers do not find Nix.
+      enableDefaultPath = false;
+      serviceConfig.ExecStart = [
+        ""
+        "${pkgs.gnome-shell}/bin/gnome-shell --unsafe-mode"
+      ];
+    };
   };
 
   testScript = ''
@@ -86,36 +92,88 @@ pkgs.testers.runNixOSTest {
         return next((n for n in notifications() if title in n["title"]), None)
 
 
+    def move_mouse() -> None:
+        """GNOME leaves a popup on the screen until somebody is there to see it."""
+        machine.send_monitor_command("mouse_move 7 5")
+        machine.send_monitor_command("mouse_move -7 -5")
+
+
+    def popup(title: str):
+        """The notification with this title, if it is on the screen."""
+        move_mouse()
+        found = find(title)
+        return found if found and found["popup"] else None
+
+
+    def windows() -> list:
+        return shell("global.get_window_actors().map(a => a.meta_window.get_wm_class())")
+
+
+    def close_all() -> None:
+        shell("Main.messageTray.getSources().forEach(s => s.destroy())")
+
+
+    def launchers() -> str:
+        # The brackets keep pgrep from finding the shell that runs it
+        return machine.execute("pgrep -f libexec/[d]eferred-")[1].strip()
+
+
     machine.wait_for_unit("display-manager.service")
     machine.wait_for_file("/run/user/1000/wayland-0")
     machine.wait_until_succeeds(
         as_alice("gdbus call --session -d org.gnome.Shell -o /org/gnome/Shell "
                  "-m org.gnome.Shell.Eval Main.layoutManager._startingUp") + " | grep false"
     )
+    # A locked screen shows no popups
+    machine.succeed(
+        as_alice("gsettings set org.gnome.desktop.session idle-delay 0"),
+        as_alice("gsettings set org.gnome.desktop.screensaver lock-enabled false"),
+    )
     shell("Main.overview.hide()")
 
     with subtest("The app is in the menu, but not in the machine"):
         assert not is_downloaded()
         assert shell(f"{ENTRY} !== null && {ENTRY}.app_info.should_show()")
-        print(shell(f"{ENTRY}.get_name()"))
 
-    with subtest("A click shows a popup, which stays and shows the progress"):
-        set_rate(100_000)
+    with subtest("A click shows a popup with the progress"):
+        set_rate(15_000)
         click()
-        first = wait_for("popup", lambda: (n := find("Starting")) and n["popup"] and n)
-        print(first)
-        machine.screenshot("starting")
-        progress = wait_for("progress", lambda: (n := find("Starting")) and "%" in n["body"] and n)
-        print(progress)
+        wait_for("popup", lambda: popup("Starting"))
+        wait_for("progress", lambda: (n := popup("Starting")) and "% done" in n["body"])
         machine.screenshot("progress")
-        machine.sleep(8)
-        print(notifications())
-        machine.screenshot("later")
 
-    with subtest("A second click answers with a Stop button"):
+    with subtest("A second click brings the Stop button to the screen"):
         click()
-        second = wait_for("answer", lambda: find("Still downloading"))
-        print(second)
+        answer = wait_for("answer", lambda: popup("Still downloading"))
+        assert answer["actions"] == ["Stop"], answer
         machine.screenshot("second-click")
+
+    with subtest("Stop ends the download"):
+        assert not is_downloaded()
+        shell(
+            "Main.messageTray.getSources().flatMap(s => s.notifications)"
+            ".find(n => n.title.includes('Still downloading')).actions[0].activate()"
+        )
+        wait_for("end of the launcher", lambda: not launchers())
+        assert not is_downloaded() and not windows()
+
+    with subtest("The next click downloads the app and opens its window"):
+        close_all()
+        set_rate(100_000_000)
+        click()
+        wait_for("window", windows, timeout=300)
+        assert is_downloaded()
+        machine.sleep(3)
+        machine.screenshot("window")
+        assert len(windows()) == 1, windows()
+
+    with subtest("Later it starts without the cache and without a popup"):
+        machine.succeed("pkill gnome-calculat")
+        wait_for("closed window", lambda: not windows())
+        machine.succeed("systemctl stop slow-cache")
+        close_all()
+        click()
+        wait_for("window", windows, timeout=120)
+        assert not notifications(), notifications()
   '';
 }

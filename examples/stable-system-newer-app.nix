@@ -1,6 +1,5 @@
-# Situation: the system follows a stable release, but one large app should come
-# from nixos-unstable. A second nixpkgs often brings its own copy of shared
-# libraries. Deferred, that download waits until you open the app.
+# A stable system with one large app from nixos-unstable. The app brings its own copy of
+# shared libraries, and all of that is downloaded when you open it.
 #
 # For NixOS. Add the second nixpkgs to your flake and pass the inputs on:
 #

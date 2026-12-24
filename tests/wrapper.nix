@@ -1230,7 +1230,10 @@ in
       echo
       env -0 | sort -z | tr '\0' '\n'
       pwd; umask; ulimit -a; ulimit -aH
-      grep -E "^(Sig|Shd)(Blk|Ign|Cgt|Pnd)|^NoNewPrivs|^Groups" /proc/\$\$/status
+      # Without another process: bash blocks signals while it starts one
+      while IFS= read -r entry; do
+        [[ \$entry != @(Sig|Shd)@(Blk|Ign|Cgt|Pnd)* && \$entry != @(NoNewPrivs|Groups)* ]] || echo "\$entry"
+      done < /proc/\$\$/status
       # 255 is this script
       for fd in /proc/\$\$/fd/*; do echo "\''${fd##*/}"; done
       cat /proc/\$\$/comm; tr '\0' '\n' < /proc/\$\$/cmdline
@@ -1259,7 +1262,7 @@ in
     see seen-slow
     [ -e slow ] || fail "too quick"
     diff seen-quick seen-slow || fail "the app sees a difference"
-    grep -qx "present=x" seen-quick && grep -qx two seen-quick || fail "this test sees nothing"
+    grep -qx "present=x" seen-quick && grep -qx two seen-quick && grep -q "^SigIgn:" seen-quick || fail "this test sees nothing"
   '';
 
   # Variables of the user cannot make it quick, wrong, or change what is started
@@ -2386,6 +2389,46 @@ in
     # Now it is a normal start
     click_again
     launched ""
+  '';
+
+  # GNOME shows one popup at a time, and the progress renews its own. So the progress
+  # leaves the screen to the answer for a while.
+  wrapper-click-popup = mkClickCheck "wrapper-click-popup" { } ''
+    start_server
+    for step in 600 700 800; do
+      echo '@nix {"action":"result","fields":['$step',1000,0,0],"id":21,"type":105}'
+      echo "until $PWD/go$step"
+    done >> log
+    start_first
+    eventually grep -q "Starting Fake" "$NOTIFICATIONS"
+    progress=$(sed -n 's/^notify \([0-9]*\) .*Starting.*/\1/p' "$NOTIFICATIONS" | tail -n 1)
+    click_again
+    answered
+    stop_button
+    closed=$(grep -nx "close $progress" "$NOTIFICATIONS" | head -n 1 | cut -d: -f1) || true
+    [ -n "$closed" ] && [ "$closed" -lt "$(grep -n "actions=stop" "$NOTIFICATIONS" | cut -d: -f1)" ] ||
+      fail "the progress is still on the screen"
+
+    # The updates are at least two seconds apart
+    sleep 2.1
+    go
+    eventually grep -qx 60 "$DOWNLOAD"
+    sleep 0.5
+    ! grep -q "60% done, " "$NOTIFICATIONS" || fail "covers the answer"
+
+    # Later, the progress is back, and the answer stays
+    touch -d "1 minute ago" "''${DOWNLOAD%.download}.notice"
+    sleep 2.1
+    touch go600
+    eventually grep -q "70% done, " "$NOTIFICATIONS"
+    ! grep -qx "close $id" "$NOTIFICATIONS" || fail "the Stop button is gone"
+
+    touch go700 go800
+    end_first
+    [ "$first_status" = 0 ] || fail "first click: $first_status"
+    [ ! -e "''${DOWNLOAD%.download}.shown" ] || fail "left a file behind"
+    eventually grep -qx "close $id" "$NOTIFICATIONS"
+    nothing_running
   '';
 
   # Everything but a plain click on the menu entry waits, and then starts the app

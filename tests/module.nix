@@ -62,7 +62,7 @@ in
     };
 
   # ===========================================================================
-  # EXPERIMENTAL: KEEPFOR AND UPDATES
+  # KEEPFOR AND UPDATES
   # ===========================================================================
 
   # The timer is only there if an app needs it, and its script removes nothing but

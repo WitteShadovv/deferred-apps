@@ -1,4 +1,4 @@
-# The experimental flatnix integration, against the real flatnix that is pinned in
+# The flatnix integration, against the real flatnix that is pinned in
 # tests/flatnix/flake.lock. Separate from CI, because flatnix is built from source
 # and a problem there must not block other changes.
 

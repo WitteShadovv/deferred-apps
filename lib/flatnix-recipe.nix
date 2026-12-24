@@ -1,4 +1,4 @@
-# Deferred Apps - recipe mode for flatnix (EXPERIMENTAL)
+# Deferred Apps - recipe mode for flatnix
 #
 # flatnix builds its sandbox wrapper from the files of an app, so a normal
 # flatnix wrapper needs the app at system build time. A "recipe" stores the

@@ -163,9 +163,9 @@
                     deferred-apps.nixosModules.default
                     ./deferred-apps.nix
 
-            Edit the app list in `deferred-apps.nix`, then rebuild.
+            Edit the app list in `deferred-apps.nix` and rebuild.
 
-            No flake yet? Use the template `#nixos` or `#home-manager` instead.
+            If you have no flake yet, use the template `#nixos` or `#home-manager`.
           '';
         };
         nixos = {
@@ -176,10 +176,10 @@
 
                     cp /etc/nixos/configuration.nix /etc/nixos/hardware-configuration.nix .
 
-            2. The template follows nixos-unstable. On a stable release, change the `nixpkgs`
-               input in `flake.nix` first, or the next step moves your whole system to unstable.
+            2. The template follows nixos-unstable. If you are on a stable release, change the
+               `nixpkgs` input in `flake.nix`. Otherwise your whole system moves to unstable.
 
-            3. Replace `myhost` in `flake.nix`, and edit the app list in `deferred-apps.nix`.
+            3. Replace `myhost` in `flake.nix` and edit the app list in `deferred-apps.nix`.
 
             4. Run `sudo nixos-rebuild switch --flake .#myhost`.
 
@@ -192,18 +192,18 @@
           welcomeText = ''
             1. Replace `myuser` in `flake.nix` and `home.nix`, or copy your own `home.nix` here.
 
-            2. The template follows nixos-unstable. On a stable release, change the `nixpkgs` and
-               `home-manager` inputs in `flake.nix` first.
+            2. The template follows nixos-unstable. If you are on a stable release, change the
+               `nixpkgs` and `home-manager` inputs in `flake.nix`.
 
             3. Edit the app list in `deferred-apps.nix`.
 
-            4. If flakes are not enabled in your Nix settings, run this in the same terminal:
+            4. If flakes are not enabled, run this in the same terminal:
 
                     export NIX_CONFIG="extra-experimental-features = nix-command flakes"
 
             5. Run `nix run github:nix-community/home-manager -- switch --flake .#myuser`.
 
-            Not on NixOS? Read the comment about menu entries in `home.nix`.
+            Outside NixOS, read the comment about menu entries in `home.nix`.
           '';
         };
         default = self.templates.add;
