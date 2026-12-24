@@ -374,6 +374,20 @@ in
         ] packages == null
     );
 
+  # Nixpkgs has removed the name, the flake of the app still has it
+  app-set-removed-name = mkCheck "app-set-removed-name" (
+    let
+      eval = (evalApps [ { extraApps.removed-app.exe = "app"; } ]).extendModules {
+        specialArgs.pkgs = pkgs // {
+          removed-app = throw "'removed-app' has been removed";
+        };
+        modules = [ { programs.deferredApps.flakeRef = "github:example/tools"; } ];
+      };
+    in
+    eval.config.warnings == [ ]
+    && lib.isString eval.config.programs.deferredApps.launchers.removed-app.drvPath
+  );
+
   # An explicit value wins even if it equals the default of the option
   app-set-categories =
     let

@@ -143,6 +143,15 @@ let
     in
     lib.attrByPath path null pkgs;
 
+  # The same for an app of another flake. That flake can still have a name that
+  # nixpkgs has removed, which is an error here.
+  findPackage =
+    pname:
+    let
+      result = builtins.tryEval (getPackage pname);
+    in
+    if result.success then result.value else null;
+
   # Validate package exists with helpful error
   requirePackage =
     pname:
@@ -205,38 +214,9 @@ let
   # kdePackages.kate -> "kate"
   getMainProgram = pname: (requirePackage pname).meta.mainProgram or (lib.last (parsePname pname));
 
-  # Extract description from package meta
-  getDescription =
-    pname:
-    let
-      pkg = getPackage pname;
-    in
-    if pkg == null then "Application" else pkg.meta.description or "Application";
-
-  # Check if a package is unfree (requires --impure with NIXPKGS_ALLOW_UNFREE)
-  # Handles packages with single license or list of licenses (dual-licensed)
-  isPackageUnfree =
-    pname:
-    let
-      pkg = getPackage pname;
-      # Normalize to list - some packages have single license, some have a list
-      licenses = lib.toList (pkg.meta.license or [ ]);
-      # Package is unfree if ANY license is unfree
-      hasUnfreeLicense = lib.any (l: !(l.free or true)) licenses;
-    in
-    if pkg == null then
-      false # Assume free for unknown packages
-    else
-      hasUnfreeLicense;
-
-  # Check if a direct package derivation is unfree
+  # Check if a package is unfree. In a list of licenses, one unfree license is enough.
   isDerivationUnfree =
-    pkg:
-    let
-      licenses = lib.toList (pkg.meta.license or [ ]);
-      hasUnfreeLicense = lib.any (l: !(l.free or true)) licenses;
-    in
-    hasUnfreeLicense;
+    pkg: lib.any (license: !(license.free or true)) (lib.toList (pkg.meta.license or [ ]));
 
   # What the setting keepDrv means for a package
   keepsRecipe = keepDrv: pkg: if keepDrv == "unfree" then isDerivationUnfree pkg else keepDrv;
@@ -753,8 +733,17 @@ let
 
       # Get metadata from nixpkgs lookup
       pnameExe = if exe != null then exe else getMainProgram validatedPname;
-      pnameDescription = if description != null then description else getDescription validatedPname;
-      pnameIsUnfree = if hasPname then isPackageUnfree validatedPname else false;
+      pnamePackage =
+        if flakeRef == "nixpkgs" then getPackage validatedPname else findPackage validatedPname;
+      pnameDescription =
+        if description != null then
+          description
+        else if pnamePackage == null then
+          "Application"
+        else
+          getDescriptionFromPackage pnamePackage;
+      # Assume free for unknown packages
+      pnameIsUnfree = hasPname && pnamePackage != null && isDerivationUnfree pnamePackage;
 
       # ===========================================================================
       # Common Logic (both modes)
@@ -773,7 +762,7 @@ let
       # Desktop Entry
       # ===========================================================================
 
-      sourcePackage = if hasPackage then package else getPackage validatedPname;
+      sourcePackage = if hasPackage then package else pnamePackage;
       sourceEntry =
         if cliOnlyBool || sourcePackage == null then { } else getDesktopEntry finalExe sourcePackage;
       sourceMain = sourceEntry."Desktop Entry" or { };
@@ -1345,6 +1334,7 @@ in
     # For the modules
     keepsRecipe
     getPackage
+    findPackage
     getAppNames
     durationToHours
     durationPattern

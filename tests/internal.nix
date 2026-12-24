@@ -1,6 +1,6 @@
 # Internal function tests
 #
-# Tests for internal helper functions like capitalize and isPackageUnfree.
+# Tests for internal helper functions like capitalize and isDerivationUnfree.
 # These functions are tested indirectly through their effects on output.
 #
 {

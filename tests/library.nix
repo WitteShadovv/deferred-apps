@@ -6,10 +6,14 @@
 # - exe, desktopName, description, icon, categories parameters
 # - createTerminalCommand, flakeRef, gcRoot, allowUnfree parameters
 #
-{ helpers }:
+{
+  pkgs,
+  lib,
+  helpers,
+}:
 
 let
-  inherit (helpers) deferredAppsLib mkBuildCheck;
+  inherit (helpers) deferredAppsLib mkBuildCheck mkCheck;
 in
 {
   # ===========================================================================
@@ -366,6 +370,32 @@ in
         grep -q 'FLAKE_REF="github:NixOS/nixpkgs/nixos-25.11"' "$drvPath/libexec/deferred-hello" || \
           { echo "FAIL: custom flakeRef not used"; exit 1; }
       '';
+
+  # Test: Another flake can have an app whose name nixpkgs has removed. By default the
+  # message of nixpkgs still stops the rebuild.
+  lib-flakeRef-removed-name =
+    let
+      evaluates =
+        args:
+        (builtins.tryEval
+          (libWithRemovedApp.mkDeferredApp (
+            {
+              pname = "removed-app";
+              exe = "app";
+            }
+            // args
+          )).drvPath
+        ).success;
+      libWithRemovedApp = import ../package.nix {
+        inherit lib;
+        pkgs = pkgs // {
+          removed-app = throw "'removed-app' has been removed";
+        };
+      };
+    in
+    mkCheck "lib-flakeRef-removed-name" (
+      evaluates { flakeRef = "github:example/tools"; } && !evaluates { }
+    );
 
   # ===========================================================================
   # GC ROOT PARAMETER
