@@ -370,6 +370,14 @@ let
           id=$(sed -n 's/^notify \([0-9]*\) .*actions=default.*/\1/p' "$NOTIFICATIONS" | tail -n 1)
         }
         questions() { grep -c "actions=default" "$NOTIFICATIONS" || true; }
+        # No question is left on the screen. notify-send can close one twice: after
+        # the click, and when the launcher stops it.
+        all_closed() {
+          local shown
+          for shown in $(sed -n 's/^notify \([0-9]*\) .*actions=default.*/\1/p' "$NOTIFICATIONS"); do
+            grep -qx "close $shown" "$NOTIFICATIONS" || return 1
+          done
+        }
         ended() { status=0; wait "$launcher" || status=$?; }
         nothing_left() {
           [ ! -e "$PIPE" ] || fail "left the pipe behind"
@@ -1418,7 +1426,7 @@ in
       ended
       launched second
       [ "$(downloads)" = 1 ] || fail "should download once"
-      [ "$(grep -c "^close" "$NOTIFICATIONS")" = 2 ] || fail "left a question on the screen"
+      eventually all_closed
       nothing_left
     done
   '';
