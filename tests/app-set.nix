@@ -310,6 +310,104 @@ in
       }
     );
 
+  # gcRoot and keepFor of an app win over both global settings
+  app-set-keepFor =
+    let
+      packages = {
+        packages = [ pkgs.hello ];
+      };
+      protection =
+        module:
+        let
+          script = scriptOf (packages // module);
+          has = line: lib.hasInfix "\n_deferred_${line}\n" script;
+        in
+        if has ''KEEP_FOR="1"'' then
+          assert has ''GC_ROOT="1"'';
+          "for a time"
+        else if has ''GC_ROOT="1"'' then
+          "forever"
+        else
+          "none";
+      own = extraApp: { extraApps.hello = extraApp; };
+    in
+    mkCheck "app-set-keepFor" (
+      protection { } == "none"
+      && protection { keepFor = "60d"; } == "for a time"
+      && protection { keepFor = 60; } == "for a time"
+      &&
+        protection (own {
+          keepFor = "60d";
+        }) == "for a time"
+      && protection ({ gcRoot = true; } // own { keepFor = "60d"; }) == "for a time"
+      && protection ({ keepFor = "60d"; } // own { gcRoot = true; }) == "forever"
+      && protection ({ keepFor = "60d"; } // own { gcRoot = false; }) == "none"
+      && (appsOf [ (packages // { keepFor = "60d"; }) ]).hello.gcRoot
+      # By name as well
+      && lib.hasInfix ''KEEP_FOR="1"'' (scriptOf {
+        apps = [ "hello" ];
+        keepFor = "60d";
+      })
+      # Contradictions
+      && fails [
+        (
+          packages
+          // {
+            keepFor = "60d";
+            gcRoot = true;
+          }
+        )
+      ]
+      && fails [
+        (
+          packages
+          // own {
+            keepFor = "60d";
+            gcRoot = true;
+          }
+        )
+      ]
+      && fails [
+        (
+          packages
+          // own {
+            keepFor = "60d";
+            gcRoot = false;
+          }
+        )
+      ]
+      && fails [ (packages // { keepFor = "2 months"; }) ]
+    );
+
+  app-set-updates =
+    let
+      packages.packages = [ pkgs.hello ];
+      has = module: line: lib.hasInfix "\n_deferred_${line}\n" (scriptOf module);
+      isOn =
+        module: has module ''UPDATES="background"'' && lib.hasInfix "start_old_version()" (scriptOf module);
+      background = {
+        updates = "background";
+      };
+    in
+    mkCheck "app-set-updates" (
+      !isOn packages
+      && isOn (packages // background)
+      && isOn (packages // { extraApps.hello = background; })
+      && !isOn (packages // background // { extraApps.hello.updates = "wait"; })
+      && has (packages // background) ''VERSION="${pkgs.hello.version}"''
+      && has (packages // background) ''UPDATES_MAX_AGE="604800"''
+      && has (
+        packages
+        // background
+        // {
+          updatesMaxAge = 3;
+          extraApps.hello.updatesMaxAge = "12h";
+        }
+      ) ''UPDATES_MAX_AGE="43200"''
+      # Has no meaning without a package, and must not be an error
+      && !isOn (background // { apps = [ "hello" ]; })
+    );
+
   # ===========================================================================
   # COMMAND AND ICONS
   # ===========================================================================

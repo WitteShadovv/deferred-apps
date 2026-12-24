@@ -30,6 +30,8 @@ _deferred_STORE_UNREACHABLE="" # the Nix store could not be asked
 _deferred_TEMP_ROOTS=""       # directory with GC roots that only live during a download
 _deferred_ROOT_ADDED=""       # the download has created the final GC root
 _deferred_ROOT_UNKNOWN=""     # a link may be a leftover that Nix does not know
+_deferred_ROOT_NAME="$_deferred_PNAME" # name of the final GC root
+_deferred_STILL_USED=""       # set while an update is downloaded behind the app, see update.sh
 
 # ----------------------------------------------------------------------------
 # Messages
@@ -144,7 +146,12 @@ die() {
   if [ -n "$_deferred_LOG_FILE" ] && [ "$_deferred_NOTIFICATION_DETAIL" != "generic" ]; then
     message+=$'\n'"Details: $_deferred_LOG_FILE"
   fi
-  notify normal "Failed to start {app}" "$message"
+  if [ -n "$_deferred_STILL_USED" ]; then
+    notify normal "The update of {app} could not be downloaded" \
+      "You are still using $_deferred_STILL_USED. $message"
+  else
+    notify normal "Failed to start {app}" "$message"
+  fi
   exit "${3:-1}"
 }
 
@@ -355,11 +362,13 @@ _deferred_ON_SLOW="" # function that run_nix calls once if Nix is silent for 3 s
 
 show_size() {
   say "Downloading $_deferred_PNAME: $_deferred_DOWNLOAD_SIZE ($_deferred_UNPACKED_SIZE unpacked)"
-  update_notification low "$_deferred_NOTIFICATION_TITLE" \
+  update_notification "$_deferred_SIZE_URGENCY" "$_deferred_NOTIFICATION_TITLE" \
     "$_deferred_NOTIFICATION_BODY"$'\n'"Download size: $_deferred_DOWNLOAD_SIZE"
   _deferred_LAST_UPDATE=$SECONDS
 }
 _deferred_LAST_UPDATE=0
+_deferred_SIZE_URGENCY=low
+_deferred_PROGRESS_PAUSE=2 # seconds between two updates of the notification
 
 show_progress() {
   local -a bar=(--hint=int:value:"$1")
@@ -367,7 +376,7 @@ show_progress() {
     printf '\r\033[K%s: %s%%' "$_deferred_PNAME" "$1" >&2
     _deferred_BAR_SHOWN=1
   fi
-  if [ $((SECONDS - _deferred_LAST_UPDATE)) -ge 2 ]; then
+  if [ $((SECONDS - _deferred_LAST_UPDATE)) -ge "$_deferred_PROGRESS_PAUSE" ]; then
     _deferred_LAST_UPDATE=$SECONDS
     # Xfce shows a bar instead of the text, as for the volume
     case "${XDG_CURRENT_DESKTOP:-}" in *[Xx][Ff][Cc][Ee]*) bar=() ;; esac
@@ -419,7 +428,9 @@ is_present() {
 
 # Only one launch of an app downloads at a time, the others wait for it. Without
 # flock they all ask Nix, which is correct but shows every message twice.
-take_lock() {
+#
+# Returns 1 if another launch holds the lock.
+try_lock() {
   local dir="${_deferred_SESSION_DIR:-${_deferred_DATA_DIR:+$_deferred_DATA_DIR/locks}}" file
   if [ -z "$dir" ] || ! command -v flock >/dev/null 2>&1; then
     return 0
@@ -429,7 +440,11 @@ take_lock() {
     return 0
   fi
   exec {_deferred_LOCK_FD}>>"$file"
-  if ! flock --nonblock "$_deferred_LOCK_FD"; then
+  flock --nonblock "$_deferred_LOCK_FD"
+}
+
+take_lock() {
+  if ! try_lock; then
     say "deferred-apps: Waiting for another launch of $_deferred_PNAME that is downloading it"
     run_child flock "$_deferred_LOCK_FD" || true
   fi
@@ -461,7 +476,7 @@ warn_no_gc_root() {
 has_gc_root() {
   local path number=1 link
   for path; do
-    link="$_deferred_GC_ROOT_DIR/$_deferred_PNAME"
+    link="$_deferred_GC_ROOT_DIR/$_deferred_ROOT_NAME"
     [ "$number" = 1 ] || link+="-$number"
     { [ -L "$link" ] && [ "$link" -ef "$path" ]; } || return 1
     number=$((number + 1))
@@ -483,9 +498,23 @@ ensure_gc_root() {
     return 0
   fi
   if ! mkdir -p "$_deferred_GC_ROOT_DIR" ||
-    ! nix-store --add-root "$_deferred_GC_ROOT_DIR/$_deferred_PNAME" --indirect -r "$@" >/dev/null </dev/null; then
+    ! nix-store --add-root "$_deferred_GC_ROOT_DIR/$_deferred_ROOT_NAME" --indirect -r "$@" >/dev/null </dev/null; then
     warn_no_gc_root
   fi
+}
+
+# With keepFor, a timer removes roots by the date of the link, see lib/keep-for.nix.
+# So every launch renews that date.
+#
+# Usage: renew_gc_root <number of roots>
+renew_gc_root() {
+  local number
+  local -a links=("$_deferred_GC_ROOT_DIR/$_deferred_ROOT_NAME")
+  [ "$_deferred_KEEP_FOR" = "1" ] && wants_gc_root || return 0
+  for ((number = 2; number <= $1; number++)); do
+    links+=("${links[0]}-$number")
+  done
+  touch --no-dereference --no-create -- "${links[@]}" 2>/dev/null || true
 }
 
 # Create a directory for roots that protect a download until ensure_gc_root adds
@@ -517,14 +546,18 @@ without_app_input() {
 }
 
 # The command of the user decides if a download may start now
-run_pre_download_check() {
+passes_pre_download_check() {
   if [ -z "$_deferred_PRE_DOWNLOAD_CHECK" ] || [ -n "$_deferred_CHECK_PASSED" ]; then
     return 0
   fi
   DEFERRED_APP_NAME="$_deferred_PNAME" DEFERRED_APP_PATH="${_deferred_OUT_PATHS[0]:-}" \
-    without_app_input run_child unlocked /bin/sh -c "$_deferred_PRE_DOWNLOAD_CHECK" >&2 ||
-    die "{app} was not downloaded: the check before downloads failed."
+    without_app_input run_child unlocked /bin/sh -c "$_deferred_PRE_DOWNLOAD_CHECK" >&2 || return 1
   _deferred_CHECK_PASSED=1
+}
+
+run_pre_download_check() {
+  passes_pre_download_check ||
+    die "{app} was not downloaded: the check before downloads failed."
 }
 
 # "1.5 GiB" -> 1639, rounded up

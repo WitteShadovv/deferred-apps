@@ -605,6 +605,15 @@ in
     grep -q nix-build calls || fail "did not ask Nix"
     ! grep -q add-root calls || fail "GC root registered again"
 
+    # keepFor: every start renews the date of the root
+    touch -h -d "50 days ago" "$ROOTS/guiapp"
+    ./launcher > out 2> err || fail "start"
+    [ -n "$(find "$ROOTS/guiapp" -mmin +60)" ] || fail "changed the date without keepFor"
+    sed "s|^KEEP_FOR=.*|KEEP_FOR=1|" launcher > keeping
+    chmod +x keeping
+    ./keeping > out 2> err || fail "start"
+    [ -z "$(find "$ROOTS/guiapp" -mmin +60)" ] || fail "the date was not renewed"
+
     [ "$(grep -c '^check' calls)" = 0 ] || fail "check without a download"
     env -u HOME ./launcher > out 2> err || fail "needs HOME"
   '';
@@ -663,6 +672,7 @@ in
         { confirmDownload = "ask"; }
         { minFreeSpaceMb = 100; }
         { actions.new-window.name = "New Window"; }
+        { updates = "background"; }
       ]
   );
 

@@ -53,6 +53,8 @@ let
 
   cli = pkgs.callPackage ../cli { };
 
+  inherit (import ../lib/keep-for.nix { inherit pkgs lib; }) mkExpireScript;
+
   # ===========================================================================
   # Shared Options (identical for NixOS and Home Manager)
   # ===========================================================================
@@ -71,7 +73,16 @@ let
       "generic"
     ];
     keepDrv = lib.types.bool;
+    keepFor = duration;
+    updates = lib.types.enum [
+      "wait"
+      "background"
+    ];
+    updatesMaxAge = duration;
   };
+
+  # A number of days, or "12h", "60d", "8w"
+  duration = lib.types.either lib.types.ints.positive (lib.types.strMatching baseLib.durationPattern);
 
   # The option of an app for a global setting
   mkOverride =
@@ -379,6 +390,9 @@ let
         minFreeSpaceMb = mkOverride "minFreeSpaceMb" "";
         notificationDetail = mkOverride "notificationDetail" "";
         keepDrv = mkOverride "keepDrv" "\n\nNote: This has no effect on apps that are configured by name only.";
+        keepFor = mkOverride "keepFor" "\n\nThis or `gcRoot` for the same app wins over both global settings: `gcRoot = true` keeps the app forever, `gcRoot = false` does not protect it.";
+        updates = mkOverride "updates" "\n\nNote: This has no effect on apps that are configured by name only.";
+        updatesMaxAge = mkOverride "updatesMaxAge" "";
       };
     }
   );
@@ -430,10 +444,19 @@ let
       # A setting that exists globally and for each app
       setting = name: if opts == null then cfg.${name} else firstNonNull opts.${name} cfg.${name};
       package = if opts == null then app.package else firstNonNull opts.package app.package;
+      # gcRoot and keepFor are two answers to the same question, so an app that sets
+      # one of them does not take the other from the global settings
+      own = {
+        gcRoot = if opts == null then null else opts.gcRoot;
+        keepFor = if opts == null then null else opts.keepFor;
+      };
     in
+    assert lib.assertMsg (own.gcRoot == null || own.keepFor == null)
+      "deferred-apps: extraApps.${app.name} sets both gcRoot and keepFor. Set only one: gcRoot = true keeps the app forever, keepFor until it was not used for that time.";
     {
       cliOnly = if opts == null then app.cliOnly else firstNonNull opts.cliOnly app.cliOnly;
-      gcRoot = setting "gcRoot";
+      gcRoot = own.keepFor == null && setting "gcRoot";
+      keepFor = if own.gcRoot != null then null else setting "keepFor";
       showNotification = setting "showNotification";
       notificationTitle = setting "notificationTitle";
       notificationBody = setting "notificationBody";
@@ -451,6 +474,8 @@ let
           # package can be used under several names (spotify-unstable)
           pnameOverride = app.name;
           keepDrv = setting "keepDrv";
+          updates = setting "updates";
+          updatesMaxAge = setting "updatesMaxAge";
         }
       else
         {
@@ -559,6 +584,65 @@ let
       pkgs.libnotify # Required for notifications
     ];
 
+  # ===========================================================================
+  # keepFor
+  # ===========================================================================
+
+  # Links that launchers with keepFor can make. The first has the name of the app.
+  # More exist for the outputs of apps by name, and for an update that was downloaded
+  # in the background. Never a link that belongs to another app.
+  expiringLinks = lib.concatLists (
+    lib.mapAttrsToList (
+      name: app:
+      map
+        (link: {
+          name = link;
+          hours = baseLib.durationToHours "keepFor" app.keepFor;
+        })
+        (
+          [ name ]
+          ++ lib.filter (link: !(finalApps ? ${link})) (map (n: "${name}-${toString n}") (lib.range 2 20))
+        )
+    ) (lib.filterAttrs (_: app: app.keepFor != null) finalApps)
+  );
+
+  expireScript = mkExpireScript {
+    links = expiringLinks;
+    dataHome =
+      if target == "home-manager" && options ? xdg.dataHome && config.xdg.enable then
+        config.xdg.dataHome
+      else
+        null;
+  };
+  expireDescription = "Remove the protection of deferred apps that were not used for a while";
+  # Like systemd-tmpfiles-clean.timer
+  expireTimes = {
+    OnStartupSec = "5min";
+    OnUnitActiveSec = "1d";
+  };
+
+  # ===========================================================================
+  # Warnings
+  # ===========================================================================
+
+  # Apps with updates = "background" that can never use it, or only in a terminal
+  backgroundApps =
+    test:
+    lib.attrNames (
+      lib.filterAttrs (_: app: (app.updates or "wait") == "background" && test app) finalApps
+    );
+  silentApps = backgroundApps (app: !app.showNotification);
+  askingApps = backgroundApps (app: app.confirmDownload == "ask");
+  updateWarnings =
+    lib.optional (silentApps != [ ]) ''
+      programs.deferredApps: updates = "background" needs notifications, but they are off for: ${lib.concatStringsSep ", " silentApps}
+      An old version only starts if the user can be told about it. So outside of a
+      terminal these apps wait for the download of an update, as with updates = "wait".
+      Set showNotification = true, or updates = "wait".''
+    ++ lib.optional (askingApps != [ ]) ''
+      programs.deferredApps: updates = "background" has no effect together with confirmDownload = "ask": ${lib.concatStringsSep ", " askingApps}
+      These apps ask first and then wait for the download, as with updates = "wait".'';
+
 in
 {
   # ===========================================================================
@@ -645,6 +729,57 @@ in
 
         GC roots are stored in `~/.local/share/deferred-apps/gcroots/`.
         To clean up: `rm -rf ~/.local/share/deferred-apps/gcroots/`
+
+        To keep apps only as long as you use them, set `keepFor` instead.
+      '';
+    };
+
+    keepFor = lib.mkOption {
+      type = lib.types.nullOr downloadTypes.keepFor;
+      default = null;
+      example = "60d";
+      description = ''
+        EXPERIMENTAL: protect downloaded packages from garbage collection until the
+        app was not started for this long. A number of days, or a duration in hours,
+        days or weeks such as `"12h"`, `"60d"` or `"8w"`.
+
+        This uses the same GC roots as `gcRoot`, so set only one of the two. Every
+        launch renews the date of the root, and nothing else is recorded. A systemd
+        user timer removes roots that are older. The packages stay until the next
+        garbage collection.
+      '';
+    };
+
+    updates = lib.mkOption {
+      type = downloadTypes.updates;
+      default = "wait";
+      example = "background";
+      description = ''
+        EXPERIMENTAL: what to do when an app was updated and the new version is not
+        downloaded yet.
+
+        `"wait"` downloads it before the app starts. `"background"` starts the version
+        that ran last, if it is still there, and downloads the new one behind it. A
+        notification says so at every such launch, and when the new version is ready.
+        If it cannot be shown, the launch waits.
+
+        Leave this on `"wait"` for browsers and mail programs: an old version can
+        have known security holes. After a garbage collection, the old version is
+        only there if `keepFor` or `gcRoot` protects it.
+
+        This has no effect on apps that are configured by name only.
+      '';
+    };
+
+    updatesMaxAge = lib.mkOption {
+      type = downloadTypes.updatesMaxAge;
+      default = 7;
+      example = "12h";
+      description = ''
+        With `updates = "background"`: how long an old version may start instead of an
+        update that could not be downloaded, as a number of days or a duration such as
+        `"12h"`. The time counts from the first launch after the update. After that,
+        the launch waits for the download.
       '';
     };
 
@@ -992,6 +1127,8 @@ in
           cli = app.cliOnly;
         }) finalApps;
       }
+      # The tests evaluate the Home Manager module without all of Home Manager
+      (lib.optionalAttrs (options ? warnings) { warnings = updateWarnings; })
       (
         if target == "nixos" then
           # -------------------------------------------------------------------------
@@ -1007,6 +1144,21 @@ in
                 "/share/icons"
                 "/share/deferred-apps"
               ];
+            };
+
+            systemd.user = lib.mkIf (expiringLinks != [ ]) {
+              services.deferred-apps-keep-for = {
+                description = expireDescription;
+                serviceConfig = {
+                  Type = "oneshot";
+                  ExecStart = expireScript;
+                };
+              };
+              timers.deferred-apps-keep-for = {
+                description = expireDescription;
+                wantedBy = [ "timers.target" ];
+                timerConfig = expireTimes;
+              };
             };
           }
         else
@@ -1031,6 +1183,22 @@ in
                   pathsToLink = [ "/share/deferred-apps/apps.d" ];
                 }
               }/share/deferred-apps/apps.d";
+            };
+          }
+          // lib.optionalAttrs (options ? systemd.user.timers) {
+            systemd.user = lib.mkIf (expiringLinks != [ ]) {
+              services.deferred-apps-keep-for = {
+                Unit.Description = expireDescription;
+                Service = {
+                  Type = "oneshot";
+                  ExecStart = "${expireScript}";
+                };
+              };
+              timers.deferred-apps-keep-for = {
+                Unit.Description = expireDescription;
+                Timer = expireTimes;
+                Install.WantedBy = [ "timers.target" ];
+              };
             };
           }
       )

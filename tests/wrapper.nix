@@ -260,6 +260,56 @@ let
     }
   '';
 
+  # updates = "background": version 1.0 of the app has run, and version 2.0 is wanted
+  mkUpdateCheck =
+    name: args: script:
+    let
+      app = package: packageApp ({ updates = "background"; } // args // { inherit package; });
+      build = mockPackage // {
+        outPath = "/@store@/fake-build";
+      };
+      new = mockPackage // {
+        name = "fake-2.0";
+        outPath = "/@store@/fake-new";
+      };
+      newer = mockPackage // {
+        name = "fake-3.0";
+        outPath = "/@store@/fake-newer";
+      };
+    in
+    mkRuntimeCheck name (app mockPackage) ''
+      UPDATES="$HOME/.local/state/deferred-apps/updates"
+      OLD="$STORE/fake-out" NEW="$STORE/fake-new"
+      # The app says which version it is
+      install_fake() {
+        mkdir -p "$1/bin"
+        printf '#!%s\necho "launched: %s $*"\n' "$BASH" "''${1##*/}" > "$1/bin/fake"
+        chmod +x "$1/bin/fake"
+        echo "$1" >> "$VALID"
+      }
+      export -f install_fake
+      # Wait for a download behind the app
+      settle() { flock "$XDG_RUNTIME_DIR/deferred-apps/fake.lock" true; }
+      started() { launched "$1 "; }
+      # Collect the garbage: the package is gone and not valid any more
+      forget() {
+        mv "$STORE/$1" "$PWD/collected-$((collected += 1))"
+        grep -vxF "$STORE/$1" "$VALID" > valid-left || true
+        cat valid-left > "$VALID"
+      }
+      collected=0
+      use_old() { useWrapper ${app mockPackage}/libexec/deferred-fake; }
+      use_build() { useWrapper ${app build}/libexec/deferred-fake; }
+      use_new() { useWrapper ${app new}/libexec/deferred-fake; }
+      use_newer() { useWrapper ${app newer}/libexec/deferred-fake; }
+
+      touch allowed
+      launch
+      started fake-out
+      use_new
+      ${script}
+    '';
+
   mkRuntimeCheck =
     name: drv: script:
     mkBuildCheck name drv ''
@@ -642,6 +692,440 @@ in
   '';
 
   # ===========================================================================
+  # UPDATES IN THE BACKGROUND
+  # ===========================================================================
+
+  wrapper-shellcheck-update = mkShellcheck "wrapper-shellcheck-update" (packageApp {
+    updates = "background";
+  });
+
+  # Off by default: an update is downloaded before the app starts
+  wrapper-update-wait = mkUpdateCheck "wrapper-update-wait" { updates = "wait"; } ''
+    launch
+    started fake-new
+    [ ! -e "$UPDATES" ] || fail "should record nothing"
+    ! grep -qF "start_old_version()" wrapper || fail "the code should not be there"
+  '';
+
+  wrapper-update-background = mkUpdateCheck "wrapper-update-background" { } ''
+    launch
+    started fake-out
+    settle
+    # Told before anything is downloaded, with a popup and both versions
+    told=$(grep -n "notify-send --urgency=normal .*fake 1.0 is opening Version 2.0 is downloading. It opens next time." "$CALLS" | cut -d: -f1)
+    download=$(grep -n -- "--realise" "$CALLS" | cut -d: -f1)
+    [ -n "$told" ] && [ "$told" -lt "$download" ] || fail "the user was not told first"
+    called "An update of fake is downloading Version 2.0 opens next time. | Download size: 8.1 MiB" || fail "no size"
+    grep -F notify-send "$CALLS" | tail -n 1 | grep -q -- "--urgency=normal .*fake 2.0 is ready Close and open it again to use it." ||
+      fail "the user does not know that it is ready"
+    [ "$(count_new)" = 1 ] || fail "should replace its own notification"
+    [ ! -s stderr ] || fail "nothing belongs on stderr without a terminal"
+    [ ! -e "$ROOTS" ] || fail "should not create GC roots"
+
+    launch
+    started fake-new
+    [ "$(downloads)" = 0 ] || fail "should not download again"
+    ! called notify-send || fail "nothing to say"
+    [ ! -e "$UPDATES/fake.waiting" ] || fail "nothing is waiting any more"
+    [ "$(head -n 1 "$UPDATES/fake")" = "$NEW|2.0" ] || fail "should remember the new version"
+  '';
+
+  # The version number is the same, only the package was built again
+  wrapper-update-same-version = mkUpdateCheck "wrapper-update-same-version" { } ''
+    use_build
+    launch
+    started fake-out
+    settle
+    called "fake 1.0 is opening An updated build of 1.0 is downloading. It opens next time." || fail "wrong text"
+    called "The updated build of fake is ready" || fail "should say when it is ready"
+    launch
+    started fake-build
+  '';
+
+  # Nobody runs an old version without being told
+  wrapper-update-cannot-tell = mkUpdateCheck "wrapper-update-cannot-tell" { } ''
+    # The desktop does not answer or refuses
+    cp fakes/notify-send tool
+    printf '#!%s\nexit 1\n' "$BASH" > fakes/notify-send
+    launch
+    started fake-new
+    [ "$(downloads)" = 1 ] || fail "should wait for the download"
+
+    # No such command
+    forget fake-new
+    rm "$UPDATES/fake"
+    use_old && launch && use_new
+    rm fakes/notify-send
+    launch
+    started fake-new
+
+    # But a terminal is enough
+    forget fake-new
+    rm "$UPDATES/fake"
+    use_old && launch && use_new
+    launch_tty ""
+    grep -q "launched: fake-out" stdout || fail "should start the old version"
+    grep -B 1 "launched: fake-out" stdout | grep -q "deferred-apps: fake 1.0 is opening. Version 2.0 is downloading. It opens next time." ||
+      fail "should say so before the app starts"
+    settle
+    launch
+    started fake-new
+  '';
+
+  wrapper-update-notifications-off =
+    mkUpdateCheck "wrapper-update-notifications-off" { showNotification = false; }
+      ''
+        launch
+        started fake-new
+        ! called notify-send || fail "notifications are off"
+      '';
+
+  wrapper-update-generic =
+    mkUpdateCheck "wrapper-update-generic" { notificationDetail = "generic"; }
+      ''
+        FAKE_FAIL=1 launch
+        started fake-out
+        settle
+        called "An application is opening A newer version is downloading. It opens next time." || fail "should tell"
+        called "The update of an application could not be downloaded You are still using the old version." || fail "should report the failure"
+        ! grep notify-send "$CALLS" | grep -i "fake\|--icon\|1\.0\|2\.0" || fail "notification names the app"
+        launch
+        started fake-out
+        settle
+        called "The update of an application is ready" || fail "should say when it is ready"
+        ! grep notify-send "$CALLS" | grep -i "fake\|--icon\|1\.0\|2\.0" || fail "notification names the app"
+      '';
+
+  wrapper-update-failure = mkUpdateCheck "wrapper-update-failure" { } ''
+    export FAKE_FAIL=1 FAKE_ERROR="error: unable to download 'http://x': Could not resolve hostname (6)"
+    for _ in 1 2; do
+      launch
+      started fake-out
+      settle
+      called "Version 2.0 is downloading" || fail "should say so every time"
+      called "The update of fake could not be downloaded You are still using 1.0. Could not download fake: no network connection to the server." ||
+        fail "should report the failure with its reason"
+      grep -q "Could not resolve hostname" "$LOGS/fake.log" || fail "log lacks the error of Nix"
+    done
+
+    # After a week without success, it waits
+    since=$(cut -d "|" -f 3 "$UPDATES/fake.waiting")
+    echo "$NEW|2.0|$((since - 8 * 86400))" > "$UPDATES/fake.waiting"
+    launch
+    [ "$status" = 1 ] || fail "should exit with 1, got $status"
+    grep -q "waiting for too long" stderr || fail "should say why it waits"
+    # A newer update does not start the time again
+    use_newer
+    launch
+    [ "$status" = 1 ] || fail "should exit with 1, got $status"
+    echo "$NEW|2.0|$((since - 6 * 86400))" > "$UPDATES/fake.waiting"
+    launch
+    started fake-out
+    settle
+    [ "$(cat "$UPDATES/fake.waiting")" = "$STORE/fake-newer|3.0|$((since - 6 * 86400))" ] || fail "should keep the time"
+    unset FAKE_FAIL FAKE_ERROR
+    launch
+    started fake-out
+    settle
+    launch
+    started fake-newer
+  '';
+
+  wrapper-update-max-age = mkUpdateCheck "wrapper-update-max-age" { updatesMaxAge = "2h"; } ''
+    export FAKE_FAIL=1
+    launch
+    started fake-out
+    settle
+    since=$(cut -d "|" -f 3 "$UPDATES/fake.waiting")
+    echo "$NEW|2.0|$((since - 7000))" > "$UPDATES/fake.waiting"
+    launch
+    started fake-out
+    settle
+    echo "$NEW|2.0|$((since - 7300))" > "$UPDATES/fake.waiting"
+    launch
+    [ "$status" = 1 ] || fail "should wait after two hours"
+    # The clock was wrong
+    echo "$NEW|2.0|$((since + 90000))" > "$UPDATES/fake.waiting"
+    launch
+    [ "$status" = 1 ] || fail "should not trust a time in the future"
+  '';
+
+  # Only versions that this launcher has started and that Nix calls valid
+  wrapper-update-old-version-gone = mkUpdateCheck "wrapper-update-old-version-gone" { } ''
+    cp "$UPDATES/fake" record
+    # Its directory is there, but Nix does not know it
+    : > "$VALID"
+    rm "$XDG_RUNTIME_DIR/deferred-apps/fake.valid"
+    launch
+    started fake-new
+    echo "$OLD" >> "$VALID"
+
+    for line in "" "garbage" "/etc|1.0" "$STORE/../store/fake-out|1.0" "$STORE/..|1.0" "$STORE/gone|1.0"; do
+      forget fake-new
+      echo "$line" > "$UPDATES/fake"
+      launch
+      started fake-new
+    done
+
+    # Nothing recorded, for example because the option is new
+    forget fake-new
+    rm "$UPDATES/fake"
+    launch
+    started fake-new
+
+    # Nowhere to note how long the update waits
+    forget fake-new
+    cp record "$UPDATES/fake"
+    mkdir "$UPDATES/fake.waiting"
+    launch
+    started fake-new
+    rmdir "$UPDATES/fake.waiting"
+
+    # The old version has no program with this name
+    forget fake-new
+    cp record "$UPDATES/fake"
+    mv "$OLD/bin/fake" "$OLD/bin/other"
+    launch
+    started fake-new
+  '';
+
+  # The user goes back because the newer version is broken
+  wrapper-update-rollback = mkUpdateCheck "wrapper-update-rollback" { } ''
+    launch
+    settle
+    launch
+    started fake-new
+
+    # Usually the older version is still there
+    use_old
+    launch
+    started fake-out
+    use_new
+    launch
+    started fake-new
+
+    # And if it is not, the newer one must not start
+    forget fake-out
+    use_old
+    launch
+    started fake-out
+    [ "$(downloads)" = 1 ] || fail "should wait for the download"
+
+    # An older version that never ran
+    use_new && launch
+    started fake-new
+    rm "$UPDATES/fake"
+    launch
+    forget fake-out
+    use_old
+    launch
+    started fake-out
+
+    # The same version number: known from the record
+    use_build && launch && settle && launch
+    started fake-build
+    forget fake-out
+    use_old
+    launch
+    started fake-out
+  '';
+
+  wrapper-update-offline = mkUpdateCheck "wrapper-update-offline" { } ''
+    export DEFERRED_APPS_OFFLINE=1
+    launch
+    started fake-out
+    settle
+    [ "$(downloads)" = 0 ] || fail "should not download"
+    called "fake 1.0 is opening Version 2.0 is not downloaded: offline mode is on." || fail "should say why"
+    ! called "is ready" || fail "nothing is ready"
+  '';
+
+  wrapper-update-pre-download-check =
+    mkUpdateCheck "wrapper-update-pre-download-check"
+      {
+        preDownloadCheck = ''echo "check $DEFERRED_APP_PATH" >> "$CALLS"; [ -e allowed ]'';
+      }
+      ''
+        rm allowed
+        launch
+        started fake-out
+        settle
+        [ "$(downloads)" = 0 ] || fail "should not download"
+        called "Version 2.0 is not downloaded: the check before downloads failed." || fail "should say why"
+        touch allowed
+        launch
+        started fake-out
+        settle
+        [ "$(count "check $NEW")" = 1 ] || fail "should check once"
+        launch
+        started fake-new
+      '';
+
+  # Asked first, so there is nothing to do in the background
+  wrapper-update-confirm = mkUpdateCheck "wrapper-update-confirm" { } ''
+    sed 's|CONFIRM_DOWNLOAD="never"|CONFIRM_DOWNLOAD="ask"|' wrapper > asking
+    cat asking > wrapper
+    launch
+    [ "$status" = 1 ] || fail "should exit with 1, got $status"
+    [ "$(downloads)" = 0 ] || fail "downloaded without consent"
+    launch_tty $'y\n'
+    grep -q "launched: fake-new" stdout || fail "should wait for the download"
+  '';
+
+  wrapper-update-free-space = mkUpdateCheck "wrapper-update-free-space" { } ''
+    sed 's|MIN_FREE_SPACE_MB="0"|MIN_FREE_SPACE_MB="1"|' wrapper > small
+    cat small > wrapper
+    { echo "#!$BASH"; echo "echo Filesystem; echo fs 9 9 1024 1% /"; } > fakes/df
+    chmod +x fakes/df
+    launch
+    started fake-out
+    settle
+    [ "$(downloads)" = 0 ] || fail "should not download"
+    called "You are still using 1.0. fake was not downloaded: not enough free disk space." || fail "should say why"
+  '';
+
+  # A second click finds the download running
+  wrapper-update-parallel = mkUpdateCheck "wrapper-update-parallel" { gcRoot = true; } ''
+    export FAKE_SLEEP=3
+    launch
+    started fake-out
+    for _ in $(seq 50); do called "--realise" && break; sleep 0.1; done
+    cp "$CALLS" first
+    before=$SECONDS
+    launch
+    started fake-out
+    [ $((SECONDS - before)) -lt 2 ] || fail "should not wait"
+    called "Version 2.0 is downloading" || fail "should say it again"
+    settle
+    cat first >> "$CALLS"
+    [ "$(downloads)" = 1 ] || fail "should download once"
+
+    # Both versions are protected until the new one starts
+    [ "$(readlink "$ROOTS/fake")" = "$OLD" ] || fail "the running version lost its root"
+    [ "$(readlink "$ROOTS/fake-2")" = "$NEW" ] || fail "the new version has no root"
+    launch
+    started fake-new
+    [ "$(readlink "$ROOTS/fake")" = "$NEW" ] || fail "root was not updated"
+    [ "$(ls -A "$ROOTS")" = fake ] || fail "left something behind: $(ls -A "$ROOTS")"
+  '';
+
+  wrapper-update-roots = mkUpdateCheck "wrapper-update-roots" { gcRoot = true; } ''
+    # Built from a derivation
+    touch "$STORE/fake.drv"
+    sed -i 's|STORE/fake-out|STORE/fake-new|g' fakes/nix-store
+    FAKE_UNCACHED=1 launch
+    started fake-out
+    settle
+    [ "$(readlink "$ROOTS/fake-2")" = "$NEW" ] || fail "the new version has no root"
+    [ "$(ls -A "$ROOTS" | wc -l)" = 2 ] || fail "left something behind: $(ls -A "$ROOTS")"
+
+    # Back to the old version: the update needs no protection any more
+    use_old && launch
+    started fake-out
+    [ "$(ls -A "$ROOTS")" = fake ] || fail "left something behind: $(ls -A "$ROOTS")"
+
+    # Another app is called fake-2
+    ln -s "$STORE/other" "$ROOTS/fake-2"
+    use_new && launch
+    started fake-new
+    [ -L "$ROOTS/fake-2" ] || fail "removed the root of another app"
+  '';
+
+  # The download outlives the app and its terminal
+  wrapper-update-detached = mkUpdateCheck "wrapper-update-detached" { } ''
+    export FAKE_SLEEP=3
+    # The terminal closes when the app ends
+    launch_tty ""
+    ! grep -qxF "$NEW" "$VALID" || fail "should not wait"
+    settle
+    grep -qxF "$NEW" "$VALID" || fail "the download ended with the terminal"
+
+    # Ctrl+C is for the app
+    forget fake-new
+    printf '#!%s\necho started; exec sleep 30\n' "$BASH" > "$OLD/bin/fake"
+    before=$SECONDS
+    (sleep 1.5; printf '\003'; sleep 0.5) | TERM=xterm script -qec ./wrapper /dev/null > stdout 2>&1 || true
+    grep -q started stdout || fail "app was not started"
+    [ $((SECONDS - before)) -lt 10 ] || fail "Ctrl+C did not stop the app"
+    settle
+    grep -qxF "$NEW" "$VALID" || fail "Ctrl+C stopped the download"
+
+    # Whoever reads the output of the app or another open file does not have to
+    # wait. The app has no child that nobody waits for.
+    forget fake-new
+    printf '%s\n' "#!$BASH" 'ls -l /proc/$$/fd >&2' 'read -r children < /proc/$$/task/$$/children; echo "children: $children"' > "$OLD/bin/fake"
+    before=$SECONDS
+    ( ./wrapper 3>&1 2> stderr ) | cat > stdout
+    [ $((SECONDS - before)) -lt 2 ] || fail "the download keeps files of the launcher open"
+    [ "$(cat stdout)" = "children: " ] || fail "the app has a child of the launcher"
+    ! grep -q "fake.lock" stderr || fail "the app inherited the lock"
+    settle
+  '';
+
+  # Stopped halfway: the next launch starts again
+  wrapper-update-stopped = mkUpdateCheck "wrapper-update-stopped" { gcRoot = true; } ''
+    FAKE_SLEEP=30 launch
+    started fake-out
+    for _ in $(seq 100); do called "--realise $NEW" && break; sleep 0.1; done
+    sleep 0.5
+    # The download is the only copy of the wrapper that is still running
+    stopped=0
+    for dir in /proc/[0-9]*; do
+      if tr '\0' ' ' 2>/dev/null < "$dir/cmdline" | grep -q "/wrapper $"; then
+        kill -TERM "''${dir#/proc/}" && stopped=$((stopped + 1))
+      fi
+    done
+    [ "$stopped" -gt 0 ] || fail "found no download"
+    settle
+    called "nix-store stopped" || fail "download goes on"
+    called "The update of fake could not be downloaded You are still using 1.0. The download was stopped." || fail "should say so"
+    launch
+    started fake-out
+    settle
+    launch
+    started fake-new
+  '';
+
+  # ===========================================================================
+  # PROTECTION FOR A TIME
+  # ===========================================================================
+
+  wrapper-keep-for = mkRuntimeCheck "wrapper-keep-for" (packageApp { keepFor = "60d"; }) ''
+    launch
+    launched ""
+    [ "$(readlink "$ROOTS/fake")" = "$STORE/fake-out" ] || fail "no GC root"
+    touch -h -d "50 days ago" "$ROOTS/fake"
+    launch
+    launched ""
+    [ "$(stat -c %Y "$ROOTS/fake")" -gt "$(date -d "1 hour ago" +%s)" ] || fail "the date was not renewed"
+    ! called nix-store || fail "should not need Nix for that"
+
+    # The timer has removed it, but no garbage collection has run since
+    rm "$ROOTS/fake"
+    launch
+    launched ""
+    [ -L "$ROOTS/fake" ] || fail "the root was not created again"
+  '';
+
+  wrapper-keep-for-pname = mkRuntimeCheck "wrapper-keep-for-pname" (pnameApp { keepFor = 60; }) ''
+    launch
+    launched ""
+    touch -h -d "50 days ago" "$ROOTS/hello" "$ROOTS/hello-2"
+    launch
+    launched ""
+    [ -z "$(find "$ROOTS" -type l -mmin +60)" ] || fail "a date was not renewed"
+  '';
+
+  # With gcRoot = true, the date means nothing and stays
+  wrapper-keep-for-off = mkRuntimeCheck "wrapper-keep-for-off" (packageApp { gcRoot = true; }) ''
+    launch
+    touch -h -d "50 days ago" "$ROOTS/fake"
+    launch
+    launched ""
+    [ "$(find "$ROOTS" -type l -mmin +60)" = "$ROOTS/fake" ] || fail "should leave the link alone"
+  '';
+
+  # ===========================================================================
   # SIGNALS AND ENVIRONMENT
   # ===========================================================================
 
@@ -677,6 +1161,25 @@ in
     minFreeSpaceMb = 1;
     preDownloadCheck = "env > seen-by-check";
   });
+
+  wrapper-environment-update =
+    mkUpdateCheck "wrapper-environment-update"
+      { preDownloadCheck = "[ ! -e log-check ] || env > seen-by-check"; }
+      ''
+        printf '#!%s\nenv > seen-by-app\n' "$BASH" > "$OLD/bin/fake"
+        touch log-check
+        grep -oE '[A-Za-z_][A-Za-z0-9_]*' wrapper | sort -u | grep -vxE \
+          '_|_deferred_.*|PATH|HOME|XDG_.*|TERM|LC_ALL|IFS|SECONDS|BASH.*|DEFERRED_APPS_OFFLINE|DEFERRED_APP_.*' |
+          sed 's/.*/&=of the user: &/' > expected
+        mapfile -t variables < expected
+        env "''${variables[@]}" ./wrapper 2> stderr || fail "launch"
+        settle
+        for file in seen-by-check seen-by-app; do
+          changed=$(sort "$file" | comm -23 <(sort expected) -)
+          [ -z "$changed" ] || fail "$file lacks: $changed"
+          ! grep -q _deferred_ "$file" || fail "$file has variables of the wrapper"
+        done
+      '';
 
   wrapper-no-home = mkRuntimeCheck "wrapper-no-home" (packageApp { gcRoot = true; }) ''
     unset HOME XDG_RUNTIME_DIR
@@ -886,7 +1389,7 @@ in
 
     # Xfce replaces the text with the bar, so it only gets the text
     cp wrapper original
-    sed 's|_deferred_LAST_UPDATE)) -ge 2|_deferred_LAST_UPDATE)) -ge 0|' original > wrapper
+    sed 's|^_deferred_PROGRESS_PAUSE=2|_deferred_PROGRESS_PAUSE=0|' original > wrapper
     for desktop in GNOME XFCE; do
       uninstall
       XDG_CURRENT_DESKTOP=$desktop launch
@@ -1097,6 +1600,27 @@ in
       fails { confirmDownload = "maybe"; }
       && fails { notificationDetail = "none"; }
       && fails { minFreeSpaceMb = -1; }
+      && fails { updates = "later"; }
+      && fails { updatesMaxAge = 0; }
+      && fails { updatesMaxAge = "7 days"; }
+      && fails { keepFor = 0; }
+      && fails { keepFor = "60"; }
+      && fails { keepFor = "-1d"; }
+      && fails {
+        keepFor = "60d";
+        gcRoot = true;
+      }
+      && !fails {
+        keepFor = "8w";
+        updates = "background";
+        updatesMaxAge = "12h";
+      }
+      && deferredAppsLib.durationToHours "x" "8w" == 8 * 7 * 24
+      && deferredAppsLib.durationToHours "x" "12h" == 12
+      && deferredAppsLib.durationToHours "x" 60 == 60 * 24
+      && (packageApp { keepFor = "60d"; }).deferred.gcRoot
+      # By name, there is no version to wait for
+      && (pnameApp { updates = "background"; }).drvPath == (pnameApp { }).drvPath
       && !fails {
         confirmDownload = "ask";
         notificationDetail = "generic";

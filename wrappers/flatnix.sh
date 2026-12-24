@@ -15,7 +15,7 @@
 #     home directory, and Nix loads any library that it names (plugin-files).
 #
 # Configuration: PNAME, RECIPE, APP_PATH (the output with the program), APP_PATHS
-# (every output that is needed), DRV_PATH, STORE_DIR, GC_ROOT, OFFLINE, PRE_DOWNLOAD_CHECK, SHOW_NOTIFICATION, NOTIFICATION_DETAIL, NOTIFICATION_TITLE,
+# (every output that is needed), DRV_PATH, STORE_DIR, GC_ROOT, KEEP_FOR, OFFLINE, PRE_DOWNLOAD_CHECK, SHOW_NOTIFICATION, NOTIFICATION_DETAIL, NOTIFICATION_TITLE,
 # NOTIFICATION_BODY, NIX_BIN, TOOLS_PATH, ICON, and LAUNCH: "terminal" or
 # "desktop".
 
@@ -175,6 +175,9 @@ main() {
 
   if [ "$GC_ROOT" = "1" ]; then
     add_gc_root "$launch"
+    # A timer removes the root by its date, see lib/keep-for.nix
+    [ "$KEEP_FOR" != "1" ] ||
+      touch -h -c -- "${XDG_DATA_HOME:-${HOME:-}/.local/share}/deferred-apps/gcroots/$PNAME" 2>/dev/null || true
   fi
 
   # flatnix's launcher can ask nix-store for the dependencies of host files, and

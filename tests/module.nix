@@ -61,6 +61,121 @@ in
     };
 
   # ===========================================================================
+  # EXPERIMENTAL: KEEPFOR AND UPDATES
+  # ===========================================================================
+
+  # The timer is only there if an app needs it, and its script removes nothing but
+  # old links of the apps with keepFor
+  module-keep-for =
+    let
+      units = apps: (evalNixos apps).config.systemd.user;
+      on = units {
+        keepFor = "60d";
+        packages = [ pkgs.hello ];
+        apps = [ "tree" ];
+        extraApps = {
+          cowsay.keepFor = "12h";
+          jq.gcRoot = true;
+          # Has the name of a second output of tree
+          tree-2 = {
+            package = pkgs.tree;
+            exe = "tree-2";
+            gcRoot = false;
+          };
+        };
+      };
+      name = "deferred-apps-keep-for";
+    in
+    assert
+      !(units {
+        packages = [ pkgs.hello ];
+        gcRoot = true;
+      }).services
+        ? ${name};
+    assert on.timers.${name}.wantedBy == [ "timers.target" ];
+    assert on.timers.${name}.timerConfig ? OnUnitActiveSec;
+    pkgs.runCommand "check-module-keep-for" { } ''
+      fail() { echo "FAIL: $1"; ls -l --time-style=+%F "$roots"; exit 1; }
+      export HOME="$PWD/home"
+      unset XDG_DATA_HOME
+      roots="$HOME/.local/share/deferred-apps/gcroots"
+      script=${on.services.${name}.serviceConfig.ExecStart}
+      "$script" || fail "should not mind that there is no directory"
+
+      mkdir -p "$roots/.download-hello-abcdef" outside
+      make() {
+        ln -sfn "/nix/store/00000000000000000000000000000000-$1" "$roots/$1"
+        touch -h -d "$2 ago" "$roots/$1"
+      }
+      make hello "61 days"
+      make hello-2 "61 days"
+      make tree "59 days"
+      make tree-2 "61 days"
+      make tree-3 "61 days"
+      make cowsay "13 hours"
+      make cowsay-2 "11 hours"
+      # gcRoot = true, and an app that is not in the configuration
+      make jq "900 days"
+      make other "900 days"
+      "$script" > log
+      left=$(cd "$roots" && echo *)
+      [ "$left" = "cowsay-2 jq other tree tree-2" ] || fail "left: $left"
+      grep -q hello log || fail "should say what it removed"
+
+      # Something else with the name of an app
+      ln -sfn "$PWD/outside" "$roots/hello"
+      touch -h -d "900 days ago" "$roots/hello"
+      echo text > "$roots/cowsay"
+      touch -d "900 days ago" "$roots/cowsay"
+      "$script" > log
+      [ -L "$roots/hello" ] && [ -f "$roots/cowsay" ] && [ -d outside ] || fail "removed a foreign file"
+
+      # Another data directory
+      mkdir -p data/deferred-apps
+      mv "$roots" data/deferred-apps/gcroots
+      roots="$PWD/data/deferred-apps/gcroots"
+      make hello "61 days"
+      XDG_DATA_HOME="$PWD/data" "$script" > log
+      [ ! -L "$roots/hello" ] || fail "does not follow XDG_DATA_HOME"
+      touch $out
+    '';
+
+  # An option that cannot work as expected says so at the rebuild
+  module-updates-warnings =
+    let
+      warnings =
+        apps:
+        lib.filter (lib.hasInfix ''updates = "background"'')
+          (evalNixos ({ packages = [ pkgs.hello ]; } // apps)).config.warnings;
+      background = {
+        updates = "background";
+      };
+      mentions = text: list: lib.length list == 1 && lib.hasInfix text (lib.head list);
+    in
+    mkCheck "module-updates-warnings" (
+      warnings { } == [ ]
+      && warnings background == [ ]
+      && warnings { showNotification = false; } == [ ]
+      && mentions "off for: hello" (warnings (background // { showNotification = false; }))
+      && mentions "off for: hello" (
+        warnings (background // { extraApps.hello.showNotification = false; })
+      )
+      && mentions ''confirmDownload = "ask": hello'' (
+        warnings (background // { confirmDownload = "ask"; })
+      )
+      # The option means nothing for an app by name
+      &&
+        warnings (
+          background
+          // {
+            packages = [ ];
+            apps = [ "hello" ];
+            showNotification = false;
+          }
+        ) == [ ]
+    );
+
+  # ===========================================================================
   # EXTRA APPS TESTS
   # ===========================================================================
 

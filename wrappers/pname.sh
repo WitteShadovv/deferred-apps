@@ -162,6 +162,7 @@ main() {
   fi
   update_notification low "{app} is ready" "" --expire-time=2000
   ensure_gc_root "${_deferred_OUT_PATHS[@]}"
+  renew_gc_root "${#_deferred_OUT_PATHS[@]}"
   clean_temp_roots
 
   extend_path "${_deferred_OUT_PATHS[@]}"

@@ -5,6 +5,8 @@
 # Configuration: _deferred_OUT_PATH is the output that holds the executable, _deferred_DRV_PATH its
 # derivation. Both are plain strings. Only with keepDrv is the derivation part of
 # the wrapper's closure, the output never is.
+#
+# With updates = "background", update.sh comes before this file.
 
 _deferred_OUT_PATHS=("$_deferred_OUT_PATH")
 
@@ -41,7 +43,7 @@ realise() {
       ;;
     *)
       if wants_gc_root && mkdir -p "$_deferred_GC_ROOT_DIR"; then
-        root=(--add-root "$_deferred_GC_ROOT_DIR/$_deferred_PNAME" --indirect)
+        root=(--add-root "$_deferred_GC_ROOT_DIR/$_deferred_ROOT_NAME" --indirect)
         final=1
       fi
       ;;
@@ -84,6 +86,8 @@ fetch() {
 
 main() {
   if ! is_present "$_deferred_OUT_PATH"; then
+    # Only returns if the launch has to wait for the download
+    [ "$_deferred_UPDATES" != "background" ] || start_old_version "$@"
     take_lock
     if ! is_present "$_deferred_OUT_PATH"; then
       open_log
@@ -95,7 +99,9 @@ main() {
     fi
   fi
   ensure_gc_root "$_deferred_OUT_PATH"
+  renew_gc_root 1
   clean_temp_roots
+  [ "$_deferred_UPDATES" != "background" ] || remember_version
 
   run_app "$_deferred_OUT_PATH/bin/$_deferred_EXE" "$@"
 }
