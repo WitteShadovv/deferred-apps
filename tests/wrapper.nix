@@ -1349,7 +1349,6 @@ in
     settle
   '';
 
-  # Stopped halfway: the next launch starts again
   # For `deferred-apps doctor`: the first line of the log
   wrapper-update-result = mkUpdateCheck "wrapper-update-result" { } ''
     result() {
@@ -1372,8 +1371,16 @@ in
     launch
     started fake-new
     result started
+
+    # Nobody can be told about the old version, so the launch waits for the update
+    use_newer
+    printf '#!%s\nexit 1\n' "$BASH" > fakes/notify-send
+    launch
+    started fake-newer
+    result started
   '';
 
+  # Stopped halfway: the next launch starts again
   wrapper-update-stopped = mkUpdateCheck "wrapper-update-stopped" { gcRoot = true; } ''
     FAKE_SLEEP=30 launch
     started fake-out
@@ -1930,6 +1937,21 @@ in
     launch
     result "failed no-executable"
 
+    # The disk is full, also for the log: do not name a log without content
+    uninstall
+    ln -sf /dev/full "$LOGS/fake.log"
+    FAKE_FAIL=1 FAKE_ERROR="error: writing to file: No space left on device" launch
+    called "the disk is full" || fail "no reason"
+    ! called "Details:" || fail "names a log that is not there"
+    ! grep -q "write error" stderr || fail "prints errors about the log"
+    # This leaves an empty log. The next start that works must replace it
+    rm "$LOGS/fake.log"
+    : > "$LOGS/fake.log"
+    install_fake "$STORE/fake-out"
+    launch
+    launched ""
+    result started
+
     # Stopped, and killed without a chance to say so
     uninstall
     for signal in TERM KILL; do
@@ -1949,6 +1971,27 @@ in
     launched ""
     [ "$(cat "$LOGS/fake.log")" = "Mon Jan  1 00:00:00 UTC 2024" ] || fail "changed an old log"
   '';
+
+  # While the question is open, nothing is being downloaded
+  wrapper-result-asking =
+    mkRuntimeCheck "wrapper-result-asking" (packageApp { confirmDownload = "ask"; })
+      ''
+        # Notes the result at the time of the question and of the download
+        { echo "#!$BASH"; echo 'head -n 1 "$LOG" > at-question; exit "$ANSWER"'; } > fakes/zenity
+        chmod +x fakes/zenity
+        { head -n 1 fakes/nix-store; echo '[[ $* != *--realise* ]] || head -n 1 "$LOG" > at-download'
+          tail -n +2 fakes/nix-store; } > new-fake
+        cat new-fake > fakes/nix-store
+        export LOG="$LOGS/fake.log"
+        ANSWER=1 launch
+        grep -q "^Result: asking " at-question || fail "question: $(cat at-question)"
+        grep -q "^Result: declined " "$LOG" || fail "no"
+        ANSWER=0 launch
+        launched ""
+        grep -q "^Result: asking " at-question || fail "question: $(cat at-question)"
+        grep -q "^Result: unfinished " at-download || fail "download: $(cat at-download)"
+        grep -q "^Result: started " "$LOG" || fail "yes"
+      '';
 
   # Nix ends every failed download with the same words as a cache miss. The reason
   # is in the messages before them.

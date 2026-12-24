@@ -230,6 +230,7 @@ start_old_version() {
   fi
   release_lock
   ensure_gc_root "$_deferred_OLD_PATH"
+  _deferred_OLD_STARTS=1
   run_app "$_deferred_OLD_PATH/bin/$_deferred_EXE" "$@"
 }
 

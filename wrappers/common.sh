@@ -36,6 +36,7 @@ _deferred_ROOT_ADDED=""       # the download has created the final GC root
 _deferred_ROOT_UNKNOWN=""     # a link may be a leftover that Nix does not know
 _deferred_ROOT_NAME="$_deferred_PNAME" # name of the final GC root
 _deferred_STILL_USED=""       # set while an update is downloaded behind the app, see update.sh
+_deferred_OLD_STARTS=""       # the old version starts instead of an update, see update.sh
 _deferred_TOO_OLD=""          # why the version that is there does not start, see update.sh
 
 # ----------------------------------------------------------------------------
@@ -64,10 +65,10 @@ open_log() {
     return 0
   fi
   local file="$_deferred_STATE_DIR/log/$_deferred_PNAME.log"
-  if (umask 077 && mkdir -p "$_deferred_STATE_DIR/log" && : >"$file") 2>/dev/null; then
+  # Only use a log that can be written: the disk may be full
+  if (umask 077 && mkdir -p "$_deferred_STATE_DIR/log" &&
+    { printf 'Result: %-40s\n' "unfinished" && date; } >"$file") 2>/dev/null; then
     _deferred_LOG_FILE="$file"
-    record_result "unfinished"
-    date >>"$file" || true
   fi
 }
 
@@ -83,14 +84,15 @@ record_result() {
 }
 
 # The app starts now, so a failure in the log is over. If the old version starts
-# instead of an update, what the log says about the download of the update stays.
+# instead of an update, what the log says about the download of the update stays. A log
+# is empty if the disk was full.
 record_start() {
   local line="" file="$_deferred_STATE_DIR/log/$_deferred_PNAME.log"
   [ -f "$file" ] || return 0
-  { IFS= read -r line <"$file"; } 2>/dev/null || return 0
-  case "${_deferred_ANNOUNCED:+old }$line" in
+  { IFS= read -r line <"$file"; } 2>/dev/null || true
+  case "${_deferred_OLD_STARTS:+old }$line" in
     "Result: started "* | "old Result: update-"* | "old Result: unfinished "*) ;;
-    "Result: "* | "old Result: "*)
+    "" | "Result: "* | "old Result: "*)
       _deferred_RESULT_FILE="$file"
       record_result "started"
       ;;
@@ -750,7 +752,9 @@ prepare_download() {
     check_free_space
   fi
   if [ "$_deferred_CONFIRM_DOWNLOAD" = "ask" ]; then
+    record_result "asking"
     ask_user
+    record_result "unfinished"
     SECONDS=0 # for ask_to_open: the time since the user did something
   fi
   # GNOME shows no popup for low urgency, and then a click seems to do nothing. A
