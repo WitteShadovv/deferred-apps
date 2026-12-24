@@ -114,6 +114,23 @@ programs.deferredApps = {
 };
 ```
 
+To give several apps the same settings, list their names once:
+
+```nix
+{ lib, pkgs, ... }:
+
+{
+  programs.deferredApps = {
+    enable = true;
+    packages = with pkgs; [ blender inkscape krita ];
+    extraApps = lib.genAttrs [ "inkscape" "krita" ] (_: {
+      keepFor = "60d";
+      confirmDownload = "metered";
+    });
+  };
+}
+```
+
 To change an app from `packages` or `cliPackages`, use its `pname`. It can differ from the attribute name. For `pkgs.pinta` it is `Pinta`. The rebuild warns or stops if a name looks wrong.
 
 ## Desktop entries

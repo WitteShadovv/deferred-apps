@@ -134,6 +134,9 @@ in
               where = dir;
               type = "none";
               options = "bind,ro,nosymfollow,nosuid,nodev,noexec";
+              # Every user can have a folder in it open. Without this, that would keep the
+              # view of the deleted copies, also after the option is used again.
+              mountConfig.LazyUnmount = true;
             }
           ];
           # Launchers write to it if they could not unpack an archive. It stores nothing,

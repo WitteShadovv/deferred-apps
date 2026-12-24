@@ -319,7 +319,8 @@ pkgs.testers.runNixOSTest {
         machine.succeed("systemctl is-active deferred-apps-compressed.socket")
         machine.succeed("test -z \"$(systemctl --failed --no-legend)\" || { systemctl --failed; false; }")
 
-    with subtest("Without any name, nothing is left"):
+    with subtest("Without any name, nothing is left, also while a user has the folder open"):
+        machine.succeed(f"systemd-run --uid=alice --working-directory={VIEW} /run/current-system/sw/bin/sleep 1000")
         switch("/nix/var/nix/gcroots/test-none")
         machine.wait_until_fails(f"test -e {KEPT} || test -e {VIEW}/ready || test -e {VIEW}-check", timeout=300)
         assert not is_file(f"/etc/systemd/system/{UNIT}")
