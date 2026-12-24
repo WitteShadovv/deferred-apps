@@ -187,6 +187,11 @@ pkgs.testers.runNixOSTest {
         assert not valid(LIBRARY)
         assert state("vm-demo")["compressedCopy"] == "missing"
 
+    with subtest("Its socket can start after it, as in a switch"):
+        machine.succeed(f"systemctl stop {UNIT} deferred-apps-compressed.socket")
+        machine.succeed(f"systemctl start {UNIT}", f"systemctl is-active {UNIT}")
+        machine.succeed("systemctl start deferred-apps-compressed.socket")
+
     with subtest("The archives arrive by themselves once there is a network"):
         machine.succeed(
             "cp -r --no-preserve=mode ${plain binaryCache} /var/lib/cache",

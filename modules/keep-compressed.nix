@@ -170,7 +170,11 @@ in
             # Not a oneshot unit that stays active: every switch starts it again, because
             # each system contains other paths. The switch does not wait for it.
             wantedBy = [ "multi-user.target" ];
+            # A socket cannot start once its service runs. A switch may start the service
+            # first, and would then fail. This starts the socket before the service.
+            wants = [ "deferred-apps-compressed.socket" ];
             after = [
+              "deferred-apps-compressed.socket"
               "nix-daemon.socket"
               "network.target"
             ];
