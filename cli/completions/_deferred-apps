@@ -14,6 +14,7 @@ _deferred_apps() {
     'size:ask the binary caches for download sizes'
     'savings:show what deferring installed apps would free'
     'fetch:download apps now'
+    'stop:stop the download of an app you opened'
     'clean:remove GC roots'
     'rescue:build a system without an app that fails'
     'doctor:look for problems'
@@ -32,14 +33,14 @@ _deferred_apps() {
       _arguments '--all[all apps]' '--json[print JSON]' '*:app:_deferred_apps_names' ;;
     savings)
       _arguments '--all[also list small apps]' '--min-size[size of a large app]:MiB:' '--check-cache[ask the binary caches]' '--json[print JSON]' ;;
-    fetch)
+    fetch|stop)
       _arguments '--all[all apps]' '*:app:_deferred_apps_names' ;;
     clean)
       _arguments '--stale[links without a use]' '--all[all links]' '--yes[do not ask]' '*:app:_deferred_apps_names' ;;
     rescue)
       _arguments '--impure[evaluate with --impure]' '--yes[do not ask]' '1:FLAKE#NAME:' ;;
     doctor)
-      _arguments '--json[print JSON]' '--online[also contact the caches]' ;;
+      _arguments '--json[print JSON]' '--online[also contact the caches]' '*:app:_deferred_apps_names' ;;
   esac
 }
 

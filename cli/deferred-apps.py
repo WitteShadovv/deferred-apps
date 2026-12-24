@@ -8,15 +8,20 @@ Two rules hold everywhere in this file:
   - Text from a manifest is untrusted. `parse_manifest` checks everything that
     becomes a file name or an argument, and `clean` everything that is printed.
   - Only `clean` removes something: links in our own GC root directory.
+  - Only `stop` sends a signal: to a launcher of the same user, while it downloads.
 And one for `rescue`: it changes no file and switches to nothing.
 """
 
 import argparse
+import contextlib
 import fcntl
 import json
 import os
 import re
+import select
+import shlex
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -764,6 +769,14 @@ def update_record(app):
     return f"{state_home}/deferred-apps/updates/{app.name}"
 
 
+def lock_dir():
+    """Where launchers keep the lock and the state of a download."""
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime_dir:
+        return f"{runtime_dir}/deferred-apps"
+    return os.path.join(os.path.dirname(gc_root_dir()), "locks")
+
+
 def version_until_update(app, nix):
     """The older version that the launcher starts because the installed one is missing,
     or None. Also right after a rebuild, before a launch has noticed the update."""
@@ -778,6 +791,11 @@ def version_until_update(app, nix):
     if not ran or set(ran) & set(app.out_paths) or not nix.invalid(app.out_paths):
         return None
     return ran[0]
+
+
+def lock_file(app):
+    """A launcher holds a lock on this file while it downloads the app."""
+    return f"{lock_dir()}/{app.name}.lock"
 
 
 def waiting_update(app, nix):
@@ -803,15 +821,9 @@ def waiting_update(app, nix):
         return None
     if nix.invalid([old]):
         return None
-    runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
-    lock_dir = (
-        f"{runtime_dir}/deferred-apps"
-        if runtime_dir
-        else os.path.join(os.path.dirname(gc_root_dir()), "locks")
-    )
     state = "waiting"
     try:
-        with open(f"{lock_dir}/{app.name}.lock", errors="replace") as lock:
+        with open(lock_file(app), errors="replace") as lock:
             downloading = lock.readline(1000).strip()
             fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -1262,6 +1274,150 @@ def cmd_fetch(args):
     return EXIT_FAILED if failed else EXIT_OK
 
 
+DOWNLOAD_RE = re.compile(r"([1-9][0-9]{0,9} [0-9]{1,20}) (open|ask|update|other)")
+STOP_TIMEOUT = 20  # seconds
+
+
+def process_start(pid):
+    """The start time of a process of this user, or None."""
+    try:
+        if os.stat(f"/proc/{pid}").st_uid != os.geteuid():
+            return None
+        with open(f"/proc/{pid}/stat", errors="replace") as file:
+            # The name of the program can contain anything
+            return file.read().rpartition(") ")[2].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
+def lock_within(file, seconds):
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.05)
+        else:
+            return True
+
+
+def is_locked(path):
+    try:
+        with open(path) as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
+def signal_download(name):
+    """Tell the launcher that downloads this app to stop. Returns a handle for its
+    process, or None if there is no such launcher. wrappers/running.sh describes the
+    files, and why this has to lock one of them."""
+    base = f"{lock_dir()}/{name}"
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        fd = os.open(f"{base}.download", flags)
+    except OSError:
+        return None
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid():
+        os.close(fd)
+        return None
+    with open(fd, errors="replace") as file:
+        if not lock_within(file, 5):
+            raise CliError("another program is using the state of this download")
+        match = DOWNLOAD_RE.fullmatch(file.readline(100).rstrip("\n"))
+        try:
+            is_current = os.path.samestat(os.lstat(f"{base}.download"), info)
+        except OSError:
+            is_current = False
+        # After a launcher was killed, its file is still there
+        if not match or not is_current or not is_locked(f"{base}.lock"):
+            return None
+        pid, start = match[1].split()
+        try:
+            process = os.pidfd_open(int(pid))
+        except (OSError, OverflowError):
+            return None
+        # The handle cannot change to another process any more, so this check holds
+        if process_start(pid) != start:
+            os.close(process)
+            return None
+        # Launches that wait for this download must not start it again. On a full disk
+        # they do, but this one can still be stopped.
+        with contextlib.suppress(OSError):
+            with open(f"{base}.stopped.new", "w") as stopped:
+                stopped.write(f"{match[1]}\n")
+            os.replace(f"{base}.stopped.new", f"{base}.stopped")
+        try:
+            signal.pidfd_send_signal(process, signal.SIGTERM)
+            # A suspended launcher only ends once it goes on
+            with contextlib.suppress(ProcessLookupError):
+                signal.pidfd_send_signal(process, signal.SIGCONT)
+        except OSError as error:
+            os.close(process)
+            raise CliError(f"could not be stopped: {error.strerror}") from None
+        return process
+
+
+def cmd_stop(args):
+    if bool(args.names) == args.all:
+        raise CliError("give the names of apps, or --all", EXIT_USAGE)
+    manifests = load_manifests()
+    # An app that was just removed from the configuration can still be downloading
+    try:
+        running = {
+            name.removesuffix(".download")
+            for name in os.listdir(lock_dir())
+            if name.endswith(".download")
+        }
+    except OSError:
+        running = set()
+    running = {name for name in running if NAME_RE.fullmatch(name)}
+    if args.all:
+        names = sorted(running)
+    else:
+        names = list(dict.fromkeys(args.names))
+        select_apps(manifests, [name for name in names if name not in running])
+
+    failed = found = False
+    for name in names:
+        try:
+            process = signal_download(name)
+            if process is None:
+                base = f"{lock_dir()}/{name}"
+                if os.path.lexists(f"{base}.download") and is_locked(f"{base}.lock"):
+                    # The launcher was killed, but not Nix
+                    found = True
+                    say(
+                        f"{name}: no launcher is downloading it, but a download that was "
+                        "left behind may still run. The next start waits until it ends"
+                    )
+                elif not args.all:
+                    say(f"{name}: no launcher is downloading it")
+                continue
+            found = True
+            # The launcher first stops Nix and cleans up
+            poll = select.poll()
+            poll.register(process, select.POLLIN)
+            ended = poll.poll(STOP_TIMEOUT * 1000)
+            os.close(process)
+            if not ended:
+                raise CliError(f"told to stop, but still there after {STOP_TIMEOUT} s")
+            say(f"{name}: stopped")
+        except CliError as error:
+            warn(f"{name}: {error}")
+            failed = True
+    if args.all and not found and not failed:
+        say("No launcher is downloading anything.")
+    return EXIT_FAILED if failed else EXIT_OK
+
+
 def confirm(question, refusal):
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise CliError(refusal, EXIT_USAGE)
@@ -1366,13 +1522,359 @@ def nix_settings(nix):
     return {}
 
 
+# Why the last start failed: the words that the launcher writes into the first line of
+# its log, see record_result in wrappers/common.sh
+START_FAILURES = {
+    "no-executable": "the app has no program with the configured name, see the option exe",
+    "missing-file": "a file that the app needs to start is missing",
+    "not-startable": "this system could not start the program",
+    "not-allowed": "the session may not run the program",
+}
+DOWNLOAD_FAILURES = {
+    "offline": "it is not downloaded, and offline mode is on",
+    "low-space": "there is less free disk space than minFreeSpaceMb asks for",
+    "cannot-ask": "there was no way to ask for confirmation, install zenity or kdialog",
+    "server-error": "the download was interrupted, or the server reported an error",
+    "certificate": "the certificate of the server was not valid, check the clock",
+    "intercepted": "something else, such as a login page, answered in place of the server",
+    "proxy-login": "the proxy of the network wants a login",
+    "login": "the server wants a login",
+    "too-many-requests": "the server got too many requests from this network",
+    "no-nix": "Nix was not found in PATH",
+    "sandbox": "it was started in a sandbox that cannot reach Nix",
+    "nix-refused": "the Nix daemon refused this user",
+    "no-daemon": "the Nix daemon was not running",
+    "disk-full": "the disk was full",
+    "no-network": "there was no network connection to the server",
+    "file-replaced": "a file that it needs is not the expected one",
+    "file-gone": "a file that it needs is no longer on the server of its maker",
+    "damaged": "the downloaded data was damaged",
+    "signature": "its signature is not trusted",
+    "build-failed": "it could not be built",
+    "caches-unreachable": "no binary cache that could be reached has it",
+    "nix-error": "Nix reported an error",
+    "not-in-cache": "it is not in any binary cache",
+    "stopped": "the download was stopped",
+    "other": "the log has the reason",
+}
+RESULT_RE = re.compile(r"Result: ([a-z-]{1,40})(?: ([a-z-]{1,40}))? *")
+
+
+@dataclass
+class Session:
+    """What the desktop looks at."""
+
+    shares: list  # directories with applications/, most important first
+    desktops: list | None  # XDG_CURRENT_DESKTOP, None if unknown
+    path: str
+    # False when this may not be the environment of the desktop
+    certain: bool
+
+
+def systemd_environment(nix):
+    """The environment that the desktop has given to systemd. Only reads it."""
+    try:
+        result = nix.run("systemctl", "--user", "show-environment", timeout=10)
+    except CliError:
+        return {}
+    if result.returncode != 0:
+        return {}
+    values = {}
+    for line in result.stdout.splitlines():
+        name, _, value = line.partition("=")
+        # Values with special characters are quoted for a shell
+        if value.startswith("$'") and value.endswith("'"):
+            value = re.sub(r"\\(.)", r"\1", value[2:-1])
+        values[name] = value
+    return values
+
+
+def desktop_session(nix):
+    def is_desktop(values):
+        return bool(values.get("WAYLAND_DISPLAY") or values.get("DISPLAY"))
+
+    env = systemd_environment(nix)
+    certain = True
+    # Some desktops only pass on a part, without the search path
+    if not (is_desktop(env) and env.get("XDG_DATA_DIRS")):
+        env = dict(os.environ)
+        # `nix develop` changes the search path
+        certain = is_desktop(env) and not any(
+            env.get(name) for name in ("SSH_CONNECTION", "SSH_TTY", "IN_NIX_SHELL")
+        )
+    shares = [env.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")]
+    shares += (env.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
+    desktops = env.get("XDG_CURRENT_DESKTOP")
+    return Session(
+        shares=[share for share in dict.fromkeys(shares) if share.startswith("/")],
+        desktops=[name for name in desktops.split(":") if name] if desktops else None,
+        path=env.get("PATH") or os.environ.get("PATH") or os.defpath,
+        certain=certain,
+    )
+
+
+def entry_file(directory, desktop_id):
+    """The file of a menu entry, or None. A dash can also stand for a subdirectory."""
+    path = os.path.join(directory, desktop_id)
+    if os.path.lexists(path):
+        return path
+    for match in re.finditer("-", desktop_id):
+        name = desktop_id[: match.start()]
+        subdirectory = os.path.join(directory, name)
+        if name not in ("", ".", "..") and os.path.isdir(subdirectory):
+            found = entry_file(subdirectory, desktop_id[match.end() :])
+            if found:
+                return found
+    return None
+
+
+def exec_words(entry):
+    """The command of a menu entry, or None if its quotes are damaged."""
+    try:
+        return shlex.split(entry.get("Exec", ""))
+    except ValueError:
+        return None
+
+
+def starts_launcher(entry, app, session):
+    # flatnix adds "-desktop"
+    launcher = re.escape(f"deferred-{app.name}") + "(-desktop)?"
+    if re.search(f"/libexec/{launcher}" + r'(["\s]|$)', entry.get("Exec", "")):
+        return True
+    # The command for the terminal is a link to the launcher
+    words = exec_words(entry)
+    program = words and shutil.which(words[0], path=session.path)
+    return bool(
+        program and re.fullmatch(launcher, os.path.basename(os.path.realpath(program)))
+    )
+
+
+def why_not_shown(entry, session):
+    """Why the desktop leaves out this menu entry, or None if it shows it."""
+
+    def names(key):
+        return [name for name in entry.get(key, "").split(";") if name]
+
+    for key in ("Hidden", "NoDisplay"):
+        if entry.get(key) in ("true", "1"):
+            return f"it has {key}={entry[key]}"
+    if entry.get("Type") != "Application":
+        return "it is damaged or not the entry of an app"
+    program = entry.get("TryExec")
+    if program and not shutil.which(program, path=session.path):
+        return f"its TryExec program does not exist: {program}"
+    # GNOME also leaves out an entry whose program is gone, for example an old copy
+    words = exec_words(entry)
+    if words is None:
+        return "the quotes in its Exec line are damaged"
+    if words and not shutil.which(words[0], path=session.path):
+        return f"its program does not exist: {words[0]}"
+    ours = set(session.desktops or [])
+    if "OnlyShowIn" in entry and not ours & set(names("OnlyShowIn")):
+        return f"it is only for: {', '.join(names('OnlyShowIn'))}"
+    if ours & set(names("NotShowIn")):
+        return f"it is not for: {', '.join(names('NotShowIn'))}"
+    return None
+
+
+def check_menu(app, paths, session, add):
+    """Does the desktop find the menu entry of this app, and show it?
+
+    `paths` are the store paths of the app, as far as they are known."""
+
+    def report(status, code, message):
+        # Without the environment of the desktop, a problem may not be one
+        if status == "error" and not session.certain:
+            status = "warning"
+        add("menu", status, f"{app.name}: {message}", app, code)
+
+    if app.cli_only:
+        report("ok", "cli-only", "has no menu entry, because it is only a command")
+        return
+    if (
+        not app.desktop_id
+        or not app.desktop_id.endswith(".desktop")
+        or app.desktop_id.startswith(".")
+        or "/" in app.desktop_id
+        or "\0" in app.desktop_id
+    ):
+        report("error", "no-entry", "the launcher names no usable menu entry")
+        return
+    share = app.manifest.removesuffix(f"/{MANIFEST_DIR}/{app.name}.json")
+    found = None
+    for directory in session.shares:
+        found = entry_file(f"{directory}/applications", app.desktop_id)
+        if found:
+            break
+    if not found:
+        own = f"{share}/applications/{app.desktop_id}"
+        # The Home Manager module can put the manifest into the home directory and the
+        # launcher into another profile
+        places = [share] + [d.removesuffix(f"/{MANIFEST_DIR}") for d in manifest_dirs()]
+        for place in places:
+            if os.path.lexists(f"{place}/applications/{app.desktop_id}"):
+                share = place
+                break
+        else:
+            share = None
+        if share:
+            report(
+                "error",
+                "not-searched",
+                f"not in the menu, because the desktop does not look in {share}. "
+                "This directory must be in XDG_DATA_DIRS of the desktop session. If it "
+                "was added a moment ago, log out and in again",
+            )
+        else:
+            report("error", "no-entry", f"the menu entry is missing: {own}")
+        return
+
+    entry = read_menu_entry(found) or {}
+    reason = why_not_shown(entry, session)
+    is_launcher = starts_launcher(entry, app, session)
+    if is_launcher and reason:
+        report("error", "hidden", f"the desktop hides the menu entry {found}: {reason}")
+    elif is_launcher:
+        report("ok", "visible", f"the desktop should show the menu entry {found}")
+    else:
+        installed = store_root(os.path.realpath(found)) in paths
+        what = "a normal install of the app" if installed else "another menu entry"
+        text = f"{what} with the same name comes first: {found}. "
+        if reason:
+            text += f"The desktop hides it and the launcher, because {reason}"
+        else:
+            text += "The menu starts that one and not the launcher"
+        code = "installed" if installed else "replaced"
+        report("error" if reason else "warning", code, text)
+
+
+def check_last_start(app, downloaded, add):
+    """What the log says about the last start without a terminal."""
+    state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
+        "~/.local/state"
+    )
+    path = f"{state_home}/deferred-apps/log/{app.name}.log"
+
+    def report(status, code, message):
+        add("last-start", status, f"{app.name}: {message}", app, code)
+
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        with open(fd, "rb") as file:
+            line = file.readline(100).decode("ascii", "replace").rstrip("\n")
+            date = os.fstat(fd).st_mtime
+    except FileNotFoundError:
+        report("ok", None, "there is no log of a start from the menu")
+        return
+    except OSError as error:
+        report("warning", None, f"cannot read {path}: {error.strerror}")
+        return
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(date))
+    if not line and not downloaded:
+        report(
+            "warning",
+            "empty-log",
+            f"the launcher could not write its log on {when}. The disk may be full",
+        )
+        return
+    match = RESULT_RE.fullmatch(line)
+    if not match:
+        report("ok", None, f"this log does not say how the start ended: {path}")
+        return
+    result, reason = match.groups()
+    if result in ("failed", "update-failed"):
+        code = reason or "other"
+        text = {**START_FAILURES, **DOWNLOAD_FAILURES}.get(code, code)
+        what = "start from the menu"
+        if result == "update-failed":
+            what = "download of its update"
+        message = f"the last {what} failed on {when}: {text}"
+        if downloaded and code not in START_FAILURES:
+            report("ok", code, f"{message}. By now, the app is downloaded")
+        else:
+            report("warning", code, f"{message}. Details: {path}")
+    elif result in ("unfinished", "stopped") and not downloaded:
+        if result == "stopped":
+            report("warning", result, f"the last start was stopped on {when}")
+        elif is_locked(lock_file(app)):
+            report("ok", "downloading", "the launcher is downloading it now")
+        else:
+            report(
+                "warning",
+                result,
+                f"the download that began on {when} was cut off. Details: {path}",
+            )
+    elif result == "asking" and not downloaded:
+        if is_locked(lock_file(app)):
+            report("ok", result, "the launcher waits for your answer: download it?")
+        else:
+            report(
+                "warning",
+                result,
+                f"the launcher was stopped on {when}, while it asked whether to download it",
+            )
+    elif result == "update-stopped":
+        report("ok", result, f"you stopped the download of its update on {when}")
+    elif result == "declined":
+        report("ok", result, f"you did not want to download it on {when}")
+    else:
+        report("ok", result, "the last start from the menu did not fail")
+
+
+def explain_apps(apps, add):
+    """`doctor` with names: why an app is not in the menu, or did not start."""
+    nix = Nix()
+    session = None
+    if any(not app.cli_only for app in apps):
+        session = desktop_session(nix)
+        if not session.certain:
+            add(
+                "session",
+                "warning",
+                "found no desktop session, so the search path of this shell is used. "
+                "The desktop can have another one: run this in a terminal on the desktop",
+            )
+    usable = True
+    for app in apps:
+        paths = app.out_paths
+        downloaded = False
+        if usable:
+            try:
+                paths = nix.evaluate(app).paths or []
+                downloaded = bool(paths) and not nix.invalid(paths, timeout=30)
+            except CliError as error:
+                add("nix", "error", str(error))
+                usable = False
+        check_menu(app, paths, session, add)
+        check_last_start(app, downloaded, add)
+
+
+def finish_doctor(checks, as_json):
+    ok = not any(check["status"] == "error" for check in checks)
+    if as_json:
+        print_json({"ok": ok, "checks": checks})
+    else:
+        for check in checks:
+            say(f"{check['status']:<8} {check['id']}: {check['message']}")
+    return EXIT_OK if ok else EXIT_FAILED
+
+
 def cmd_doctor(args):
     checks = []
+    if args.names and args.online:
+        raise CliError("--online cannot be used with names", EXIT_USAGE)
 
-    def add(check, status, message):
-        checks.append({"id": check, "status": status, "message": message})
+    def add(check, status, message, app=None, code=None):
+        entry = {"id": check, "status": status, "message": message}
+        if app:
+            entry.update(app=app.name, code=code)
+        checks.append(entry)
 
     manifests = load_manifests()
+    if args.names:
+        report_problems(manifests, need_apps=False)
+        explain_apps(select_apps(manifests, args.names), add)
+        return finish_doctor(checks, args.json)
     # Links of unknown apps depend on the manifests of the apps only
     folder_problems = Manifests()
     folders = load_folders(folder_problems)
@@ -1488,13 +1990,7 @@ def cmd_doctor(args):
         if not failed:
             add("folders", "ok", f"{len(folders)} folder(s) found")
 
-    ok = not any(check["status"] == "error" for check in checks)
-    if args.json:
-        print_json({"ok": ok, "checks": checks})
-    else:
-        for check in checks:
-            say(f"{check['status']:<8} {check['id']}: {check['message']}")
-    return EXIT_OK if ok else EXIT_FAILED
+    return finish_doctor(checks, args.json)
 
 
 # =============================================================================
@@ -1589,12 +2085,15 @@ def store_hops(path):
     return hops
 
 
-def is_menu_entry(path):
+def read_menu_entry(path):
+    """The keys of the group [Desktop Entry], or None if there is no such file."""
     try:
+        if not os.path.isfile(path):
+            return None
         with open(path, encoding="utf-8", errors="replace") as file:
             lines = [line.strip() for line in file.read(MANIFEST_MAX_BYTES).split("\n")]
     except OSError:
-        return False
+        return None
     values = {}
     for line in (
         lines[lines.index("[Desktop Entry]") + 1 :]
@@ -1605,6 +2104,11 @@ def is_menu_entry(path):
             break
         key, _, value = line.partition("=")
         values.setdefault(key.strip(), value.strip())
+    return values
+
+
+def is_menu_entry(path):
+    values = read_menu_entry(path) or {}
     return values.get("Type") == "Application" and "true" not in (
         values.get("NoDisplay"),
         values.get("Hidden"),
@@ -1863,6 +2367,7 @@ def config_block(apps):
     lines = [
         "programs.deferredApps = {",
         "  enable = true;",
+        "  iconTheme.enable = false; # v0.3.0 would install about 1 GB of icons",
         "  packages = with pkgs; [",
     ]
     names = {}
@@ -2364,6 +2869,16 @@ def build_parser():
     )
     fetch.add_argument("--all", action="store_true", help="all apps")
 
+    stop = command(
+        "stop",
+        cmd_stop,
+        "stop downloads that were started by opening an app",
+        "Stop the download of an app that you have opened, or of its update in the "
+        "background. The app does not open. This does not stop `deferred-apps fetch`, "
+        "the system fetch service, folders, or apps in the recipe mode of flatnix.",
+    )
+    stop.add_argument("--all", action="store_true", help="all of these downloads")
+
     clean_parser = command(
         "clean",
         cmd_clean,
@@ -2398,16 +2913,17 @@ def build_parser():
     rescue.add_argument("--yes", "-y", action="store_true", help="do not ask")
     rescue.set_defaults(run=cmd_rescue)
 
-    doctor = commands.add_parser(
+    doctor = command(
         "doctor",
-        help="look for problems with Nix, manifests and GC roots",
-        description="Look for problems with Nix, the manifests and the GC roots.",
-        allow_abbrev=False,
+        cmd_doctor,
+        "look for problems, or explain why an app does not show or start",
+        "Without names, look for problems with Nix, the manifests and the GC roots. With "
+        "names, say why an app is not in the menu, and why its last start from the menu "
+        "failed.",
     )
     doctor.add_argument(
         "--online", action="store_true", help="also contact the binary caches"
     )
-    doctor.set_defaults(run=cmd_doctor)
     json_flag(doctor)
     return parser
 

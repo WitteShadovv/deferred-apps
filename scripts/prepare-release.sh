@@ -79,6 +79,13 @@ if [[ "$check_only" != '1' ]] && git rev-parse --quiet --verify "refs/tags/$tag"
   exit 1
 fi
 
+# The documentation is edited by hand, see CONTRIBUTING.md. A candidate is not the release.
+if [[ "$tag" != *-* ]] &&
+  git grep -nE "${tag//./\\.}[^.]{0,40}not released yet" "$ref" -- >&2; then
+  printf 'These places say that %s is not released yet. Edit them first.\n' "$tag" >&2
+  exit 1
+fi
+
 tarball_args=(--version "$version" --ref "$ref")
 if [[ -n "$output" ]]; then
   tarball_args+=(--output "$output")

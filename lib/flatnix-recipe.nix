@@ -142,7 +142,7 @@ let
         allowSubstitutes = false;
         passthru = {
           inherit (recipe) appPaths;
-          # Names of the outputs in appPaths
+          # Names of the outputs in appPaths, for system.build.deferredApps
           appOutputs = lib.attrNames outputPaths;
           # Where flatnix itself takes Nix from: never a path that a user can
           # write to, and never PATH
@@ -196,7 +196,6 @@ let
               PNAME = name;
               DISPLAY_NAME = launcher.deferred.displayName;
               RECIPE = "${recipe}";
-              APP_PATH = launcher.deferred.outPath;
               APP_PATHS = recipe.appPaths;
               DRV_PATH =
                 if option "keepDrv" false then
@@ -206,12 +205,8 @@ let
               STORE_DIR = builtins.storeDir;
               GC_ROOT = flag (option "gcRoot" false || option "keepFor" null != null);
               KEEP_FOR = flag (option "keepFor" null != null);
-              OFFLINE = flag (option "offline" false);
-              PRE_DOWNLOAD_CHECK = toString (option "preDownloadCheck" "");
               SHOW_NOTIFICATION = flag (option "showNotification" true);
               NOTIFICATION_DETAIL = option "notificationDetail" "full";
-              NOTIFICATION_TITLE = option "notificationTitle" "Starting {app}...";
-              NOTIFICATION_BODY = option "notificationBody" "Downloading application (first run only)...";
               NIX_BIN = "${recipe.nixBin}";
               TOOLS_PATH = lib.makeBinPath [
                 pkgs.coreutils
@@ -223,7 +218,7 @@ let
             _deferred_ICON="@icon@"
             _deferred_LAUNCH="@launch@"
           ''
-          (builtins.readFile ../wrappers/flatnix.sh)
+          (import ./read-script.nix { inherit lib; } ../wrappers/flatnix.sh)
         ]
       );
     in

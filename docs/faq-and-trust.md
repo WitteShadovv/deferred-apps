@@ -22,7 +22,7 @@ This page describes v0.3.0, the latest release, and v0.4.0, which is [not releas
 2. if not, sends a notification and asks Nix to download or build the app,
 3. replaces itself with the app.
 
-With v0.4.0, step 2 first applies [your rules for downloads](options.md#when-an-app-may-be-downloaded), if you set any: offline mode, a check of your own, enough free space, or a question.
+With v0.4.0, step 2 first applies [your rules for downloads](options.md#when-an-app-may-be-downloaded), if you set any: enough free space, or a question.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/first-launch-dark.svg">
@@ -38,7 +38,7 @@ There is no background service, no timer, no root helper and no automatic update
 - v0.4.0: with [`keepFor`](options.md#keep-apps-as-long-as-you-use-them), a user timer removes the protection of apps you no longer open.
 - v0.4.0: [folders that download themselves](deferred-folders.md) have a service that downloads as its own user, and two that run as root: one unmounts outdated folders at a switch, one stops downloads before sleep.
 
-The project collects no data: the only network traffic comes from the Nix commands in the script, and from commands that you put into `preDownloadCheck` (v0.4.0).
+The project collects no data: the only network traffic comes from the Nix commands in the script.
 
 **What it writes in your home folder:** with `gcRoot = true` or `keepFor` (v0.4.0), links in `~/.local/share/deferred-apps`. v0.4.0 also writes:
 
@@ -71,6 +71,8 @@ less hello-wrapper/bin/hello   # the script
 hello-wrapper/bin/hello        # downloads hello if missing, prints "Hello, world!"
 ```
 
+With v0.4.0, the script does not contain comments, to keep it small. A line at the top links to [the same code with comments](../wrappers).
+
 With `apps`, the script looks the app up with `nix build` at every launch; v0.3.0 also runs `nix shell`.
 
 ## What is downloaded, from where and when
@@ -79,7 +81,6 @@ With `apps`, the script looks the app up with `nix build` at every launch; v0.3.
 |---|---|---|
 | You add the flake input or update it | this repository | GitHub |
 | Rebuild | build tools, `libnotify`, and for the icons: with v0.3.0 the icon theme with its dependencies, with v0.4.0 the source of the theme | your binary caches |
-| Rebuild, for apps in `preload` (v0.4.0) | the app and its dependencies | as at first launch |
 | After a rebuild and at boot, for apps in `keepCompressed` (v0.4.0, NixOS) | compressed archives of the app and of the dependencies that your system does not contain | your binary caches, by a service that runs as root like the Nix daemon |
 | First launch | the app and the dependencies you do not have yet | your binary caches; with a compressed copy, nothing is downloaded |
 | First launch, if no cache has the app | what is needed to build it, including the source or vendor files | your binary caches and the addresses named in the package |
@@ -129,7 +130,7 @@ We tried the third row with a small test package and Nix 2.35.6, using the comma
 - **That a release comes from the maintainer.** The release tags so far are not signed. Your lock file protects you from later changes to a version, not from a bad version you choose to install.
 - **The version, with `apps`.** The wrapper starts whatever the flake reference points to at that moment. Unfree packages are evaluated with `--impure`, so environment variables can influence them.
 
-Vulnerability scanners that only read your system's closure do not see deferred apps, except those in `preload`.
+Vulnerability scanners that only read your system's closure do not see deferred apps.
 
 Please report security problems privately, as described in [SECURITY.md](../SECURITY.md).
 
@@ -138,7 +139,7 @@ Please report security problems privately, as described in [SECURITY.md](../SECU
 | What you see | Likely reason | What to do |
 |---|---|---|
 | You click and nothing seems to happen | The download is running, and you missed the notification. With v0.3.0, GNOME should only put it in the notification list, and a failed launch looks the same | Wait, or run the command in a terminal. v0.4.0 shows the progress there and sends a notification if the launch fails |
-| The app does not start without a network | It is not downloaded yet, was updated, or was garbage collected | [Download it ahead of time](../README.md#faq), add it to `preload` (v0.4.0), or install it normally |
+| The app does not start without a network | It is not downloaded yet, was updated, or was garbage collected | [Download it ahead of time](../README.md#faq), or install it normally |
 | The first launch takes very long | No cache has the package, so your machine is building it | Wait, or install it normally so that the build happens during the rebuild |
 | Spotify, Discord or a package you changed yourself fails to start | It has to be built, and its build recipe is gone | [Build it yourself](limits.md#unfree-and-custom-packages-can-lose-their-build-recipe). `keepDrv` (v0.4.0) [keeps the recipe](options.md#packages-that-no-cache-has) |
 | The download is done, but the app does not start. v0.4.0 says that it "lacks the configured executable", v0.3.0 "No such file or directory" | The package does not name its main program | Set [`exe`](options.md#terminal-commands) |
@@ -204,7 +205,7 @@ Correct, for the core. [Lazy Apps](https://git.sr.ht/~rycee/lazy-apps) is older 
 
 ### 3. "It does not work offline."
 
-It does not, until you have downloaded the app. After an update or a garbage collection you need the network again. Install the apps you depend on normally. Before a trip, you can [download an app ahead of time](../README.md#faq). With v0.4.0, apps in [`preload`](../README.md#apps-that-must-work-offline) are downloaded with every rebuild.
+It does not, until you have downloaded the app. After an update or a garbage collection you need the network again. Install the apps you depend on normally. Before a trip, you can [download an app ahead of time](../README.md#faq).
 
 ### 4. "Garbage collection deletes my apps."
 
@@ -216,7 +217,7 @@ Yes. The public cache does not have unfree apps, so they are built on your machi
 
 ### 6. "A rebuild should prove that my system works."
 
-With `packages`, your configuration still decides the exact version. But you give up the proof that it can be downloaded and built: that now shows at first launch, perhaps at a bad moment. Copying your system to another machine does not copy the apps either. If an app must work, do not defer it, or put it in `preload` (v0.4.0).
+With `packages`, your configuration still decides the exact version. But you give up the proof that it can be downloaded and built: that now shows at first launch, perhaps at a bad moment. Copying your system to another machine does not copy the apps either. If an app must work, do not defer it. To check all apps before a switch or in CI, [build them at once](options.md#build-all-apps-at-once) (v0.4.0).
 
 ### 7. "Collect garbage or buy a bigger disk."
 

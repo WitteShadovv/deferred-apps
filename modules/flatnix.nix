@@ -94,6 +94,9 @@ let
         These launchers will NOT START. flatnix puts the download into the sandbox,
         where it cannot work:
         ${nameList broken}
+
+        Started through programs.deferredApps.launchers, for example at login, they
+        do start, but the app has no sandbox.
       ''
     }${
       lib.optionalString (unsandboxed != [ ]) ''

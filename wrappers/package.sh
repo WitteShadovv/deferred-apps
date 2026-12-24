@@ -86,15 +86,19 @@ fetch() {
 }
 
 main() {
-  # Before an old version starts: this is fast, and needs no network
-  if [ -n "$_deferred_ARCHIVE_DIR" ] && ! is_present "$_deferred_OUT_PATH"; then
-    unpack_archives
+  if is_present "$_deferred_OUT_PATH"; then
+    leave_to_first "$@"
+  else
+    remember_stopped
+    # Before an old version starts: this is fast, and needs no network
+    [ -z "$_deferred_ARCHIVE_DIR" ] || unpack_archives "$@"
   fi
   if ! is_present "$_deferred_OUT_PATH"; then
     # Only returns if the launch has to wait for the download
     [ "$_deferred_UPDATES" != "background" ] || start_old_version "$@"
-    take_lock
+    lock_download "$@"
     if ! is_present "$_deferred_OUT_PATH"; then
+      note_launch "$@"
       [ "$_deferred_UPDATES" != "background" ] || name_download
       open_log
       prepare_download

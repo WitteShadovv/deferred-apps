@@ -69,17 +69,17 @@ These paths are only needed while building. Afterwards garbage collection can re
 
 | Wrapper | v0.3.0 | v0.4.0 |
 |---|--:|--:|
-| Spotify | 6,392 B | 48,816 B |
-| Blender | 7,952 B | 50,280 B |
-| OBS Studio | 8,664 B | 51,016 B |
-| Discord | 9,696 B | 52,320 B |
-| GIMP | 14,896 B | 57,200 B |
-| Spotify through `apps` | 5,000 B | 50,432 B |
-| OBS Studio through `apps` | 7,304 B | 52,744 B |
-| ripgrep through `cliPackages` | | 46,144 B |
-| ripgrep through `cliApps` | | 47,904 B |
+| Spotify | 6,392 B | 48,072 B |
+| Blender | 7,952 B | 49,544 B |
+| OBS Studio | 8,664 B | 50,280 B |
+| Discord | 9,696 B | 51,576 B |
+| GIMP | 14,896 B | 56,464 B |
+| Spotify through `apps` | 5,000 B | 49,320 B |
+| OBS Studio through `apps` | 7,304 B | 51,632 B |
+| ripgrep through `cliPackages` | | 45,408 B |
+| ripgrep through `cliApps` | | 46,792 B |
 
-v0.4.0 is larger because each wrapper contains the code for progress, error messages and download rules. Two options add more: a `preDownloadCheck` that refers to packages, and [`keepDrv`](options.md#packages-that-no-cache-has).
+v0.4.0 is larger because each wrapper contains the code for progress, error messages and download rules. The option [`keepDrv`](options.md#packages-that-no-cache-has) adds more.
 
 This is the NAR size, which here equals the closure size: a wrapper has no runtime dependencies in the store. Most of the difference between apps is the icon. Files occupy whole disk blocks, so the space used on disk is somewhat larger. Repeat it with `nix path-info -sS <wrapper>`.
 

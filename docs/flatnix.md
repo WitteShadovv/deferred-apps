@@ -9,8 +9,10 @@ together by themselves. With both enabled and nothing else set:
 |---|---|
 | `packages`, `apps`, `extraApps` | **Does not start.** flatnix puts the launcher into a sandbox, where it cannot download anything. |
 | `cliPackages`, `cliApps`, `cliOnly = true` | **Starts the app without a sandbox**, even an app that flatnix would sandbox when installed normally. |
+| Any of these, started through [`launchers.<name>`](options.md#use-an-app-elsewhere-in-the-configuration), for example at login | **Starts the app without a sandbox.** flatnix only changes installed packages, and this is the launcher before that change. |
 
-deferred-apps prints a warning with the names when you rebuild. You can:
+deferred-apps prints a warning with the names when you rebuild, but not while
+`programs.deferredApps.enable` is `false`, where `launchers` works too. You can:
 
 - install these apps normally, so that flatnix wraps them. This is the tested
   way to run an app in flatnix's sandbox.
@@ -39,6 +41,8 @@ What happens:
 3. **Later launches.** The launcher asks Nix for the wrapper again and starts
    it. Asking Nix took less than 0.1 s [in our test](measurements.md#flatnix-recipe-mode), and it needs no
    network.
+
+This also applies to an app that is started through `launchers.<name>`.
 
 The app gets the app ID, the permissions and the data directory that flatnix
 gives the installed app. Settings in `security.flatnix.apps.<name>` apply, with
@@ -106,7 +110,6 @@ program. Set another one with
   such as `~/.bashrc` or a desktop entry that hides this one. Write access to
   `~/.config/nix` or all of `~/.config` is enough, too: the next Nix command that
   you run yourself loads what the app put there. Do not give apps such access.
-  `preDownloadCheck` runs with your `PATH`, so use absolute paths in it.
 - **More on the disk.** The recipe brings flatnix's build tools into the
   system: [about 290 MiB](measurements.md#flatnix-recipe-mode) in total, half of it Python. Most desktop systems have
   a good part of it already, and all recipes share it.
@@ -118,10 +121,10 @@ program. Set another one with
   Extra entries in the menu of the launcher icon ("New window") are left out.
 - **Some launcher options are not supported.** `confirmDownload`,
   `minFreeSpaceMb`, `actions`, `updates = "background"` and
-  `openAfterDownload = "ask"` are errors in recipe mode.
-
-Apps in [`preload`](../README.md#apps-that-must-work-offline) also start without a
-network the first time: only the sandbox wrapper is still built then.
+  `openAfterDownload = "ask"` are errors in recipe mode. A
+  [second click](options.md#a-second-click-and-stopping-a-download) during a
+  download starts a second copy, and there is no way to stop the download from the
+  desktop or with `deferred-apps stop`.
 
 With `gcRoot = true` or `keepFor` one GC root keeps the app and its wrapper.
 

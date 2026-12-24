@@ -10,16 +10,19 @@
 # Configuration: _deferred_ARCHIVE_DIR
 
 # Returns if the app is there, or if it has to be downloaded after all
+#
+# Usage: unpack_archives <arguments of the app>...
 unpack_archives() {
   local title="$_deferred_NOTIFICATION_TITLE" body="$_deferred_NOTIFICATION_BODY"
   [ -e "$_deferred_ARCHIVE_DIR/ready/${_deferred_OUT_PATH##*/}" ] || return 0
-  take_lock
+  _deferred_UNPACKING=1
+  lock_download "$@"
   if is_present "$_deferred_OUT_PATH"; then
     return 0
   fi
+  note_launch "$@"
 
   open_log
-  _deferred_UNPACKING=1
   # Only this source: caches that do not answer would make it slow
   _deferred_NIX_OPTIONS=(--option substituters "file://$_deferred_ARCHIVE_DIR")
   if [ "$_deferred_MIN_FREE_SPACE_MB" -gt 0 ]; then

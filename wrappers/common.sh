@@ -10,9 +10,13 @@
 # Variables: a name that the user has exported stays exported when it is assigned
 # here, and the app would get the wrong value. So every global variable starts with
 # _deferred_, and so does every local variable of a function that is still running
-# when the app, or a command of the user, starts.
+# when the app starts.
 
-[ "${DEFERRED_APPS_OFFLINE:-}" != "1" ] || _deferred_OFFLINE=1
+_deferred_OFFLINE="${DEFERRED_APPS_OFFLINE:-}" # 1 forbids downloads
+
+# The first notification of a download
+_deferred_NOTIFICATION_TITLE="Starting {app}..."
+_deferred_NOTIFICATION_BODY="Downloading application (first run only)..."
 
 # Directory of this session. It is private to the user and gone after logout.
 _deferred_SESSION_DIR="${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/deferred-apps}"
@@ -25,8 +29,11 @@ _deferred_GC_ROOT_DIR="${_deferred_DATA_DIR:+$_deferred_DATA_DIR/gcroots}"
 
 _deferred_CHILD=""            # process to stop together with the wrapper
 _deferred_LOCK_FD=""          # open while this launch holds the lock of the app
-_deferred_LOCK_FILE=""        # with updates = "background", it names what is being downloaded
+_deferred_LOCK_FILE=""        # with updates = "background", it names what is being downloaded.
+                              # running.sh describes the files next to it
 _deferred_LOG_FILE=""         # set when messages are also written to a log
+_deferred_RESULT_FILE=""      # the log of an earlier launch, if this one changes its result
+_deferred_CODE=""             # one word for the reason of a failure, for record_result
 _deferred_BAR_SHOWN=""        # the terminal shows a progress line without a newline
 _deferred_STORE_UNREACHABLE="" # the Nix store could not be asked
 _deferred_TEMP_ROOTS=""       # directory with GC roots that only live during a download
@@ -34,6 +41,7 @@ _deferred_ROOT_ADDED=""       # the download has created the final GC root
 _deferred_ROOT_UNKNOWN=""     # a link may be a leftover that Nix does not know
 _deferred_ROOT_NAME="$_deferred_PNAME" # name of the final GC root
 _deferred_STILL_USED=""       # set while an update is downloaded behind the app, see update.sh
+_deferred_OLD_STARTS=""       # the old version starts instead of an update, see update.sh
 _deferred_TOO_OLD=""          # why the version that is there does not start, see update.sh
 _deferred_UNPACKING=""        # the app comes from this computer, see archive.sh
 _deferred_NIX_OPTIONS=()      # settings for that
@@ -49,7 +57,6 @@ has_terminal() {
 # Does somebody look at that terminal? A desktop that was started from a text console
 # can pass the console on to its apps, but it covers it. Such an app has no controlling
 # terminal, or a console (/dev/tty1 to 63) although there is a desktop.
-# shellcheck disable=SC2329 # only used by open.sh and update.sh
 has_visible_terminal() {
   local line device
   { read -r line <"/proc/$$/stat"; } 2>/dev/null || return 1
@@ -64,9 +71,38 @@ open_log() {
     return 0
   fi
   local file="$_deferred_STATE_DIR/log/$_deferred_PNAME.log"
-  if (umask 077 && mkdir -p "$_deferred_STATE_DIR/log" && date >"$file") 2>/dev/null; then
+  # Only use a log that can be written: the disk may be full
+  if (umask 077 && mkdir -p "$_deferred_STATE_DIR/log" &&
+    { printf 'Result: %-40s\n' "unfinished" && date; } >"$file") 2>/dev/null; then
     _deferred_LOG_FILE="$file"
   fi
+}
+
+# The first line of the log says in fixed words how the launch ended, for the command
+# `deferred-apps doctor`. It always has the same length, so it can be replaced. The
+# command knows the words, see START_FAILURES there.
+#
+# Usage: record_result <word> [<reason>]
+record_result() {
+  local file="${_deferred_LOG_FILE:-$_deferred_RESULT_FILE}"
+  [ -n "$file" ] || return 0
+  { printf 'Result: %-40s\n' "$*" 1<>"$file"; } 2>/dev/null || true
+}
+
+# The app starts now, so a failure in the log is over. If the old version starts
+# instead of an update, what the log says about the download of the update stays. A log
+# is empty if the disk was full.
+record_start() {
+  local line="" file="$_deferred_STATE_DIR/log/$_deferred_PNAME.log"
+  [ -f "$file" ] || return 0
+  { IFS= read -r line <"$file"; } 2>/dev/null || true
+  case "${_deferred_OLD_STARTS:+old }$line" in
+    "Result: started "* | "old Result: update-"* | "old Result: unfinished "*) ;;
+    "" | "Result: "* | "old Result: "*)
+      _deferred_RESULT_FILE="$file"
+      record_result "started"
+      ;;
+  esac
 }
 
 # Remove the progress line, so that other output starts on an empty line
@@ -180,6 +216,7 @@ die() {
     say ""
     say "$details"
   fi
+  record_result "${_deferred_STILL_USED:+update-}failed" "${_deferred_CODE:-other}"
 
   [ -z "$_deferred_STILL_USED" ] || note_failed_update "$1"
   message+="${_deferred_TOO_OLD:+ $_deferred_TOO_OLD}"
@@ -223,19 +260,32 @@ clean_temp_roots() {
   done
 }
 
+# shellcheck disable=SC2329 # called by traps
+stop_child() {
+  [ -n "$_deferred_CHILD" ] || return 0
+  kill -TERM "$_deferred_CHILD" 2>/dev/null || true
+  # Ctrl+Z suspends it, too, and then it only ends once it goes on
+  kill -CONT "$_deferred_CHILD" 2>/dev/null || true
+}
+
 # Whoever stops the launcher also stops the download
 # shellcheck disable=SC2329 # called by the traps at the end of this file
 stop_launch() {
   trap '' HUP INT TERM
-  if [ -n "$_deferred_CHILD" ]; then
-    kill -TERM "$_deferred_CHILD" 2>/dev/null || true
-  fi
-  remove_temp_roots
+  stop_child
+  clean_up
   say "deferred-apps: Stopped before $_deferred_PNAME was started"
+  record_result "stopped"
   update_notification low "Stopped" "{app} was not started." --expire-time=2000
   # End the way the signal would have ended us
   trap - "$1"
   kill -s "$1" "$$"
+}
+
+# shellcheck disable=SC2329 # called by the traps at the end of this file
+clean_up() {
+  remove_temp_roots
+  end_download
 }
 
 # Bash only handles a signal once a foreground command has ended. So everything
@@ -255,6 +305,21 @@ run_child() {
 unlocked() {
   [ -z "$_deferred_LOCK_FD" ] || exec {_deferred_LOCK_FD}>&-
   exec "$@"
+}
+
+# Close the files that a process in the background got from the launcher, so that
+# nobody who reads from the app waits for it. Bash reads this script from 255.
+#
+# Usage: close_files <file descriptor to keep, or empty>
+close_files() {
+  local fd
+  for fd in /proc/self/fd/*; do
+    fd="${fd##*/}"
+    case "$fd" in
+      0 | 1 | 2 | 255 | "$1" | *[!0-9]*) ;;
+      *) exec {fd}>&- ;;
+    esac
+  done
 }
 
 # Turn the JSON log of Nix into lines that are easy to read for bash. They start
@@ -285,8 +350,7 @@ _deferred_NIX_LOG_FILTER='
       result = result substr(rest, 1, RSTART - 1)
       if (substr(rest, RSTART, 1) == "\"") break
       char = substr(rest, RSTART + 1, 1)
-      if (char == "u") {
-        # Only control characters are escaped like this, mostly colors
+      if (char == "u") { # only control characters, mostly colors
         rest = substr(rest, RSTART + 6)
         sub(/^\[[0-9;]*m/, "", rest)
         continue
@@ -460,6 +524,7 @@ show_progress() {
     return 0
   fi
   _deferred_PERCENT="$1"
+  note_progress "$1"
   if has_terminal && [ "${TERM:-dumb}" != "dumb" ]; then
     printf '\r\033[K%s: %s%%' "$_deferred_PNAME" "$1" >&2
     _deferred_BAR_SHOWN=1
@@ -531,21 +596,24 @@ is_present() {
   _deferred_STORE_UNREACHABLE=1
 }
 
+# Result: _deferred_LOCK_FILE, which may not exist yet. Fails if there can be no lock.
+find_lock_file() {
+  local dir="${_deferred_SESSION_DIR:-${_deferred_DATA_DIR:+$_deferred_DATA_DIR/locks}}"
+  [ -n "$dir" ] && command -v flock >/dev/null 2>&1 || return 1
+  _deferred_LOCK_FILE="$dir/$_deferred_PNAME.lock"
+}
+
 # Only one launch of an app downloads at a time, the others wait for it. Without
 # flock they all ask Nix, which is correct but shows every message twice.
 #
 # Returns 1 if another launch holds the lock.
 try_lock() {
-  local dir="${_deferred_SESSION_DIR:-${_deferred_DATA_DIR:+$_deferred_DATA_DIR/locks}}" file
-  if [ -z "$dir" ] || ! command -v flock >/dev/null 2>&1; then
+  find_lock_file || return 0
+  if ! (umask 077 && mkdir -p "${_deferred_LOCK_FILE%/*}" && : >>"$_deferred_LOCK_FILE") 2>/dev/null; then
+    _deferred_LOCK_FILE=""
     return 0
   fi
-  file="$dir/$_deferred_PNAME.lock"
-  if ! (umask 077 && mkdir -p "$dir" && : >>"$file") 2>/dev/null; then
-    return 0
-  fi
-  _deferred_LOCK_FILE="$file"
-  exec {_deferred_LOCK_FD}>>"$file"
+  exec {_deferred_LOCK_FD}>>"$_deferred_LOCK_FILE"
   flock --nonblock "$_deferred_LOCK_FD"
 }
 
@@ -558,6 +626,7 @@ take_lock() {
 
 release_lock() {
   if [ -n "$_deferred_LOCK_FD" ]; then
+    end_download
     exec {_deferred_LOCK_FD}>&-
     _deferred_LOCK_FD=""
   fi
@@ -628,33 +697,6 @@ make_temp_roots() {
 # Before a download
 # ----------------------------------------------------------------------------
 
-_deferred_CHECK_PASSED=""
-
-# Run a command with the terminal as its input. Any other input is meant for the
-# app, so the command must not read it.
-without_app_input() {
-  if [ -t 0 ]; then
-    "$@"
-  else
-    "$@" </dev/null
-  fi
-}
-
-# The command of the user decides if a download may start now
-passes_pre_download_check() {
-  if [ -z "$_deferred_PRE_DOWNLOAD_CHECK" ] || [ -n "$_deferred_CHECK_PASSED" ]; then
-    return 0
-  fi
-  DEFERRED_APP_NAME="$_deferred_PNAME" DEFERRED_APP_PATH="${_deferred_OUT_PATHS[0]:-}" \
-    without_app_input run_child unlocked /bin/sh -c "$_deferred_PRE_DOWNLOAD_CHECK" >&2 || return 1
-  _deferred_CHECK_PASSED=1
-}
-
-run_pre_download_check() {
-  passes_pre_download_check ||
-    die "{app} was not downloaded: the check before downloads failed."
-}
-
 # "1.5 GiB" -> 1639, rounded up
 to_mib() {
   local whole="${1%%[. ]*}" tenth=0
@@ -676,6 +718,7 @@ check_free_space() {
     read -r _ _ _ free _ && echo $((free / 1024))
   }) || return 0
   if [ $((free - $(to_mib "${_deferred_UNPACKED_SIZE:-0}"))) -lt "$_deferred_MIN_FREE_SPACE_MB" ]; then
+    _deferred_CODE="low-space"
     die "{app} was not $verb: not enough free disk space." \
       "It needs ${_deferred_UNPACKED_SIZE:-an unknown amount}, and $free MiB are free.
 The option minFreeSpaceMb keeps $_deferred_MIN_FREE_SPACE_MB MiB free."
@@ -689,9 +732,9 @@ ask_user() {
   elif [ -n "$_deferred_DOWNLOAD_SIZE" ]; then
     details="$_deferred_DOWNLOAD_SIZE"
   fi
-  question="Download $(public_name_in_text) ($details)?"
+  question="Download $(public_name_in_text) ($details)$_deferred_OVER_METERED?"
   if [ -t 0 ] && has_terminal; then
-    printf 'Download %s (%s)? [y/N] ' "$_deferred_PNAME" "$details" >&2
+    printf 'Download %s (%s)%s? [y/N] ' "$_deferred_PNAME" "$details" "$_deferred_OVER_METERED" >&2
     read -r answer || answer=""
     case "$answer" in
       [yY] | [yY][eE][sS]) return 0 ;;
@@ -702,11 +745,27 @@ ask_user() {
   elif command -v kdialog >/dev/null 2>&1; then
     run_child unlocked kdialog --title "Download" --yesno "<qt>$question</qt>" >/dev/null 2>&1 && return 0
   else
-    die "{app} was not downloaded: there is no way to ask for confirmation." \
+    _deferred_CODE="cannot-ask"
+    die "{app} was not downloaded: ${_deferred_OVER_METERED:+this connection is metered, and }there is no way to ask for confirmation." \
       "Start it from a terminal, or install zenity or kdialog."
   fi
   say "deferred-apps: $_deferred_PNAME was not downloaded, as you asked"
+  record_result "declined"
   exit 1
+}
+
+# With confirmDownload = "metered": does NetworkManager say (1) or guess (3) that the
+# connection is metered? Without an answer, it is not. busctl is part of systemd. It
+# does not start NetworkManager if that is off.
+is_metered() {
+  local answer
+  if [ "$_deferred_CONFIRM_DOWNLOAD" != "metered" ] || ! command -v busctl >/dev/null 2>&1; then
+    return 1
+  fi
+  answer=$(unlocked timeout 3 busctl --system --auto-start=no --timeout=2 get-property \
+    org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+    org.freedesktop.NetworkManager Metered 2>/dev/null </dev/null) || return 1
+  [ "$answer" = "u 1" ] || [ "$answer" = "u 3" ]
 }
 
 # Everything that has to happen before Nix may download something
@@ -714,16 +773,27 @@ ask_user() {
 # The mode defines look_up_size. It sets _deferred_DOWNLOAD_SIZE,
 # _deferred_UNPACKED_SIZE and _deferred_WILL_BUILD.
 prepare_download() {
-  [ "$_deferred_OFFLINE" != "1" ] ||
+  local _deferred_ask=""
+  if [ "$_deferred_OFFLINE" = "1" ]; then
+    _deferred_CODE="offline"
     die "{app} is not downloaded yet, and offline mode is on."
-  run_pre_download_check
+  fi
 
-  if [ "$_deferred_CONFIRM_DOWNLOAD" = "ask" ] || [ "$_deferred_MIN_FREE_SPACE_MB" -gt 0 ]; then
+  if [ "$_deferred_CONFIRM_DOWNLOAD" = "ask" ]; then
+    _deferred_ask=1
+  elif is_metered; then
+    _deferred_ask=1
+    _deferred_OVER_METERED=" over this metered connection"
+  fi
+  if [ -n "$_deferred_ask" ] || [ "$_deferred_MIN_FREE_SPACE_MB" -gt 0 ]; then
     look_up_size
     check_free_space
   fi
-  if [ "$_deferred_CONFIRM_DOWNLOAD" = "ask" ]; then
+  if [ -n "$_deferred_ask" ]; then
+    note_progress question
+    record_result "asking"
     ask_user
+    record_result "unfinished"
     SECONDS=0 # for ask_to_open: the time since the user did something
   fi
   announce_download
@@ -737,7 +807,9 @@ announce_download() {
   else
     notify normal "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
   fi
+  note_progress download
 }
+_deferred_OVER_METERED="" # words for the question
 _deferred_DOWNLOAD_SIZE=""
 _deferred_UNPACKED_SIZE=""
 _deferred_WILL_BUILD=""
@@ -829,6 +901,7 @@ split_messages() {
 }
 
 blame_server() {
+  _deferred_CODE="server-error"
   _deferred_CAUSE="the download was interrupted, or the server reported an error."
   _deferred_ADVICE="Try again, or later if the server has a problem."
 }
@@ -839,16 +912,20 @@ blame_server() {
 # Usage: explain_answer <messages>
 explain_answer() {
   if [[ $1 =~ "certificate has expired"|"certificate is not yet valid" ]]; then
+    _deferred_CODE="certificate"
     _deferred_CAUSE="the certificate of the server is not valid today."
     printf -v _deferred_ADVICE '%s\n%s %(%Y-%m-%d %H:%M)T.' \
       "Often the clock of this computer is wrong. If it is right, try again later." "It says" -1
   elif [[ $1 =~ "SSL peer certificate"|"SSL certificate problem"|"NAR info file ".*" is corrupt: expecting" ]]; then
+    _deferred_CODE="intercepted"
     _deferred_CAUSE="something else seems to answer in place of the server."
     _deferred_ADVICE="Often this is the login page of a Wi-Fi network, or the proxy of a company.
 Open any web page, log in if it asks you to, and try again."
   elif [[ $1 =~ "HTTP error 407"|"response 407" ]]; then
+    _deferred_CODE="proxy-login"
     _deferred_CAUSE="the proxy of this network wants a login."
   elif [[ $1 =~ "HTTP error 401" ]]; then
+    _deferred_CODE="login"
     _deferred_CAUSE="the server wants a login."
     if [[ $1 =~ $_deferred_CACHE_FILE": HTTP error 401" ]]; then
       _deferred_ADVICE="This is a private binary cache. Nix takes the password from its netrc-file."
@@ -856,6 +933,7 @@ Open any web page, log in if it asks you to, and try again."
       _deferred_ADVICE="GitHub refused the token in the access-tokens setting of Nix. It may have expired."
     fi
   elif [[ $1 =~ "HTTP error 429" ]]; then
+    _deferred_CODE="too-many-requests"
     _deferred_CAUSE="the server got too many requests from this network."
     _deferred_ADVICE="Wait some minutes and try again."
   else
@@ -866,36 +944,45 @@ Open any web page, log in if it asks you to, and try again."
 # Find the reason in the messages of Nix
 #
 # Usage: explain_failure <messages>
-# Results: _deferred_CAUSE (short), _deferred_ADVICE (for stderr and the log)
+# Results: _deferred_CAUSE (short), _deferred_CODE (the same as one word),
+# _deferred_ADVICE (for stderr and the log)
 explain_failure() {
   _deferred_ADVICE=""
   split_messages "$1"
   if ! command -v nix-store >/dev/null 2>&1; then
+    _deferred_CODE="no-nix"
     _deferred_CAUSE="Nix was not found in PATH."
   elif [[ $1 =~ cannot\ connect\ to\ socket|not\ allowed\ to\ connect|cannot\ open\ connection\ to\ remote ]]; then
     if in_sandbox; then
+      _deferred_CODE="sandbox"
       _deferred_CAUSE="it runs inside a sandbox that cannot reach Nix."
       _deferred_ADVICE="Start it once outside the sandbox to download it."
     elif [[ $1 =~ "ermission denied"|"not allowed to connect" ]]; then
+      _deferred_CODE="nix-refused"
       _deferred_CAUSE="the Nix daemon refused this user."
       _deferred_ADVICE="Ask the administrator to download it, or to allow this user to use Nix
 (nix.settings.allowed-users on NixOS).
 $(selinux_hint)"
     else
+      _deferred_CODE="no-daemon"
       _deferred_CAUSE="the Nix daemon is not running."
     fi
   elif [[ $1 =~ "No space left on device"|"Disk quota exceeded"|"disk is full" ]]; then
+    _deferred_CODE="disk-full"
     _deferred_CAUSE="the disk is full."
     _deferred_ADVICE="Free some space on the disk that Nix names above. If it is the one with
 the Nix store, this helps: nix-collect-garbage"
   # Also if the source code for a build could not be downloaded
   elif [[ $_deferred_ERRORS =~ $_deferred_NETWORK_ERROR ]]; then
+    _deferred_CODE="no-network"
     _deferred_CAUSE="no network connection to the server."
   elif [[ $_deferred_ERRORS == *"hash mismatch in fixed-output derivation"* ]]; then
+    _deferred_CODE="file-replaced"
     _deferred_CAUSE="a file that it needs is not the expected one. Usually its maker has replaced it."
     _deferred_ADVICE="Trying again rarely helps. A newer nixpkgs usually knows the new file: update
 it and rebuild. If this network has a login page, log in first and try again."
   elif [ -n "$_deferred_GONE" ] && [[ $_deferred_ERRORS =~ $_deferred_BUILD_FAILED ]]; then
+    _deferred_CODE="file-gone"
     _deferred_CAUSE="a file that it needs is no longer on the server of its maker."
     _deferred_ADVICE="Trying again rarely helps. A newer nixpkgs usually has a version that can still
 be downloaded: update it and rebuild."
@@ -904,25 +991,32 @@ be downloaded: update it and rebuild."
   elif [[ $_deferred_ERRORS =~ $_deferred_INTERRUPTED ]]; then
     blame_server
   elif [[ $_deferred_ERRORS =~ $_deferred_DAMAGED ]]; then
+    _deferred_CODE="damaged"
     _deferred_CAUSE="the downloaded data is damaged."
     _deferred_ADVICE="Try again. If that does not help, the copy in the binary cache is damaged."
   elif [[ $_deferred_ERRORS =~ "lacks a signature"|"lacks a valid signature"|"not signed by" ]]; then
+    _deferred_CODE="signature"
     _deferred_CAUSE="its signature is not trusted."
   elif [[ $_deferred_ERRORS =~ $_deferred_BUILD_FAILED ]]; then
     if [[ $_deferred_WARNINGS == *"$_deferred_NO_NETWORK"* ]]; then
+      _deferred_CODE="no-network"
       _deferred_CAUSE="no network connection, and it could not be built here."
     else
+      _deferred_CODE="build-failed"
       _deferred_CAUSE="it could not be built."
     fi
     _deferred_ADVICE="${_deferred_UNREACHABLE:+These servers could not be reached, they may have it: $_deferred_UNREACHABLE}"
   elif [[ $_deferred_ERRORS =~ $_deferred_CACHE_MISS ]]; then
     if [[ $_deferred_WARNINGS =~ "lacks a valid signature"|"not signed by" ]]; then
+      _deferred_CODE="signature"
       _deferred_CAUSE="its signature is not trusted."
     elif [ -n "$_deferred_UNREACHABLE" ] && [ -z "$_deferred_DOWNLOAD_SIZE" ]; then
+      _deferred_CODE="caches-unreachable"
       _deferred_CAUSE="no binary cache that could be reached has it. No connection to: $_deferred_UNREACHABLE"
       _deferred_ADVICE="Try again when the connection works. If that does not help:
 $(cache_advice)"
     elif [[ $_deferred_WARNINGS =~ $_deferred_NETWORK_ERROR|$_deferred_NO_NETWORK ]]; then
+      _deferred_CODE="no-network"
       _deferred_CAUSE="no network connection to the server."
     elif explain_answer "$_deferred_WARNINGS"; then
       :
@@ -930,15 +1024,19 @@ $(cache_advice)"
       blame_server
     # If Nix knows the size, a cache has the package
     elif [ -n "$_deferred_UNEXPLAINED$_deferred_DOWNLOAD_SIZE" ]; then
+      _deferred_CODE="nix-error"
       _deferred_CAUSE="Nix reported an error."
     else
+      _deferred_CODE="not-in-cache"
       _deferred_CAUSE="it is not in any binary cache."
       _deferred_ADVICE=$(cache_advice)
     fi
   # Nothing else explains it
   elif [[ $_deferred_WARNINGS =~ $_deferred_NETWORK_ERROR|$_deferred_NO_NETWORK ]]; then
+    _deferred_CODE="no-network"
     _deferred_CAUSE="no network connection to the server."
   else
+    _deferred_CODE="nix-error"
     _deferred_CAUSE="Nix reported an error."
   fi
 }
@@ -972,6 +1070,7 @@ run_app() {
 
   if [ ! -e "$_deferred_program" ]; then
     _deferred_programs=$(cd "${_deferred_program%/*}" 2>/dev/null && echo *) || _deferred_programs="none"
+    _deferred_CODE="no-executable"
     die "{app} lacks the configured executable. Set the 'exe' option to the right name." \
       "Missing: $_deferred_program
 Available: $_deferred_programs"
@@ -979,7 +1078,9 @@ Available: $_deferred_programs"
 
   clear_progress
   [ "$_deferred_OPEN_AFTER_DOWNLOAD" != "ask" ] || ask_to_open
+  note_progress opens
   release_lock
+  record_start
   trap - HUP INT TERM EXIT
   # Try it even if it looks forbidden, so that the refusal is logged
   shopt -s execfail
@@ -989,15 +1090,18 @@ Available: $_deferred_programs"
   set -e
   # Some versions of bash return 126 for both reasons
   if [ "$_deferred_status" = 127 ] || { [ -r "$_deferred_program" ] && lacks_interpreter "$_deferred_program"; }; then
+    _deferred_CODE="missing-file"
     die "{app} is downloaded, but a file that it needs to start is missing." \
       "Not started: $_deferred_program
 The program named in its first line, or its dynamic loader, does not exist." "$_deferred_status"
   elif [ -x "$_deferred_program" ]; then
+    _deferred_CODE="not-startable"
     die "{app} is downloaded, but this system could not start it." \
       "Not started: $_deferred_program
 It may be made for another kind of processor, or a security policy refused it.
 $(selinux_hint)" "$_deferred_status"
   fi
+  _deferred_CODE="not-allowed"
   die "{app} is downloaded, but this session may not run it." \
     "Refused: $_deferred_program
 $(selinux_hint)" "$_deferred_status"
@@ -1006,4 +1110,4 @@ $(selinux_hint)" "$_deferred_status"
 trap 'stop_launch HUP' HUP
 trap 'stop_launch INT' INT
 trap 'stop_launch TERM' TERM
-trap remove_temp_roots EXIT
+trap clean_up EXIT

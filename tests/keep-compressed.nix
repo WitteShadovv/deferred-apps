@@ -55,6 +55,14 @@ let
   update = mkPart "update" library;
   system = mkPart "system" base;
   later = mkPart "later" "";
+  # Those of ../modules/keep-compressed.nix, except for systemd-notify
+  servicePackages = [
+    pkgs.nix
+    pkgs.coreutils
+    pkgs.curl
+    pkgs.gawk
+    pkgs.gnused
+  ];
 
   installed = lib.head (
     lib.splitString " " basic.systemd.services.${service}.serviceConfig.ExecStart
@@ -192,7 +200,8 @@ in
           cat ${../wrappers/keep-compressed.sh}
         } > run
         attempt() {
-          bash run > output 2>&1 || fail "the script must not fail"
+          # With no other programs than the service has
+          PATH=${lib.makeBinPath servicePackages} "$BASH" run > output 2>&1 || fail "the script must not fail"
           # In every state: an app that is ready has all its archives and roots
           for marker in kept/ready/*; do
             [ -e "$marker" ] || continue

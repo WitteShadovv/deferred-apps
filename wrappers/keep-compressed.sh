@@ -257,7 +257,7 @@ paths_of() {
 correct_size() {
   local info="$WORK/$1.narinfo"
   {
-    grep -v '^FileSize:' "$info"
+    sed '/^FileSize:/d' "$info"
     echo "FileSize: $(size_of "$WORK/nar/$1.nar")"
   } >"$WORK/$1.new"
   mv -fT -- "$WORK/$1.new" "$info"

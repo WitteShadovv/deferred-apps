@@ -340,7 +340,6 @@ in
       && warned [ launcher ] packages == null
       && warned [ repackaged ] packages == null
       # On purpose
-      && warned [ app ] (packages // { preload = [ "tool" ]; }) == null
       && warned [ app ] { extraApps.tool-unstable.package = tool "tool" "2.0"; } == null
       && warned [ (pkgs.writeShellScriptBin "tool" "exec tool --quiet") ] packages == null
       &&
@@ -411,8 +410,6 @@ in
     let
       quiet = {
         showNotification = false;
-        notificationTitle = "Global title";
-        notificationBody = "Global body";
         apps = [ "hello" ];
       };
       script = scriptOf quiet;
@@ -421,18 +418,13 @@ in
         // {
           extraApps.hello = {
             showNotification = true;
-            notificationTitle = "Own title";
           };
         }
       );
     in
     mkCheck "app-set-notifications" (
       lib.hasInfix ''SHOW_NOTIFICATION="0"'' script
-      && lib.hasInfix ''NOTIFICATION_TITLE="Global title"'' script
-      && lib.hasInfix ''NOTIFICATION_BODY="Global body"'' script
       && lib.hasInfix ''SHOW_NOTIFICATION="1"'' overridden
-      && lib.hasInfix ''NOTIFICATION_TITLE="Own title"'' overridden
-      && lib.hasInfix ''NOTIFICATION_BODY="Global body"'' overridden
       && lib.hasInfix ''SHOW_NOTIFICATION="1"'' (scriptOf {
         apps = [ "hello" ];
       })
@@ -446,8 +438,6 @@ in
   app-set-download-options =
     let
       global = {
-        offline = true;
-        preDownloadCheck = "global-check";
         confirmDownload = "ask";
         minFreeSpaceMb = 100;
         notificationDetail = "generic";
@@ -458,15 +448,11 @@ in
     in
     mkCheck "app-set-download-options" (
       has (scriptOf apps) [
-        ''OFFLINE="0"''
-        ''PRE_DOWNLOAD_CHECK=""''
         ''CONFIRM_DOWNLOAD="never"''
         ''MIN_FREE_SPACE_MB="0"''
         ''NOTIFICATION_DETAIL="full"''
       ]
       && has (scriptOf (apps // global // { extraApps.hello = { }; })) [
-        ''OFFLINE="1"''
-        ''PRE_DOWNLOAD_CHECK="global-check"''
         ''CONFIRM_DOWNLOAD="ask"''
         ''MIN_FREE_SPACE_MB="100"''
         ''NOTIFICATION_DETAIL="generic"''
@@ -478,8 +464,6 @@ in
             // global
             // {
               extraApps.hello = {
-                offline = false;
-                preDownloadCheck = "";
                 confirmDownload = "never";
                 minFreeSpaceMb = 0;
                 notificationDetail = "full";
@@ -487,8 +471,6 @@ in
             }
           ))
           [
-            ''OFFLINE="0"''
-            ''PRE_DOWNLOAD_CHECK=""''
             ''CONFIRM_DOWNLOAD="never"''
             ''MIN_FREE_SPACE_MB="0"''
             ''NOTIFICATION_DETAIL="full"''
@@ -628,7 +610,6 @@ in
         module:
         lib.hasInfix "ask_to_open()" (scriptOf module)
         && lib.hasInfix "\n_deferred_OPEN_AFTER_DOWNLOAD=\"ask\"\n" (scriptOf module);
-      has = module: line: lib.hasInfix "\n_deferred_OPEN_AFTER_DOWNLOAD_${line}\n" (scriptOf module);
     in
     mkCheck "app-set-open-after-download" (
       !asks packages
@@ -637,15 +618,8 @@ in
       && asks (packages // { extraApps.hello = ask; })
       && !asks (packages // ask // { extraApps.hello.openAfterDownload = "always"; })
       && !asks (ask // { cliPackages = [ pkgs.hello ]; })
-      && has (packages // ask) ''THRESHOLD="45"''
-      && has (
-        packages
-        // ask
-        // {
-          openAfterDownloadThreshold = 10;
-          extraApps.hello.openAfterDownloadThreshold = 90;
-        }
-      ) ''THRESHOLD="90"''
+      # As the documentation says
+      && lib.hasInfix "\n_deferred_LONG_DOWNLOAD=45 " (scriptOf (packages // ask))
     );
 
   # ===========================================================================
@@ -682,42 +656,204 @@ in
     );
 
   # ===========================================================================
-  # PRELOAD
-  # ===========================================================================
-
-  app-set-preload-errors = mkCheck "app-set-preload-errors" (
-    # Not an app
-    fails [ { preload = [ "hello" ]; } ]
-    # Only known by name
-    && fails [
-      {
-        apps = [ "hello" ];
-        preload = [ "hello" ];
-      }
-    ]
-  );
-
-  # Only the preloaded package is in the closure of the profile
-  app-set-preload-closure =
-    mkClosureCheck "app-set-preload-closure"
-      (pkgs.buildEnv {
-        name = "preload-profile";
-        paths = lib.filter (pkg: lib.hasPrefix "deferred-" pkg.name) (packagesOf [
+  # LAUNCHERS FOR OTHER PARTS OF THE CONFIGURATION
+  # ====================================================================
+  app-set-launchers =
+    let
+      launchersOf = modules: (evalApps modules).config.programs.deferredApps.launchers;
+      modules = [
+        {
+          packages = [ pkgs.hello ];
+          cliPackages = [ pkgs.jq ];
+          apps = [ "tree" ];
+          extraApps = {
+            hidden = {
+              package = pkgs.cowsay;
+              createTerminalCommand = false;
+              desktopId = "org.example.Hidden";
+            };
+            Mixed = {
+              package = pkgs.hello;
+              exe = "Mixed-Case";
+            };
+          };
+        }
+      ];
+      launchers = launchersOf modules;
+      installed = lib.listToAttrs (
+        map (launcher: lib.nameValuePair launcher.deferred.name launcher) (wrappersOf modules)
+      );
+      withoutHidden = lib.filterAttrs (name: _: name != "hidden");
+    in
+    assert
+      lib.attrNames launchers == [
+        "Mixed"
+        "hello"
+        "hidden"
+        "jq"
+        "tree"
+      ];
+    # The same ones as in the profile, if they have a terminal command
+    assert
+      lib.mapAttrs (_: launcher: launcher.outPath) (withoutHidden launchers)
+      == lib.mapAttrs (_: launcher: launcher.outPath) (withoutHidden installed);
+    assert launchers.hidden.deferred == installed.hidden.deferred;
+    # One broken app does not break the others
+    assert
+      lib.getExe
+        (launchersOf [
           {
-            packages = [
-              pkgs.hello
-              pkgs.cowsay
-            ];
-            preload = [ "hello" ];
+            packages = [ pkgs.hello ];
+            extraApps.broken = {
+              package = pkgs.hello;
+              exe = "broken";
+              description = throw "broken";
+            };
           }
-        ]);
-      })
+        ]).hello == lib.getExe launchers.hello;
+    # The module does not have to be enabled
+    assert
+      lib.getExe
+        (evalHomeModule {
+          programs.deferredApps.packages = [ pkgs.hello ];
+        }).config.programs.deferredApps.launchers.hello == lib.getExe launchers.hello;
+    # Read-only
+    assert
+      !(builtins.tryEval (lib.attrNames (launchersOf (modules ++ [ { launchers = { }; } ])))).success;
+    pkgs.runCommand "check-app-set-launchers" { } ''
+      fail() { echo "FAIL: $1"; exit 1; }
+      check() {
+        [ -x "$2" ] || fail "$1: no program $2"
+        [ "$(basename "$(readlink -f "$2")")" = "deferred-$1" ] || fail "$1: $2 is not its launcher"
+      }
+      ${lib.concatStrings (
+        lib.mapAttrsToList (name: launcher: ''
+          check ${name} ${lib.getExe launcher}
+        '') launchers
+      )}
+      [ ! -e ${installed.hidden}/bin ] || fail "the installed launcher has a terminal command"
+      [ -f ${launchers.hidden}/share/applications/${launchers.hidden.deferred.desktopId} ] ||
+        fail "no desktop file"
+      # Up to the point where it needs Nix, which is not here
+      if ${lib.getExe launchers.hidden} 2>log; then fail "started without Nix"; fi
+      grep -q "Nix was not found" log || { cat log; fail "the launcher does not run"; }
+      touch $out
+    '';
+
+  app-set-launchers-closure =
+    let
+      launchers =
+        (evalApps [
+          {
+            packages = [ pkgs.hello ];
+            extraApps.cow = {
+              package = pkgs.cowsay;
+              createTerminalCommand = false;
+            };
+          }
+        ]).config.programs.deferredApps.launchers;
+      plain = builtins.unsafeDiscardStringContext;
+    in
+    mkClosureCheck "app-set-launchers-closure"
+      (pkgs.writeText "autostart" ''
+        ${lib.getExe launchers.hello}
+        ${lib.getExe launchers.cow}
+      '')
       {
-        requiredPatterns = [ "^${pkgs.hello}$" ];
+        requiredPatterns = [
+          "/[0-9a-z]+-deferred-hello"
+          "/[0-9a-z]+-deferred-cow"
+        ];
         forbiddenPatterns = [
-          "^${builtins.unsafeDiscardStringContext pkgs.cowsay.outPath}$"
+          "^${plain pkgs.hello.outPath}$"
+          "^${plain pkgs.cowsay.outPath}$"
           "papirus"
           "\\.drv$"
         ];
       };
+
+  # Documentation must not depend on the configured apps
+  app-set-launchers-documentation =
+    let
+      docs = pkgs.nixosOptionsDoc {
+        options.programs.deferredApps =
+          (evalApps [ { apps = [ "does-not-exist" ]; } ]).options.programs.deferredApps;
+      };
+      entry = docs.optionsNix."programs.deferredApps.launchers";
+    in
+    mkCheck "app-set-launchers-documentation" (
+      entry.readOnly
+      && entry.default._type == "literalMD"
+      && lib.isString (builtins.unsafeDiscardStringContext (builtins.toJSON docs.optionsNix))
+    );
+
+  # The expression from docs/options.md for Home Manager, which has no system.build
+  app-set-all-packages-expression =
+    let
+      inherit
+        ((evalApps [
+          {
+            packages = [ pkgs.hello ];
+            apps = [ "tree" ];
+            extraApps.cow = {
+              package = pkgs.cowsay;
+              createTerminalCommand = false;
+            };
+          }
+        ]).config.programs.deferredApps
+        )
+        launchers
+        ;
+      withPackage = lib.filterAttrs (_: app: app.deferred.package != null) launchers;
+      all = pkgs.linkFarm "my-deferred-apps" (
+        lib.mapAttrs (_: app: lib.getBin app.deferred.package) withPackage
+      );
+    in
+    pkgs.runCommand "check-app-set-all-packages-expression" { } ''
+      [ "$(ls ${all} | tr '\n' ' ')" = "cow hello " ] || { ls ${all}; exit 1; }
+      [ -x ${all}/hello/bin/hello ] && [ -x ${all}/cow/bin/cowsay ]
+      touch $out
+    '';
+
+  # ===========================================================================
+  # REMOVED OPTIONS
+  # ===========================================================================
+
+  # A rebuild stops and names what to do instead, whatever the value is
+  app-set-removed-options =
+    let
+      removed = import ../lib/removed-options.nix { inherit lib; };
+      hello.packages = [ pkgs.hello ];
+      stops =
+        name: advice: module: option: messagesOf:
+        let
+          messages = messagesOf (evalApps [ (hello // module) ]);
+        in
+        fails [ (hello // module) ]
+        && lib.length messages == 1
+        && lib.hasPrefix "The option `programs.deferredApps.${option}${name}` was removed. " (
+          lib.head messages
+        )
+        && lib.hasInfix advice (lib.head messages);
+      global =
+        name: value: advice:
+        stops name advice { ${name} = value; } "" (
+          eval: removed.messages "programs.deferredApps." eval.options.programs.deferredApps
+        );
+      both =
+        name: value: advice:
+        global name value advice
+        && stops name advice { extraApps.hello.${name} = value; } "extraApps.hello." (
+          eval: eval.config.programs.deferredApps.extraApps.hello.removedOptionMessages
+        );
+    in
+    mkCheck "app-set-removed-options" (
+      !fails [ (hello // { extraApps.hello = { }; }) ]
+      && global "preload" [ "hello" ] "deferred-apps fetch NAME"
+      && both "notificationTitle" "Loading {app}" "showNotification"
+      && both "notificationBody" "Loading {app}" "showNotification"
+      && both "preDownloadCheck" "true" "confirmDownload"
+      && both "offline" false "DEFERRED_APPS_OFFLINE=1"
+      && both "openAfterDownloadThreshold" 10 "45 seconds"
+    );
 }
