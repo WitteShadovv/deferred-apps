@@ -166,6 +166,7 @@ notify() {
       ${_deferred_NOTIFICATION_ID:+--replace-id="$_deferred_NOTIFICATION_ID"} \
       -- "$title" "$body" 2>/dev/null </dev/null) || status=$?
     if [ "$status" = 0 ]; then
+      note_notification "$_deferred_NOTIFICATION_ID"
       return 0
     fi
     _deferred_NOTIFICATION_ID=""
@@ -529,6 +530,7 @@ _deferred_PROGRESS_PAUSE=2 # seconds between two updates of the notification
 update_status() {
   local -a bar=(--hint=int:value:"$_deferred_PERCENT")
   _deferred_LAST_UPDATE=$SECONDS
+  ! is_answering || return 0
   # Xfce shows a bar instead of the text, as for the volume
   case "${XDG_CURRENT_DESKTOP:-}" in *[Xx][Ff][Cc][Ee]*) bar=() ;; esac
   update_notification low "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"$'\n'"$1" "${bar[@]}"

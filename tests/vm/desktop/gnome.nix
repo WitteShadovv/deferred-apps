@@ -23,10 +23,14 @@ pkgs.testers.runNixOSTest {
     # Covers the screen after the first login
     environment.gnome.excludePackages = [ pkgs.gnome-tour ];
 
-    systemd.user.services."org.gnome.Shell@".serviceConfig.ExecStart = [
-      ""
-      "${pkgs.gnome-shell}/bin/gnome-shell --unsafe-mode"
-    ];
+    systemd.user.services."org.gnome.Shell@" = {
+      # The one of the session. Otherwise the launchers do not find Nix.
+      enableDefaultPath = false;
+      serviceConfig.ExecStart = [
+        ""
+        "${pkgs.gnome-shell}/bin/gnome-shell --unsafe-mode"
+      ];
+    };
   };
 
   testScript = ''

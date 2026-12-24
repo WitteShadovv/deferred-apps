@@ -2388,6 +2388,46 @@ in
     launched ""
   '';
 
+  # GNOME shows one popup at a time, and the progress renews its own. So the progress
+  # leaves the screen to the answer for a while.
+  wrapper-click-popup = mkClickCheck "wrapper-click-popup" { } ''
+    start_server
+    for step in 600 700 800; do
+      echo '@nix {"action":"result","fields":['$step',1000,0,0],"id":21,"type":105}'
+      echo "until $PWD/go$step"
+    done >> log
+    start_first
+    eventually grep -q "Starting Fake" "$NOTIFICATIONS"
+    progress=$(sed -n 's/^notify \([0-9]*\) .*Starting.*/\1/p' "$NOTIFICATIONS" | tail -n 1)
+    click_again
+    answered
+    stop_button
+    closed=$(grep -nx "close $progress" "$NOTIFICATIONS" | head -n 1 | cut -d: -f1)
+    [ -n "$closed" ] && [ "$closed" -lt "$(grep -n "actions=stop" "$NOTIFICATIONS" | cut -d: -f1)" ] ||
+      fail "the progress is still on the screen"
+
+    # The updates are at least two seconds apart
+    sleep 2.1
+    go
+    eventually grep -qx 60 "$DOWNLOAD"
+    sleep 0.5
+    ! grep -q "60% done, " "$NOTIFICATIONS" || fail "covers the answer"
+
+    # Later, the progress is back, and the answer stays
+    touch -d "1 minute ago" "''${DOWNLOAD%.download}.notice"
+    sleep 2.1
+    touch go600
+    eventually grep -q "70% done, " "$NOTIFICATIONS"
+    ! grep -qx "close $id" "$NOTIFICATIONS" || fail "the Stop button is gone"
+
+    touch go700 go800
+    end_first
+    [ "$first_status" = 0 ] || fail "first click: $first_status"
+    [ ! -e "''${DOWNLOAD%.download}.shown" ] || fail "left a file behind"
+    eventually grep -qx "close $id" "$NOTIFICATIONS"
+    nothing_running
+  '';
+
   # Everything but a plain click on the menu entry waits, and then starts the app
   wrapper-click-waits = mkClickCheck "wrapper-click-waits" { } ''
     start_server
