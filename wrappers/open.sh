@@ -19,20 +19,21 @@ _deferred_QUESTION_TIMEOUT=1800
 # Runs in the background and writes to the pipe. SIGTERM withdraws the question.
 # shellcheck disable=SC2329 # called by ask_to_open
 show_question() {
-  local name pid
+  local title pid
   local -a options=(--urgency=normal --expire-time=0 --action=default=Open --action=open=Open)
   release_lock
   # Not transient with generic texts, unlike other notifications: GNOME would close it
   # after some seconds
-  name=$(public_name)
+  title="An application is ready"
   if [ "$_deferred_NOTIFICATION_DETAIL" != "generic" ]; then
+    title="$_deferred_PNAME is ready"
     options+=(--app-name="Deferred Apps" --icon="$_deferred_ICON")
   fi
   # Nix does not collect a store path that is in the environment of a process.
   # On SIGINT, notify-send closes the notification.
   env --default-signal=INT "_deferred_IN_USE=${_deferred_OUT_PATHS[*]}" \
     notify-send "${options[@]}" --id-fd=3 --selected-action-fd=3 --activation-token-fd=3 \
-    -- "$name is ready" "Open it when it suits you." 3>&1 >/dev/null &
+    -- "$title" "Open it when it suits you." 3>&1 >/dev/null &
   pid=$!
   trap 'kill -INT "$pid"' TERM
   if wait "$pid"; then echo closed; else echo failed; fi
@@ -49,7 +50,8 @@ ask_to_open() {
 
   # A launch has the lock if the app was missing
   if [ -z "$_deferred_LOCK_FD" ] || [ "$SECONDS" -le "$_deferred_OPEN_AFTER_DOWNLOAD_THRESHOLD" ] ||
-    [ -t 0 ] || [ -t 1 ] || has_terminal || ! notifications_enabled ||
+    { { [ -t 0 ] || [ -t 1 ] || has_terminal; } && has_visible_terminal; } ||
+    ! notifications_enabled ||
     ! mkfifo -m 600 -- "$pipe.$$" 2>/dev/null; then
     return 0
   fi
@@ -57,10 +59,9 @@ ask_to_open() {
   exec {fd}<>"$pipe.$$"
   mv -fT -- "$pipe.$$" "$pipe" || true
 
-  # The question is a new notification. Some desktops show no popup for one that is
-  # replaced (Plasma), or do not say when it was closed (GNOME).
-  update_notification low "{app} is downloaded" "" --expire-time=1
-  _deferred_NOTIFICATION_ID=""
+  # Another reason for a new notification: GNOME does not say when a replaced one was
+  # closed
+  retire_notification "{app} is downloaded"
   show_question 1>&"$fd" 2>/dev/null </dev/null &
   _deferred_CHILD=$!
   while IFS= read -r -t "$patience" -u "$fd" answer || answer=timeout; do
@@ -74,7 +75,7 @@ ask_to_open() {
     open | default) IFS= read -r -t 1 -u "$fd" token || token="" ;;
     # Only a question that is on the screen can be withdrawn
     opened) [ -n "$id" ] || IFS= read -r -t 1 -u "$fd" id || true ;;
-    timeout) if [ -n "$id" ]; then answer=closed; else answer=failed; fi ;;
+    timeout) if [ -n "$id" ]; then answer=unanswered; else answer=failed; fi ;;
   esac
   # The pipe with this name can be the one of the newer launch
   [ "$answer" = "opened" ] || rm -f -- "$pipe"
@@ -85,7 +86,11 @@ ask_to_open() {
 
   case "$answer" in
     opened) exit 0 ;;
-    closed)
+    closed | unanswered)
+      if [ "$answer" = "unanswered" ]; then
+        # The question disappears. Whoever comes back later should know the result.
+        notify normal "Download finished: {app}" "Start it again when you need it."
+      fi
       say "deferred-apps: $_deferred_PNAME is downloaded, but was not opened"
       exit 1
       ;;

@@ -170,11 +170,13 @@ in
 if drvPath != null then
   {
     build = buildOf replaced;
+    original = buildOf machine;
     machine = replaced; # For the tests
   }
 else
   {
     build = buildOf machine;
+    original = buildOf machine;
     packages = lib.concatMap (
       place:
       map

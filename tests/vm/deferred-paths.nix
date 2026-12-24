@@ -268,11 +268,20 @@ pkgs.testers.runNixOSTest {
         forget()
         pause_cache()
         read_in_background("sleep")
+        # After the error, programs try the next file, in this folder or another one
+        machine.succeed(
+            "(su - alice -c 'cat /deferred/docs/file /deferred/docs/sub/deep "
+            "/deferred/sdk/file /deferred/sdk/sub/deep' > /tmp/sleep-many 2>&1 &)"
+        )
+        machine.sleep(1)
         # Freezes all programs for a few seconds, instead of really sleeping
         machine.succeed("echo freezer > /sys/power/pm_test")
         machine.succeed("systemctl start systemd-suspend.service")
         machine.succeed("grep 'No such device' /tmp/sleep")
         machine.fail("dmesg | grep 'refusing to freeze'")
+        assert machine.succeed("grep -c 'No such device' /tmp/sleep-many").strip() == "4"
+        machine.wait_until_fails("test -e /run/deferred-apps-paths.sleeping")
+        machine.succeed("test -z \"$(systemctl --failed --no-legend 'deferred-paths-*')\"")
         resume_cache()
         machine.succeed(as_user("grep content /deferred/docs/file"))
 
@@ -300,6 +309,28 @@ pkgs.testers.runNixOSTest {
     with subtest("An update replaces a folder that is not in use at once"):
         switch("")
         assert "content of docs\n" == machine.succeed("cat /deferred/docs/file")
+
+    with subtest("Switches while a program reads the folder again and again"):
+        both = "nix-store --realise " + DOCS + " " + UPDATE + " --add-root /root/both"
+        machine.succeed(both + " >&2")
+        machine.succeed(
+            "systemd-run --unit=reader --uid=alice -p Environment=PATH=/run/current-system/sw/bin "
+            "/run/current-system/sw/bin/sh -c "
+            "'while :; do cat /deferred/docs/file || echo read-error; sleep 0.01; done'"
+        )
+        for round in range(8):
+            wanted, system = [(UPDATE, "/specialisation/updated"), (DOCS, "")][round % 2]
+            switch(system)
+            shown = machine.succeed("cat /deferred/docs/file").strip()
+            root = machine.succeed("readlink /run/deferred-apps-paths/docs/root").strip()
+            assert shown == f"content of {root.split('-vm-')[1]}", (shown, root)
+            assert root == wanted, (root, wanted)
+        # What is mounted survives a garbage collection
+        machine.succeed("rm /root/both*", "nix-collect-garbage >&2")
+        machine.succeed("grep 'content of docs' /deferred/docs/file")
+        machine.succeed("systemctl stop reader")
+        machine.fail("journalctl -o cat -u reader | grep -x read-error")
+        machine.succeed("systemctl is-active deferred-docs.automount")
 
     with subtest("A switch during a download delivers the new version"):
         forget()

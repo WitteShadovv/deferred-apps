@@ -1,8 +1,12 @@
 # keepFor: remove the GC roots of apps that were not started for some time.
 #
-# The date of the link is the only record: launchers renew it (`ensure_gc_root` in
+# The date of the link says when an app was started: launchers renew it (`ensure_gc_root` in
 # ../wrappers/common.sh), and the script made here removes links that are older than
 # the limit of their app. The next garbage collection then frees the package.
+#
+# Without keepFor, launchers do not renew the date. So the time of a link starts when
+# this script sees it for the first time: `keep-for` next to the directory of the links
+# lists the names that it looked after in the last run.
 #
 # Why this is no systemd-tmpfiles rule, which would look like the obvious way:
 #   - An age for a directory applies to everything in it, but apps can have
@@ -41,6 +45,17 @@
     in
     pkgs.writeShellScript "deferred-apps-keep-for" ''
       cd -- ${dir}/deferred-apps/gcroots 2>/dev/null || exit 0
+      declare -A known
+      if [ -f ../keep-for ]; then
+        while IFS= read -r name; do known["name $name"]=1; done < ../keep-for
+      fi
+      names=(${lib.escapeShellArgs (map (link: link.name) links)})
+      for name in "''${names[@]}"; do
+        if [ -L "$name" ] && [ -z "''${known["name $name"]:-}" ]; then
+          ${pkgs.coreutils}/bin/touch --no-dereference -- "$name" || exit
+        fi
+      done
+      printf '%s\n' "''${names[@]}" > ../keep-for
       # Only links into the Nix store with the names of these apps. -mmin is the age
       # of the link itself: find does not follow links.
       exec ${pkgs.findutils}/bin/find . -maxdepth 1 -type l -lname ${lib.escapeShellArg "${builtins.storeDir}/*"} \

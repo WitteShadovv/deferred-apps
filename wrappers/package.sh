@@ -90,6 +90,7 @@ main() {
     [ "$_deferred_UPDATES" != "background" ] || start_old_version "$@"
     take_lock
     if ! is_present "$_deferred_OUT_PATH"; then
+      [ "$_deferred_UPDATES" != "background" ] || name_download
       open_log
       prepare_download
       fetch
@@ -100,7 +101,8 @@ main() {
   fi
   ensure_gc_root "$_deferred_OUT_PATH"
   clean_temp_roots
-  [ "$_deferred_UPDATES" != "background" ] || remember_version
+  # Whatever is wrong with its files, the app can start
+  [ "$_deferred_UPDATES" != "background" ] || remember_version || true
 
   run_app "$_deferred_OUT_PATH/bin/$_deferred_EXE" "$@"
 }

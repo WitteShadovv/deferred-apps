@@ -117,7 +117,25 @@ in
       # gcRoot = true, and an app that is not in the configuration
       make jq "900 days"
       make other "900 days"
+      # An update that was downloaded behind the app
+      make tree-update "61 days"
+      mv "$roots/tree-update" "$roots/.update-tree"
+
+      # The links can be from the time before keepFor, when no launch renewed their
+      # date. So the time starts now.
+      cp -a "$roots" before
       "$script" > log
+      [ ! -s log ] || fail "removed links that it sees for the first time"
+      [ -z "$(find "$roots" -name "hello*" -mmin +60)" ] || fail "should start the time"
+      [ -n "$(find "$roots" -name jq -mmin +60)" ] || fail "changed the date of another app"
+      # Only an app that is new in the list
+      cp -a before/. "$roots"
+      sed -i '/^hello-2$/d' "$roots/../keep-for"
+      "$script" > log
+      [ -L "$roots/hello-2" ] && [ ! -L "$roots/hello" ] || fail "should look at each name"
+      cp -a before/. "$roots"
+      "$script" > log
+      [ ! -L "$roots/.update-tree" ] || fail "keeps an old update"
       left=$(cd "$roots" && echo *)
       [ "$left" = "cowsay-2 jq other tree tree-2" ] || fail "left: $left"
       grep -q hello log || fail "should say what it removed"
@@ -134,6 +152,7 @@ in
       mkdir -p data/deferred-apps
       mv "$roots" data/deferred-apps/gcroots
       roots="$PWD/data/deferred-apps/gcroots"
+      cp "$HOME/.local/share/deferred-apps/keep-for" data/deferred-apps/
       make hello "61 days"
       XDG_DATA_HOME="$PWD/data" "$script" > log
       [ ! -L "$roots/hello" ] || fail "does not follow XDG_DATA_HOME"

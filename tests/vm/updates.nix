@@ -191,10 +191,10 @@ pkgs.testers.runNixOSTest {
         click_starts("vm-demo", "1.0")
         machine.succeed(
             f"head -n 1 {NOTIFICATIONS} | grep -F -- '--urgency=normal' | "
-            "grep -F 'Vm Demo 1.0 is opening Version 2.0 is downloading. It opens next time.'"
+            "grep -F 'Old version opened: Vm Demo 1.0 The update to 2.0 is downloading. It opens next time.'"
         )
         wait_for_notification("The update of Vm Demo could not be downloaded You are still using 1.0.")
-        assert "update waiting" in state(), state()
+        assert "1.0 in use, update to 2.0 missing, the last download failed" in state(), state()
 
     with subtest("Nobody can be told: the old version does not start"):
         status, out = click("vm-demo", can_tell=False)
@@ -209,14 +209,14 @@ pkgs.testers.runNixOSTest {
         machine.succeed("systemctl kill --signal=STOP binary-cache.service")
         click_starts("vm-demo", "1.0")
         machine.wait_until_succeeds(f"pgrep -u alice -f 'nix-store --realise {NEW}'", timeout=30)
-        assert "update downloading" in state(), state()
+        assert "1.0 in use, update to 2.0 is downloading" in state(), state()
         click_starts("vm-demo", "1.0")
-        wait_for_notification("Version 2.0 is downloading. It opens next time.")
+        wait_for_notification("The update to 2.0 is downloading again. The last attempt failed: ")
         count = machine.succeed(f"pgrep -c -u alice -f 'nix-store --realise {NEW}'").strip()
         assert count == "1", count
         machine.succeed("pkill -KILL -u alice -f 'nix-store --realise|deferred-vm-demo|bin/vm-demo'")
         machine.succeed("systemctl kill --signal=CONT binary-cache.service")
-        assert "update waiting" in state(), state()
+        assert "1.0 in use, update to 2.0 missing" in state(), state()
         assert not is_valid(NEW)
 
     with subtest("The download survives the end of the app and of its terminal"):
@@ -224,7 +224,8 @@ pkgs.testers.runNixOSTest {
         out = machine.succeed(as_alice("script -qec vm-demo /dev/null"))
         lines = [line.strip() for line in out.splitlines() if line.strip()]
         assert lines == [
-            "deferred-apps: vm-demo 1.0 is opening. Version 2.0 is downloading. It opens next time.",
+            "deferred-apps: Old version opened: vm-demo 1.0. The update to 2.0 is downloading again. "
+            "The last attempt failed: Could not download vm-demo: no network connection to the server.",
             "this is vm-demo 1.0",
         ], out
         assert not is_valid(NEW)
@@ -233,13 +234,14 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_fails("pgrep -u alice -f bin/vm-demo", timeout=30)
 
     with subtest("Both versions are protected until the new one has started"):
-        machine.succeed("nix-collect-garbage")
+        machine.succeed("nix-collect-garbage", f"test -L {ROOTS}/.update-vm-demo")
         assert is_valid(OLD) and is_valid(NEW)
         cache("stop")
         click_starts("vm-demo", "2.0")
         machine.fail(f"test -e {NOTIFICATIONS}")
         machine.succeed("nix-collect-garbage")
         assert not is_valid(OLD) and is_valid(NEW)
+        machine.fail(f"test -L {ROOTS}/.update-vm-demo")
         assert "downloaded, protected for 59 more days" in state(), state()
 
     with subtest("Rollback: the newer version does not start in place of the older"):
@@ -257,6 +259,10 @@ pkgs.testers.runNixOSTest {
     with subtest("keepFor: the protection ends when the app was not used for 60 days"):
         machine.wait_until_succeeds(user_unit("is-active deferred-apps-keep-for.timer"), timeout=30)
         link = f"{ROOTS}/vm-demo"
+        # Links from the time before keepFor can have an old date
+        machine.succeed(f"rm -f {ROOTS}/../keep-for", f"touch -h -d '61 days ago' {link}")
+        machine.succeed(user_unit("start deferred-apps-keep-for.service"))
+        machine.succeed(f"test -L {link}")
         machine.succeed(f"touch -h -d '61 days ago' {ROOTS}/vm-silent")
         machine.succeed(f"touch -h -d '61 days ago' {link}")
         # A launch renews it

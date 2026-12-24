@@ -129,9 +129,13 @@ let
             options.programs.deferredApps = {
               enable = lib.mkEnableOption "it";
               packages = lib.mkOption { default = [ ]; type = lib.types.listOf lib.types.raw; };
+              keepDrv = lib.mkEnableOption "recipes";
             };
             config.environment.systemPackages =
-              map (p: good "deferred-''${lib.getName p}" [ "with-my-settings" ] null) config.programs.deferredApps.packages;
+              map (p: good "deferred-''${lib.getName p}" ([ "with-my-settings" ]
+                # The recipe as a file, without building it
+                ++ lib.optional config.programs.deferredApps.keepDrv (builtins.unsafeDiscardOutputDependency p.drvPath)
+              ) null) config.programs.deferredApps.packages;
           };
           evaluate = modules: lib.evalModules { modules = [ options { _module.args = { inherit pkgs; }; } ] ++ modules; };
           nixos = modules: evaluate modules // { inherit pkgs; };
@@ -152,6 +156,19 @@ let
               deferredApps
               { programs.deferredApps.enable = true; environment.systemPackages = [ fine acme ]; }
             ];
+            keep-drv = nixos [
+              deferredApps
+              {
+                programs.deferredApps = {
+                  enable = true;
+                  keepDrv = true;
+                  # Is a launcher already, and its source fails as well
+                  packages = [ (good "other-1.0" [ (bad "acme-src") ] "other") ];
+                };
+                environment.systemPackages = [ fine acme ];
+              }
+            ];
+            slow = system [ fine (good "slow-1.0" [ (make "slow-src" { } "echo > /build-started; read -t 60 < /go-on; exit 1") ] "slow") ];
             inner-library = system [ fine (good "solo-1.0" [ broken-library ] "solo") ];
             healthy = system [ fine ];
             library = system [ (good "one-1.0" [ broken-library ] "one") (good "two-1.0" [ broken-library ] "two") ];
@@ -326,6 +343,26 @@ in
         has "Only the app solo needs it"
         run "path:$PWD/flake#module" --yes
         grep -q "with-my-settings" "$(grep -o '/nix/store/[^ ]*-deferred-acme' "$(result)")" || fail "not from the module"
+
+        # A launcher that keeps the recipe of its app does not need the app
+        run "path:$PWD/flake#keep-drv" --yes
+        expect 0
+        grep -q -- "-deferred-acme" "$(result)" || fail "keepDrv: no launcher"
+
+        # Somebody edits the configuration during the first build
+        cp -r flake edited
+        sed -i "s|/build-started|$PWD/started|; s|/go-on|$PWD/go-on|" edited/flake.nix
+        mkfifo go-on
+        run "path:$PWD/edited#slow" --yes &
+        for ((try = 0; try < 600; try++)); do [ ! -e started ] || break; sleep 0.1; done
+        [ -e started ] || fail "the build did not start"
+        sed -i 's/slow = system \[ fine /slow = system [ /' edited/flake.nix
+        echo > go-on
+        wait
+        # Set in the background, so read it from the output
+        status=1
+        stopped "the configuration has changed in the meantime"
+        rm -r edited
 
         # Home Manager
         run "path:$PWD/flake#alice@pc.lan" --yes

@@ -55,7 +55,7 @@ The test suite is organized in `tests/`.
 | `error.nix` | expected failures and validation errors |
 | `compat.nix` | `default.nix` compatibility checks |
 | `cli-mode.nix` | CLI-only wrappers, `cliPackages`, and `cliApps` |
-| `wrapper.nix` | wrapper scripts run against fake `nix` commands and a real Nix, and shellcheck; `notification-server.py` plays the desktop for the real `notify-send` |
+| `wrapper.nix` | wrapper scripts run against fake `nix` commands and a real Nix, and shellcheck; `notification-server.py` plays the desktop for the real `notify-send`, `hidden-terminal.py` a terminal that nobody sees |
 | `wrapper-output.nix` | manifest, desktop entry, icon and commands of a wrapper |
 | `app-set.nix` | how the modules combine the app lists, `extraApps` and global settings |
 | `cli.nix` | the `deferred-apps` command |
@@ -90,7 +90,7 @@ nix build .#vmTests.deferred-paths -L
 
 `updates` covers `updates = "background"` and `keepFor` with two versions of a small app: the old one starts without a network and the user is told, a download that is killed starts again, a second click does not download twice, the launch waits if nobody can be told, a rollback does not start the newer version, the timer ends the protection after 60 days, and an app is not garbage collected while the question of `openAfterDownload` is open. A stand-in for `notify-send` records the notifications; how they look needs a real desktop.
 
-`deferred-paths` covers [folders that download themselves](docs/deferred-folders.md): what starts a download, waiting and failing readers, garbage collection, sleep, and switches while a folder is in use.
+`deferred-paths` covers [folders that download themselves](docs/deferred-folders.md): what starts a download, waiting and failing readers, garbage collection, sleep, and switches while a folder is in use or read all the time.
 
 ## Test Helpers
 

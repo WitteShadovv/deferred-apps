@@ -29,6 +29,7 @@ let
   };
   unit = kind: lib.findFirst (u: u.where == "/deferred/hello") null basic.systemd.${kind};
   service = basic.systemd.services.deferred-path-hello;
+  sleep = basic.systemd.services.deferred-paths-sleep;
   link = config: name: config.environment.etc."deferred-apps/paths/${name}".source;
   unfree = pkgs.hello.overrideAttrs { meta.license = lib.licenses.unfree; };
 in
@@ -69,7 +70,14 @@ in
       }
     && !builtins.hasContext basic.environment.etc."deferred-apps/paths.json".text
     && basic.systemd.services ? "deferred-path-a-b.c"
-    && (unit "mounts").what == "/run/current-system/etc/deferred-apps/paths/hello"
+    # What is mounted is always protected, also in the middle of a switch
+    && (unit "mounts").what == "/run/deferred-apps-paths/hello/root"
+    && (unit "mounts").mountConfig.LazyUnmount
+    # Active, and with its directory, until the computer wakes up
+    && sleep.wantedBy == [ "sleep.target" ]
+    && sleep.unitConfig.StopWhenUnneeded
+    && sleep.serviceConfig.RemainAfterExit
+    && sleep.serviceConfig.RuntimeDirectory == "deferred-apps-paths.sleeping"
     && lib.hasInfix "ro" (unit "mounts").options
     && (unit "automounts").wantedBy == [ "multi-user.target" ]
     # The user of the service may use the Nix daemon, and nobody lost that right
@@ -251,18 +259,34 @@ in
         FAKE
         cat > fake/umount <<'FAKE'
         #!${pkgs.runtimeShell}
+        PATH=${
+          lib.makeBinPath [
+            pkgs.coreutils
+            pkgs.gnugrep
+            pkgs.gnused
+          ]
+        }
         echo "umount $*" >> calls
-        [ ! -e busy ]
+        [ ! -e busy ] || exit 1
+        # "readers" programs mount the old version again at once. After them, systemd
+        # ends the service.
+        readers=$(cat readers)
+        if [ "$readers" -gt 0 ]; then echo $((readers - 1)) > readers; exit 0; fi
+        grep -v " $1 .* - ext4 " mountinfo > tmp
+        cat tmp > mountinfo
+        rm "$PWD/run/''${1##*/}/root"
         FAKE
         chmod +x fake/*
         sed -e "s|^PATH=|PATH=$PWD/fake:|" \
             -e "s|^PATHS=.*|PATHS=$PWD/etc|" \
             -e "s|^RECIPES=.*|RECIPES=$PWD/recipes|" \
             -e "s|^RUNTIME=.*|RUNTIME=$PWD/run|" \
+            -e "s|^SLEEPING=.*|SLEEPING=$PWD/sleeping|" \
+            -e "s|/proc/self/mountinfo|$PWD/mountinfo|" \
             -e "s|^GC_ROOTS=.*|GC_ROOTS=$PWD/roots|" \
             ${lib.head (lib.splitString " " service.serviceConfig.ExecStart)} > script
         sed 's|^KEEP=.*|KEEP=1|' script > keep
-        for name in PATHS RECIPES RUNTIME GC_ROOTS; do grep -q "^$name=$PWD/" script; done
+        for name in PATHS RECIPES RUNTIME SLEEPING GC_ROOTS; do grep -q "^$name=$PWD/" script; done
         grep -q '^KEEP=0' script; grep -q '^KEEP=1' keep
         run() { : > calls; bash "$@" 2>log; }
         fail() { echo "FAIL: $1"; cat calls log; exit 1; }
@@ -299,24 +323,57 @@ in
         [ ! -s calls ] || fail "current folder unmounted"
         [ ! -e roots/one ] || fail "outdated root is still there"
         ln -sfn "$PWD/old" etc/one
+        # What the kernel lists once the folder is mounted
+        printf '%s\n' "50 1 0:40 / /deferred/one rw shared:1 - autofs systemd-1 rw" \
+          "51 50 8:1 /nix/store/old /deferred/one ro shared:2 - ext4 /dev/sda1 rw" > mountinfo
+        echo 3 > readers
         touch busy
         run script refresh || fail "refresh of a folder in use"
         grep -q '^umount /deferred/one$' calls || fail "not unmounted"
         grep -q 'in use' log || fail "no message about use"
         rm busy
         run script refresh || fail "refresh of an unused folder"
+        [ "$(grep -c ^umount calls)" = 4 ] || fail "should try again while programs read it"
+        [ ! -e run/one/root ] || fail "still shows the old version"
         grep -q 'downloads the new version' log || fail "no message about the new version"
 
         # Before sleep: only what systemctl lists as downloading
         cat > fake/systemctl <<'FAKE'
         #!${pkgs.runtimeShell}
+        PATH=${
+          lib.makeBinPath [
+            pkgs.coreutils
+            pkgs.gnugrep
+            pkgs.gnused
+          ]
+        }
         echo "systemctl $*" >> calls
-        [ "$1" != list-units ] || echo "deferred-path-one.service loaded activating start Download"
+        case "$1" in
+          list-units) sed 's/$/ loaded activating start Download/' units ;;
+          # The first time, another access cancels it
+          stop)
+            sed -i "/^$2$/d" units
+            if [ -e units-later ]; then cat units-later >> units; rm units-later; exit 1; fi
+            ;;
+        esac
         FAKE
+        echo deferred-path-one.service > units-later
+        printf 'deferred-path-%s.service\n' one two > units
         chmod +x fake/systemctl
         run script sleep || fail "sleep"
         grep -q -- '--state=activating' calls || fail "ready folders stopped too"
-        [ "$(tail -n 1 calls)" = "systemctl stop deferred-path-one.service" ] || fail "download not stopped"
+        [ "$(grep -c "^systemctl stop deferred-path-one.service$" calls)" = 2 ] || fail "should try again"
+        grep -q "^systemctl stop deferred-path-two.service$" calls || fail "stopped only one"
+
+        # Until the computer wakes up, no download starts
+        mkdir sleeping
+        ln -sfn "$PWD/missing" etc/one
+        : > calls
+        if run script fetch one; then fail "download while going to sleep"; fi
+        [ ! -s calls ] && grep -q "going to sleep" log || fail "started a download"
+        ln -sfn "$PWD/old" etc/one
+        run script fetch one || fail "what is there needs no download"
+        rmdir sleeping
 
         # Roots stay only for what the configuration keeps
         ln -s "$PWD/old" roots/one; ln -s "$PWD/old" roots/gone

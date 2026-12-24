@@ -46,14 +46,25 @@ let
   defaultRegistry = lib.mapAttrs (
     name: package:
     let
-      own = cfg.extraApps.${name}.gcRoot or null;
+      own = cfg.extraApps.${name} or { };
+      ownRoot = own.gcRoot or null;
     in
     {
       # Without its context, the path does not pull in the app
       path = builtins.unsafeDiscardStringContext (lib.getBin package).outPath;
-      gcRoot = if own != null then own else cfg.gcRoot;
+      # As for the launchers: what the app sets wins over both global settings
+      gcRoot = if ownRoot != null then ownRoot else (own.keepFor or null) == null && cfg.gcRoot;
     }
   ) packages;
+
+  # The service does not know when a user starts an app
+  expiringApps = lib.filter (
+    name:
+    let
+      own = cfg.extraApps.${name} or { };
+    in
+    (own.keepFor or null) != null || (cfg.keepFor != null && (own.gcRoot or null) == null)
+  ) (lib.attrNames packages);
 
   registry = pkgs.writeText "deferred-apps-registry" (
     lib.concatStrings (
@@ -252,6 +263,10 @@ in
             != null;
         message = "deferred-apps: systemFetch cannot offer the app '${name}' (${app.path}): unsupported name or path.";
       }) fetchCfg.registry;
+
+      warnings = lib.optional (expiringApps != [ ]) ''
+        deferred-apps: keepFor does not work for users who download with systemFetch, so garbage collection can remove these apps at any time: ${lib.concatStringsSep ", " expiringApps}
+        Set gcRoot = true to keep them for these users.'';
 
       users.users.${user} = {
         isSystemUser = true;

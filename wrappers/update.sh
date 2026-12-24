@@ -9,31 +9,33 @@
 # Files in <state directory>/updates. Lines are <store path>|<version>:
 #   <name>           the version that ran last, then those that were wanted earlier
 #   <name>.waiting   the update, while it is missing: <store path>|<version>|<time>.
-#                    The time is that of the first launch without it. The
-#                    deferred-apps command reads this file, too.
+#                    The time is that of the first launch without it. If the last
+#                    download failed, the second line says why.
+# While a download runs, the lock file of the app contains the store path. The
+# deferred-apps command reads all of these files, too.
 #
 # Configuration: _deferred_VERSION, _deferred_UPDATES_MAX_AGE (in seconds)
 
 _deferred_UPDATE_FILE="${_deferred_STATE_DIR:+$_deferred_STATE_DIR/updates/$_deferred_PNAME}"
 
 # Results: _deferred_RECORD (lines), _deferred_OLD_PATH, _deferred_OLD_VERSION,
-# _deferred_WAITING (path and version), _deferred_WAITING_SINCE
+# _deferred_WAITING (path and version), _deferred_WAITING_SINCE, _deferred_LAST_FAILURE
 read_update_files() {
   local line=""
-  _deferred_RECORD=()
+  _deferred_RECORD=() _deferred_LAST_FAILURE=""
   if [ -f "$_deferred_UPDATE_FILE" ]; then
-    mapfile -t _deferred_RECORD <"$_deferred_UPDATE_FILE"
+    { mapfile -t _deferred_RECORD <"$_deferred_UPDATE_FILE"; } 2>/dev/null || true
   fi
   _deferred_OLD_PATH="${_deferred_RECORD[0]:-}"
   _deferred_OLD_VERSION="${_deferred_OLD_PATH#*|}"
   _deferred_OLD_PATH="${_deferred_OLD_PATH%%|*}"
   if [ -f "$_deferred_UPDATE_FILE.waiting" ]; then
-    IFS= read -r line <"$_deferred_UPDATE_FILE.waiting" || true
+    { { IFS= read -r line && IFS= read -r _deferred_LAST_FAILURE; } <"$_deferred_UPDATE_FILE.waiting"; } 2>/dev/null || true
   fi
   _deferred_WAITING="${line%|*}"
   _deferred_WAITING_SINCE="${line##*|}"
-  if ! [[ $_deferred_WAITING_SINCE =~ ^[0-9]{1,12}$ ]]; then
-    _deferred_WAITING="" _deferred_WAITING_SINCE=""
+  if ! [[ $_deferred_WAITING_SINCE =~ ^[1-9][0-9]{0,11}$ ]]; then
+    _deferred_WAITING="" _deferred_WAITING_SINCE="" _deferred_LAST_FAILURE=""
   fi
 }
 
@@ -44,7 +46,7 @@ write_lines() {
 
 # The wanted version starts now
 remember_version() {
-  local line wanted="$_deferred_OUT_PATH|$_deferred_VERSION" link target
+  local line wanted="$_deferred_OUT_PATH|$_deferred_VERSION"
   local -a record
   [ -n "$_deferred_UPDATE_FILE" ] || return 0
   read_update_files
@@ -59,14 +61,9 @@ remember_version() {
   done
   write_lines "$_deferred_UPDATE_FILE" "${record[@]:0:20}" || true
 
-  # The root that kept the update until now. The name could also belong to another
-  # app that is really called <name>-2.
-  link="$_deferred_GC_ROOT_DIR/$_deferred_PNAME-2"
-  if [ -L "$link" ] && { ! wants_gc_root || has_gc_root "$_deferred_OUT_PATH"; }; then
-    target=$(readlink -- "$link") || target=""
-    for line in "${record[@]}"; do
-      [ "${line%%|*}" != "$target" ] || rm -f -- "$link" || true
-    done
+  # The root that kept the update until now
+  if [ -n "$_deferred_GC_ROOT_DIR" ] && { ! wants_gc_root || has_gc_root "$_deferred_OUT_PATH"; }; then
+    rm -f -- "$_deferred_GC_ROOT_DIR/.update-$_deferred_PNAME" || true
   fi
   rm -f -- "$_deferred_UPDATE_FILE.waiting" || true
 }
@@ -94,11 +91,34 @@ note_waiting() {
   else
     printf -v _deferred_WAITING_SINCE '%(%s)T' -1
   fi
+  _deferred_LAST_FAILURE=""
   write_lines "$_deferred_UPDATE_FILE.waiting" "$wanted|$_deferred_WAITING_SINCE"
 }
 
+# Usage: note_failed_update <why, or empty after a success>
+# shellcheck disable=SC2329 # called by die
+note_failed_update() {
+  local wanted="$_deferred_OUT_PATH|$_deferred_VERSION"
+  read_update_files
+  # Not if another version is wanted by now
+  [ "$_deferred_WAITING" = "$wanted" ] || return 0
+  write_lines "$_deferred_UPDATE_FILE.waiting" "$wanted|$_deferred_WAITING_SINCE" "${1%%$'\n'*}" || true
+}
+
+# Say in the lock file what this launch downloads
+name_download() {
+  [ -z "$_deferred_LOCK_FILE" ] || echo "$_deferred_OUT_PATH" >"$_deferred_LOCK_FILE" || true
+}
+
+# Does the launch that holds the lock download the same version?
+is_same_download() {
+  local path=""
+  { IFS= read -r path <"$_deferred_LOCK_FILE"; } 2>/dev/null || true
+  [ "$path" = "$_deferred_OUT_PATH" ]
+}
+
 may_start_old_version() {
-  local now
+  local now reason=""
   # A question would have to be answered before anything starts, so wait right away
   [ -n "$_deferred_UPDATE_FILE" ] && [ "$_deferred_CONFIRM_DOWNLOAD" != "ask" ] || return 1
   read_update_files
@@ -109,47 +129,60 @@ may_start_old_version() {
   [ -x "$_deferred_OLD_PATH/bin/$_deferred_EXE" ] || return 1
   note_waiting || return 1
   printf -v now '%(%s)T' -1
-  if [ $((now - _deferred_WAITING_SINCE)) -gt "$_deferred_UPDATES_MAX_AGE" ] ||
-    [ "$_deferred_WAITING_SINCE" -gt "$now" ]; then
-    say "deferred-apps: The update of $_deferred_PNAME has been waiting for too long, so it is downloaded first"
-    return 1
+  if [ "$_deferred_WAITING_SINCE" -gt "$now" ]; then
+    reason="the clock was changed, so nobody knows how long its update has been missing."
+  elif [ $((now - _deferred_WAITING_SINCE)) -gt "$_deferred_UPDATES_MAX_AGE" ]; then
+    printf -v reason 'its update has been missing since %(%Y-%m-%d)T, which is too long.' "$_deferred_WAITING_SINCE"
   fi
+  [ -n "$reason" ] || return 0
+
+  _deferred_TOO_OLD="The old version is still there, but does not start: $reason"
+  say "deferred-apps: The update of $_deferred_PNAME is downloaded first. $_deferred_TOO_OLD"
+  _deferred_NOTIFICATION_TITLE="Updating {app} before it opens"
+  _deferred_NOTIFICATION_BODY="$_deferred_TOO_OLD"
+  # The user expects the app at once, as yesterday
+  _deferred_SIZE_URGENCY=normal
+  return 1
 }
 
 # The words for the two versions
 #
-# Results: _deferred_OPENING, _deferred_UPDATE, _deferred_UPDATE_READY, _deferred_OLD
+# Results: _deferred_OPENED, _deferred_UPDATE, _deferred_UPDATE_READY, _deferred_OLD
 name_versions() {
-  _deferred_OPENING="{app}${_deferred_OLD_VERSION:+ $_deferred_OLD_VERSION} is opening"
-  _deferred_UPDATE="Version $_deferred_VERSION"
+  # True for as long as the notification stays, also when the app is closed again
+  _deferred_OPENED="Old version opened: {app}${_deferred_OLD_VERSION:+ $_deferred_OLD_VERSION}"
+  _deferred_UPDATE="The update to $_deferred_VERSION"
   _deferred_UPDATE_READY="{app} $_deferred_VERSION is ready"
   _deferred_OLD="${_deferred_OLD_VERSION:-the old version}"
   if [ "$_deferred_OLD_VERSION" = "$_deferred_VERSION" ] || [ -z "$_deferred_VERSION" ]; then
-    _deferred_UPDATE="An updated build${_deferred_VERSION:+ of $_deferred_VERSION}"
-    _deferred_UPDATE_READY="The updated build of {app} is ready"
-    _deferred_OLD="the old build${_deferred_VERSION:+ of $_deferred_VERSION}"
+    _deferred_UPDATE="An update${_deferred_VERSION:+ with the same version number}"
+    _deferred_UPDATE_READY="The update of {app} is ready"
+    _deferred_OLD="the old version"
   fi
 }
 
 # Tell the user which version starts and what happens to the update. Fails if that
 # is not possible.
 #
-# Usage: announce_old_version <why there is no download, or empty>
+# Usage: announce_old_version <what happens to the update>
+# Result: _deferred_ANNOUNCED
 announce_old_version() {
-  local told="" status="is ${1:-downloading. It opens next time.}"
+  local told="" text
   name_versions
   if has_terminal; then
-    say "deferred-apps: ${_deferred_OPENING//\{app\}/"$_deferred_PNAME"}. $_deferred_UPDATE $status"
-    told=1
+    text="$_deferred_OPENED. $_deferred_UPDATE $1"
+    say "deferred-apps: ${text//\{app\}/"$_deferred_PNAME"}"
+    ! has_visible_terminal || told=1
   fi
   if [ "$_deferred_NOTIFICATION_DETAIL" = "generic" ]; then
-    _deferred_OPENING="An application is opening"
-    _deferred_UPDATE="A newer version"
+    _deferred_OPENED="Old version opened: {app}"
+    _deferred_UPDATE="An update"
     _deferred_UPDATE_READY="The update of {app} is ready"
     _deferred_OLD="the old version"
   fi
+  _deferred_ANNOUNCED="$_deferred_UPDATE $1"
   # Normal urgency: GNOME shows no popup for low
-  notify normal "$_deferred_OPENING" "$_deferred_UPDATE $status"
+  notify normal "$_deferred_OPENED" "$_deferred_ANNOUNCED"
   # Sending it turns notifications off if nobody listens
   notifications_enabled || [ -n "$told" ]
 }
@@ -157,27 +190,36 @@ announce_old_version() {
 # Start the old version if an update is missing. Returns if the launch has to wait
 # for the update.
 start_old_version() {
-  local _deferred_why="" _deferred_busy=""
+  local _deferred_status="is downloading. It opens next time." _deferred_download=1
   may_start_old_version || return 0
-  if ! try_lock; then
-    # Another launch is downloading it already
+  if [ -n "$_deferred_LAST_FAILURE" ]; then
+    _deferred_status="is downloading again. The last attempt failed: $_deferred_LAST_FAILURE"
+  fi
+  # The deferred-apps command can have the lock for a moment
+  if ! try_lock && ! flock --wait 0.3 "$_deferred_LOCK_FD"; then
     release_lock
-    _deferred_busy=1
+    _deferred_download=""
+    is_same_download ||
+      _deferred_status="follows at a later start, because another version is still downloading."
   elif is_present "$_deferred_OUT_PATH"; then
     # Another launch has just finished it
     release_lock
     return 0
   elif [ "$_deferred_OFFLINE" = "1" ]; then
-    _deferred_why="not downloaded: offline mode is on."
+    _deferred_download=""
+    _deferred_status="is not downloaded: offline mode is on."
   elif ! passes_pre_download_check; then
-    _deferred_why="not downloaded: the check before downloads failed."
+    _deferred_download=""
+    _deferred_status="is not downloaded: the preDownloadCheck does not allow it now."
+  else
+    name_download
   fi
 
-  if ! announce_old_version "$_deferred_why"; then
+  if ! announce_old_version "$_deferred_status"; then
     release_lock
     return 0
   fi
-  if [ -z "$_deferred_why$_deferred_busy" ]; then
+  if [ -n "$_deferred_download" ]; then
     # The outer shell ends at once, so the app does not inherit a child that it
     # would have to wait for. Job control puts the download into a process group of
     # its own: Ctrl+C and closing the terminal do not reach it.
@@ -214,15 +256,17 @@ download_update() {
     esac
   done
 
-  _deferred_NOTIFICATION_TITLE="An update of {app} is downloading"
-  _deferred_NOTIFICATION_BODY="$_deferred_UPDATE opens next time."
+  # Until the end, the notification says that this is the old version
+  _deferred_NOTIFICATION_TITLE="$_deferred_OPENED"
+  _deferred_NOTIFICATION_BODY="$_deferred_ANNOUNCED"
   _deferred_STILL_USED="$_deferred_OLD"
   # Add the size while the first notification is still on the screen. After that,
   # change it rarely and quietly.
   _deferred_SIZE_URGENCY=normal
   _deferred_PROGRESS_PAUSE=10
-  # <name> protects the version that is running
-  _deferred_ROOT_NAME="$_deferred_PNAME-2"
+  # <name> protects the version that is running. No app has a name with a dot at the
+  # start.
+  _deferred_ROOT_NAME=".update-$_deferred_PNAME"
   _deferred_ROOT_ADDED=""
 
   open_log
@@ -234,6 +278,15 @@ download_update() {
   is_present "$_deferred_OUT_PATH" || die_download "$_deferred_NIX_ERRORS" "$_deferred_OUT_PATH"
   ensure_gc_root "$_deferred_OUT_PATH"
   clean_temp_roots
-  notify normal "$_deferred_UPDATE_READY" "Close and open it again to use it."
+  note_failed_update ""
+  retire_notification "The update of {app} is downloaded"
+  # note_failed_update has read the files again
+  if [ -n "$_deferred_WAITING" ] && [ "${_deferred_WAITING%%|*}" != "$_deferred_OUT_PATH" ]; then
+    # A rebuild and a launch in the meantime, so this version would not open
+    notify normal "An update of {app} is downloaded, but outdated" \
+      "The newer one downloads the next time you open {app}."
+  else
+    notify normal "$_deferred_UPDATE_READY" "Close and open it again to use it."
+  fi
   exit 0
 }

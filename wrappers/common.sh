@@ -25,6 +25,7 @@ _deferred_GC_ROOT_DIR="${_deferred_DATA_DIR:+$_deferred_DATA_DIR/gcroots}"
 
 _deferred_CHILD=""            # process to stop together with the wrapper
 _deferred_LOCK_FD=""          # open while this launch holds the lock of the app
+_deferred_LOCK_FILE=""        # with updates = "background", it names what is being downloaded
 _deferred_LOG_FILE=""         # set when messages are also written to a log
 _deferred_BAR_SHOWN=""        # the terminal shows a progress line without a newline
 _deferred_STORE_UNREACHABLE="" # the Nix store could not be asked
@@ -33,6 +34,7 @@ _deferred_ROOT_ADDED=""       # the download has created the final GC root
 _deferred_ROOT_UNKNOWN=""     # a link may be a leftover that Nix does not know
 _deferred_ROOT_NAME="$_deferred_PNAME" # name of the final GC root
 _deferred_STILL_USED=""       # set while an update is downloaded behind the app, see update.sh
+_deferred_TOO_OLD=""          # why the version that is there does not start, see update.sh
 
 # ----------------------------------------------------------------------------
 # Messages
@@ -40,6 +42,18 @@ _deferred_STILL_USED=""       # set while an update is downloaded behind the app
 
 has_terminal() {
   [ -t 2 ]
+}
+
+# Does somebody look at that terminal? A desktop that was started from a text console
+# can pass the console on to its apps, but it covers it. Such an app has no controlling
+# terminal, or a console (/dev/tty1 to 63) although there is a desktop.
+# shellcheck disable=SC2329 # only used by open.sh and update.sh
+has_visible_terminal() {
+  local line device
+  { read -r line <"/proc/$$/stat"; } 2>/dev/null || return 1
+  read -r _ _ _ _ device _ <<<"${line##*) }"
+  [ "$device" != 0 ] || return 1
+  [ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] || [ "$device" -le 1024 ] || [ "$device" -ge 1088 ]
 }
 
 # Launches without a terminal keep the messages of the last download in a file
@@ -142,6 +156,16 @@ update_notification() {
   fi
 }
 
+# Make the next notification a new one, instead of replacing the one on the screen.
+# Some desktops show no popup for one that is replaced (Plasma).
+#
+# Usage: retire_notification <title for the old one, until it disappears>
+# shellcheck disable=SC2329 # only used by open.sh and update.sh
+retire_notification() {
+  update_notification low "$1" "" --expire-time=1
+  _deferred_NOTIFICATION_ID=""
+}
+
 # Report a failed launch and exit. Desktop launches have no visible stderr, so
 # this also sends a notification.
 #
@@ -155,11 +179,14 @@ die() {
     say "$details"
   fi
 
+  [ -z "$_deferred_STILL_USED" ] || note_failed_update "$1"
+  message+="${_deferred_TOO_OLD:+ $_deferred_TOO_OLD}"
   # The path of the log contains the name of the app
   if [ -n "$_deferred_LOG_FILE" ] && [ "$_deferred_NOTIFICATION_DETAIL" != "generic" ]; then
     message+=$'\n'"Details: $_deferred_LOG_FILE"
   fi
   if [ -n "$_deferred_STILL_USED" ]; then
+    retire_notification "The update of {app} was not downloaded"
     notify normal "The update of {app} could not be downloaded" \
       "You are still using $_deferred_STILL_USED. $message"
   else
@@ -507,6 +534,7 @@ try_lock() {
   if ! (umask 077 && mkdir -p "$dir" && : >>"$file") 2>/dev/null; then
     return 0
   fi
+  _deferred_LOCK_FILE="$file"
   exec {_deferred_LOCK_FD}>>"$file"
   flock --nonblock "$_deferred_LOCK_FD"
 }
@@ -690,7 +718,7 @@ prepare_download() {
   # GNOME shows no popup for low urgency, and then a click seems to do nothing. A
   # terminal shows the download itself.
   if has_terminal; then
-    notify low "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
+    notify "$_deferred_SIZE_URGENCY" "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
   else
     notify normal "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
   fi
