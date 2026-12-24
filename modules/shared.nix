@@ -697,7 +697,11 @@ let
         # Nothing else needs this value of an installed package, so it can be anything
         if lib.isString name then lib.toLower (builtins.unsafeDiscardStringContext name) else "";
       isLauncher =
-        package: package ? deferred || package.flatnixWrapped or false && package.unwrapped ? deferred;
+        package:
+        package ? deferred
+        || package.flatnixWrapped or false && package.unwrapped ? deferred
+        # Repackaged by the user, for example with symlinkJoin
+        || lib.hasPrefix "deferred-" package.name;
       # Not something like pkgs.git.doc
       hasProgram =
         package:
@@ -725,13 +729,17 @@ let
         name: app:
         let
           package = app.package or (baseLib.getPackage app.pname);
-          # An app with a name of its own is a second one on purpose
-          isRenamed = app ? package && name != baseLib.getPnameFromPackage package;
+          # A second one on purpose: with a name of its own, from another flake, or
+          # without the command that the installed one has
+          isSeparate =
+            app ? package && name != baseLib.getPnameFromPackage package
+            || (cfg.extraApps.${name}.flakeRef or null) != null
+            || !(app.createTerminalCommand or true);
           inherit (baseLib.getAppNames app) terminalCommand;
           found = lib.findFirst (isSame package) null (installed.${terminalCommand} or [ ]);
         in
         lib.optional (
-          package != null && !isRenamed && !lib.elem name cfg.preload && found != null
+          package != null && !isSeparate && !lib.elem name cfg.preload && found != null
         ) "  - ${name} (${found.name})";
     in
     lib.concatLists (lib.mapAttrsToList check finalApps);

@@ -244,6 +244,7 @@ in
         pname: version:
         pkgs.hello.overrideAttrs {
           inherit pname version;
+          __intentionallyOverridingVersion = true;
           meta.mainProgram = "Tool";
         };
       app = tool "tool" "1.0";
@@ -269,6 +270,11 @@ in
           assert lib.length warnings == 1;
           lib.head (builtins.match ".*  - [^ ]+ \\(([^)]*)\\)\n.*" (lib.head warnings));
       packages.packages = [ app ];
+      launcher = deferredAppsLib.mkDeferredApp { package = app; };
+      repackaged = pkgs.symlinkJoin {
+        inherit (launcher) pname version meta;
+        paths = [ launcher ];
+      };
     in
     mkCheck "app-set-installed-twice" (
       warned [ app ] packages == "tool-1.0"
@@ -281,11 +287,34 @@ in
       && warned [ pkgs.hello ] packages == null
       && warned [ (tool "tool-of-others" "3.0") ] packages == null
       && warned [ ] packages == null
-      && warned [ (deferredAppsLib.mkDeferredApp { package = app; }) ] packages == null
+      && warned [ launcher ] packages == null
+      && warned [ repackaged ] packages == null
       # On purpose
       && warned [ app ] (packages // { preload = [ "tool" ]; }) == null
       && warned [ app ] { extraApps.tool-unstable.package = tool "tool" "2.0"; } == null
       && warned [ (pkgs.writeShellScriptBin "tool" "exec tool --quiet") ] packages == null
+      &&
+        warned [ pkgs.hello ] {
+          extraApps.hello = {
+            flakeRef = "github:example/tools";
+            exe = "hello";
+          };
+        } == null
+      &&
+        warned [ app ] {
+          extraApps.tool = {
+            package = tool "tool" "2.0";
+            createTerminalCommand = false;
+            desktopId = "tool2";
+          };
+        } == null
+      # Other settings, also a flake for all apps, do not make it a second one
+      && warned [ app ] (packages // { extraApps.tool.gcRoot = true; }) == "tool-1.0"
+      &&
+        warned [ pkgs.hello ] {
+          apps = [ "hello" ];
+          flakeRef = "github:NixOS/nixpkgs/nixos-unstable";
+        } == pkgs.hello.name
       # Not the program
       && warned [ pkgs.bash.man ] { packages = [ pkgs.bash ]; } == null
       # Values that only this check reads

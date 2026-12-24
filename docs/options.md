@@ -93,7 +93,7 @@ Use `packages` unless you have a reason not to.
 | Download notification | only when it downloads | only when it downloads or the lookup is slow; v0.3.0: every launch, unless `gcRoot` is on and the root exists |
 | Works with `keepDrv`, `preload`, `updates` | yes | no |
 
-Either defer an app or install it normally, not both: the installed one is used. With v0.4.0, the rebuild warns about that, also if an option such as `programs.firefox.enable` installs it. The Home Manager module only looks at `home.packages`, not at what NixOS installs. Apps in `preload` and `extraApps` entries that give a `package` another name are left out.
+Either defer an app or install it normally, not both: the installed one is used. With v0.4.0, the rebuild warns about that, also if an option such as `programs.firefox.enable` installs it. The Home Manager module only looks at `home.packages`, not at what NixOS installs. Left out are apps in `preload`, and `extraApps` entries that are a second app on purpose: with `flakeRef`, with `createTerminalCommand = false`, or with a `package` under another name.
 
 Basic use of `apps`:
 
