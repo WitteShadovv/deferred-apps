@@ -376,7 +376,7 @@ show_answer() {
   else
     options+=(--app-name="Deferred Apps" --icon="$_deferred_ICON")
   fi
-  close_progress "$1" "$title"
+  close_progress "$1" "${_deferred_NOTIFICATION_TITLE//\{app\}/"$name"}"
   # On SIGINT, notify-send closes the notification
   exec {fd}< <(exec env --default-signal=INT notify-send "${options[@]}" \
     ${_deferred_NOTIFICATION_ID:+--replace-id="$_deferred_NOTIFICATION_ID"} -- "$title" "$body" 2>/dev/null)
