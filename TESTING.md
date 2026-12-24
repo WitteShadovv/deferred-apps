@@ -51,6 +51,7 @@ These are in `tests/`:
 | `system-fetch.nix` | the fetch service and the warning for confined SELinux logins |
 | `deferred-paths.nix` | folders that download themselves |
 | `keep-compressed.nix` | compressed copies |
+| `search.nix` | the app search with its own tests in `search/tests/`, and its option |
 | `templates.nix` | templates and examples |
 | `flatnix-recipe.nix` | flatnix integration, with a stub of flatnix |
 

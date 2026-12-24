@@ -264,10 +264,6 @@
           pkgs = nixpkgs.legacyPackages.${system};
           inherit lib self system;
         }
-        // {
-          search-unit-tests = self.packages.${system}.deferred-apps-search.tests.unit;
-          search-installed = self.packages.${system}.deferred-apps-search.tests.installed;
-        }
       );
 
       # NixOS VM tests: slow and need KVM, so they are not in `checks`.

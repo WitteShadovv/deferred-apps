@@ -21,7 +21,7 @@
   runCommand,
   runCommandLocal,
   callPackage,
-  symlinkJoin,
+  buildEnv,
   python3,
   zenity,
   dbus,
@@ -183,7 +183,7 @@ let
     search = files;
   };
 in
-symlinkJoin {
+buildEnv {
   name = "deferred-apps-search";
   paths = [
     command

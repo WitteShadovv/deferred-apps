@@ -254,7 +254,16 @@ in
 
       warnings = lib.optional (flatnixOn && !recipeMode && broken ++ unsandboxed != [ ]) guardWarning;
 
-      assertions = lib.optionals recipeMode [
+      assertions = [
+        {
+          assertion = !(flatnixOn && cfg.search.enable);
+          message = ''
+            programs.deferredApps.search.enable does not work together with flatnix.
+            Apps from the search would start without its sandbox, so they do not start at all.
+            Turn off one of the two.'';
+        }
+      ]
+      ++ lib.optionals recipeMode [
         {
           assertion = flatnixOn;
           message = needsFlatnix;

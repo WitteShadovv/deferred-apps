@@ -57,6 +57,8 @@ let
   };
 
   cli = pkgs.callPackage ../cli { };
+  # The command with the app search, and the files for the desktops
+  search = pkgs.callPackage ../search { };
 
   inherit (import ../lib/keep-for.nix { inherit pkgs lib; }) mkExpireScript;
 
@@ -623,7 +625,8 @@ let
   # All packages for the profile (shared between NixOS and HM)
   deferredPackages =
     wrappers
-    ++ lib.optional cfg.cli.enable cli
+    ++ lib.optional cfg.search.enable search
+    ++ lib.optional (cfg.cli.enable && !cfg.search.enable) cli
     ++ lib.optional (cfg.iconTheme.enable && hasDesktopApps) cfg.iconTheme.package
     ++ [
       pkgs.libnotify # Required for notifications
@@ -954,6 +957,21 @@ in
       '';
     };
 
+    search.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      example = true;
+      description = ''
+        Whether to find and start apps that are not in your configuration.
+
+        GNOME and KRunner show them in their search as "Get Apps". The
+        `deferred-apps` command gets the subcommands `search`, `run` and `open`.
+        A window asks before an app is downloaded for the first time.
+
+        This does not work together with flatnix.
+      '';
+    };
+
     launchers = lib.mkOption {
       type = lib.types.lazyAttrsOf lib.types.package;
       readOnly = true;
@@ -1122,6 +1140,15 @@ in
       (lib.optionalAttrs (options ? warnings) {
         warnings = misnamedWarnings ++ installedTwiceWarnings ++ updateWarnings;
       })
+      # Places in the home directory: not every session reads the profile, and the
+      # plugins of Noctalia have to be there
+      (lib.optionalAttrs (options ? dbus.packages && options ? xdg.dataFile) (
+        lib.mkIf cfg.search.enable {
+          dbus.packages = [ search ];
+          xdg.dataFile."noctalia/plugins/deferred-apps-search".source =
+            "${search}/share/noctalia-plugin/deferred-apps-search";
+        }
+      ))
       (
         if target == "nixos" then
           # -------------------------------------------------------------------------
@@ -1140,6 +1167,12 @@ in
                 "/share/applications"
                 "/share/icons"
                 "/share/deferred-apps"
+              ]
+              # NixOS links the D-Bus service itself
+              ++ lib.optionals cfg.search.enable [
+                "/share/gnome-shell/search-providers"
+                "/share/krunner/dbusplugins"
+                "/share/noctalia-plugin"
               ];
             };
 

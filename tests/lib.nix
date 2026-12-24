@@ -58,6 +58,13 @@ let
   # Home Manager Module Testing
   # ===========================================================================
 
+  # The Home Manager that nixpkgs packages. A flake input would end up in the
+  # lock files of all users; this follows the nixpkgs lock instead.
+  homeManagerSource = builtins.fetchTarball {
+    url = "https://github.com/nix-community/home-manager/archive/${pkgs.home-manager.src.rev}.tar.gz";
+    sha256 = pkgs.home-manager.src.outputHash;
+  };
+
   # Minimal Home Manager config boilerplate for module tests
   minimalHomeConfig = {
     home = {
@@ -271,6 +278,7 @@ in
     evalModule
     forceEvalPackages
     # Home Manager helpers
+    homeManagerSource
     minimalHomeConfig
     evalHomeModule
     forceEvalHomePackages

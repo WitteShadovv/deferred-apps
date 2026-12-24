@@ -24,6 +24,7 @@
 #   cli-rescue   - "deferred-apps rescue", on made-up configurations and real NixOS ones
 #   deferred-paths - Folders that download themselves
 #   keep-compressed - Compressed copies of apps
+#   search       - The app search and its option
 #   templates    - Files in ./templates and ./examples
 #
 # Not covered by `nix flake check`: launches on a running system, see the VM tests in
@@ -98,6 +99,7 @@ let
   systemFetchTests = import ./system-fetch.nix { inherit pkgs lib helpers; };
   keepCompressedTests = import ./keep-compressed.nix { inherit pkgs lib helpers; };
   deferredPathsTests = import ./deferred-paths.nix { inherit pkgs lib helpers; };
+  searchTests = import ./search.nix { inherit pkgs lib helpers; };
   templateTests = import ./templates.nix {
     inherit
       pkgs
@@ -160,4 +162,5 @@ in
 // systemFetchTests
 // deferredPathsTests
 // keepCompressedTests
+// searchTests
 // templateTests
