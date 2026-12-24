@@ -393,6 +393,12 @@ let
       ${script}
     '';
 
+  slowFsync = pkgs.runCommandCC "slow-fsync.so" { } ''
+    echo '#include <unistd.h>
+    int fsync(int fd) { usleep(700000); return 0; }' > slow.c
+    $CC -shared -fPIC -o "$out" slow.c
+  '';
+
   notificationServer = lib.getExe (pkgs.python3.withPackages (python: [ python.dbus-next ]));
 
   mkRuntimeCheck =
@@ -1530,13 +1536,15 @@ in
 
     # A click in the moment before the question is on the screen, or before the
     # launcher has even started to show it
-    for slow in "0.5 --action" "2 --action" "0.5 is downloaded"; do
+    for slow in "0.5 --action" "2 --action" "0.5 is downloaded" "0 slow-id"; do
       read -r delay words <<< "$slow"
       uninstall
       : > "$NOTIFICATIONS"
       {
         echo "#!$BASH"
         echo "[[ \$* != *'$words'* ]] || sleep $delay"
+        # Between reporting the ID and handling signals, notify-send calls fsync
+        [ "$words" != slow-id ] || echo 'export LD_PRELOAD=${slowFsync}'
         echo 'exec ${pkgs.libnotify}/bin/notify-send "$@"'
       } > fakes/notify-send
       chmod +x fakes/notify-send
