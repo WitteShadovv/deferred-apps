@@ -14,7 +14,7 @@
 #   - Every Nix command goes through `clean_nix`. The user's nix.conf is in the
 #     home directory, and Nix loads any library that it names (plugin-files).
 #
-# Configuration: PNAME, RECIPE, APP_PATH (the output with the program), APP_PATHS
+# Configuration: PNAME, DISPLAY_NAME, RECIPE, APP_PATH (the output with the program), APP_PATHS
 # (every output that is needed), DRV_PATH, STORE_DIR, GC_ROOT, KEEP_FOR, OFFLINE, PRE_DOWNLOAD_CHECK, SHOW_NOTIFICATION, NOTIFICATION_DETAIL, NOTIFICATION_TITLE,
 # NOTIFICATION_BODY, NIX_BIN, TOOLS_PATH, ICON, and LAUNCH: "terminal" or
 # "desktop".
@@ -24,20 +24,25 @@ set -euo pipefail
 USER_PATH="${PATH-}"
 PATH="$TOOLS_PATH"
 
-# {app} in title and body stands for the name of the app.
+# {app} in title and body stands for the name of the app in the menu. In the body, the
+# desktop understands markup, and notify-send replaces backslash sequences.
 #
 # Usage: notify <urgency> <title> <body>
 notify() {
-  local name="$PNAME"
+  local name="$DISPLAY_NAME" name_in_text
   local -a options=(--app-name="Deferred Apps" --urgency="$1" --icon="$ICON")
   [ "$SHOW_NOTIFICATION" = "1" ] || return 0
   if [ "$NOTIFICATION_DETAIL" = "generic" ]; then
     name="an application"
     options=(--app-name="Deferred Apps" --urgency="$1" --hint=boolean:transient:true)
   fi
+  name_in_text=${name//\\/"\\\\"}
+  name_in_text=${name_in_text//&/"&amp;"}
+  name_in_text=${name_in_text//</"&lt;"}
+  name_in_text=${name_in_text//>/"&gt;"}
   # A notification must not hold up the launch
   timeout 5 notify-send "${options[@]}" -- "${2//\{app\}/"$name"}" \
-    "${3//\{app\}/"$name"}" >/dev/null 2>&1 </dev/null || true
+    "${3//\{app\}/"$name_in_text"}" >/dev/null 2>&1 </dev/null || true
 }
 
 # Usage: die <message>

@@ -639,10 +639,18 @@ in
     # GNOME shows no popup for low urgency
     use
     expect 'SANDBOXED<>' ./notifying
-    notified "--urgency=normal .*Starting guiapp"
+    notified "--urgency=normal .*Starting Guiapp"
     use
     ${pkgs.util-linux}/bin/script -qec ./notifying /dev/null > out < /dev/null || fail "start in a terminal"
-    notified "--urgency=low .*Starting guiapp"
+    notified "--urgency=low .*Starting Guiapp"
+
+    # The name in the menu, with characters that mean something in the text
+    printf '%s\n' 'My \n <App> & Co' > name
+    printf '%s\n' "DISPLAY_NAME='$(cat name)'" "NOTIFICATION_BODY='{app}'" > names
+    use '/^PNAME=/r names'
+    expect 'SANDBOXED<>' ./notifying
+    notified "Starting"
+    grep -qF 'Starting My \n <App> & Co... My \\n &lt;App&gt; &amp; Co' calls || fail "wrong name"
   '';
 
   flatnix-launcher-desktop = mkRuntimeCheck "flatnix-launcher-desktop" ''

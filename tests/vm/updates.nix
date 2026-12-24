@@ -191,9 +191,9 @@ pkgs.testers.runNixOSTest {
         click_starts("vm-demo", "1.0")
         machine.succeed(
             f"head -n 1 {NOTIFICATIONS} | grep -F -- '--urgency=normal' | "
-            "grep -F 'vm-demo 1.0 is opening Version 2.0 is downloading. It opens next time.'"
+            "grep -F 'Vm Demo 1.0 is opening Version 2.0 is downloading. It opens next time.'"
         )
-        wait_for_notification("The update of vm-demo could not be downloaded You are still using 1.0.")
+        wait_for_notification("The update of Vm Demo could not be downloaded You are still using 1.0.")
         assert "update waiting" in state(), state()
 
     with subtest("Nobody can be told: the old version does not start"):
@@ -289,7 +289,7 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"su - alice -c {shlex.quote(command)}")
         machine.succeed("sleep 3")
         machine.succeed("systemctl kill --signal=CONT binary-cache.service")
-        wait_for_notification("vm-asking is ready")
+        wait_for_notification("Vm Asking is ready")
         machine.succeed("nix-collect-garbage")
         assert is_valid(ASKING)
         machine.fail("grep 'this is' /home/alice/asked")

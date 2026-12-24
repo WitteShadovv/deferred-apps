@@ -4,7 +4,8 @@
 #
 # Keep stdout clean, it belongs to the app. Messages go to stderr.
 #
-# In messages and notifications, {app} stands for the name of the app.
+# In messages and notifications, {app} stands for the name of the app: on the desktop
+# the one in the menu, in the terminal and the log the one in the configuration.
 #
 # Variables: a name that the user has exported stays exported when it is assigned
 # here, and the app would get the wrong value. So every global variable starts with
@@ -67,13 +68,24 @@ say() {
   fi
 }
 
-# Name of the app for notifications and dialogs
+# Name of the app for the title of notifications
 public_name() {
   if [ "$_deferred_NOTIFICATION_DETAIL" = "generic" ]; then
     echo "an application"
   else
-    echo "$_deferred_PNAME"
+    printf '%s\n' "$_deferred_DISPLAY_NAME"
   fi
+}
+
+# The same for the text of notifications and dialogs. There, the desktop understands
+# markup, and before that the programs replace backslash sequences.
+public_name_in_text() {
+  local name
+  name=$(public_name)
+  name=${name//\\/"\\\\"}
+  name=${name//&/"&amp;"}
+  name=${name//</"&lt;"}
+  printf '%s\n' "${name//>/"&gt;"}"
 }
 
 _deferred_NOTIFICATION_ID="" # the notification to replace, empty before the first one
@@ -97,6 +109,7 @@ notify() {
   local name title body status=0
   name=$(public_name)
   title="${2//\{app\}/"$name"}"
+  name=$(public_name_in_text)
   body="${3//\{app\}/"$name"}"
   local -a options=(--urgency="$1" "${@:4}")
   if [ "$_deferred_NOTIFICATION_DETAIL" = "generic" ]; then
@@ -618,14 +631,13 @@ The option minFreeSpaceMb keeps $_deferred_MIN_FREE_SPACE_MB MiB free."
 }
 
 ask_user() {
-  local answer name details="size unknown" question
-  name=$(public_name)
+  local answer details="size unknown" question
   if [ -n "$_deferred_WILL_BUILD" ]; then
     details="${_deferred_DOWNLOAD_SIZE:+$_deferred_DOWNLOAD_SIZE, }parts of it will be built on this computer"
   elif [ -n "$_deferred_DOWNLOAD_SIZE" ]; then
     details="$_deferred_DOWNLOAD_SIZE"
   fi
-  question="Download $name ($details)?"
+  question="Download $(public_name_in_text) ($details)?"
   if [ -t 0 ] && has_terminal; then
     printf 'Download %s (%s)? [y/N] ' "$_deferred_PNAME" "$details" >&2
     read -r answer || answer=""
@@ -633,10 +645,10 @@ ask_user() {
       [yY] | [yY][eE][sS]) return 0 ;;
     esac
   elif command -v zenity >/dev/null 2>&1; then
-    run_child unlocked zenity --question --no-markup --title="Download" --text="$question" \
+    run_child unlocked zenity --question --title="Download" --text="$question" \
       >/dev/null 2>&1 && return 0
   elif command -v kdialog >/dev/null 2>&1; then
-    run_child unlocked kdialog --title "Download" --yesno "$question" >/dev/null 2>&1 && return 0
+    run_child unlocked kdialog --title "Download" --yesno "<qt>$question</qt>" >/dev/null 2>&1 && return 0
   else
     die "{app} was not downloaded: there is no way to ask for confirmation." \
       "Start it from a terminal, or install zenity or kdialog."

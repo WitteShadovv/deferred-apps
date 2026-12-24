@@ -193,6 +193,7 @@ let
           "#!${pkgs.bash}/bin/bash -p"
           (lib.toShellVars {
             PNAME = name;
+            DISPLAY_NAME = launcher.deferred.displayName;
             RECIPE = "${recipe}";
             APP_PATH = launcher.deferred.outPath;
             APP_PATHS = recipe.appPaths;

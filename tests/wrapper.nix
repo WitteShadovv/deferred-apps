@@ -514,7 +514,7 @@ in
       ''
         launch
         launched ""
-        called '"fake" costs $5 `touch pwned` \ $(touch pwned)' || fail "title was changed"
+        called '"Fake" costs $5 `touch pwned` \ $(touch pwned)' || fail "title was changed"
         called '/icons/$(touch pwned-icon).png' || fail "icon was changed"
         [ ! -e pwned ] && [ ! -e pwned-icon ] || fail "option value was executed"
       '';
@@ -569,6 +569,87 @@ in
         ! called notify-send || fail "notifications are disabled"
       '';
 
+  # The name in the menu, with everything that notify-send, the desktop, a dialog or
+  # the shell could misread. The server gets the text as the real notify-send sends it.
+  wrapper-display-name =
+    mkQuestionCheck "wrapper-display-name"
+      {
+        desktopName = "Größe &amp; <b>\"Fake\"</b>\n\\n\\t $HOME `id`";
+        notificationBody = "<i>{app}</i>\\n2nd line";
+        confirmDownload = "ask";
+      }
+      ''
+        cat > name <<'NAME'
+        Größe &amp; <b>"Fake"</b> \n\t $HOME `id`
+        NAME
+        cat > name-in-text <<'NAME'
+        Größe &amp;amp; &lt;b&gt;"Fake"&lt;/b&gt; \n\t $HOME `id`
+        NAME
+        # The dialogs replace the backslashes themselves
+        sed 's|\\|&&|g' name-in-text > name-in-dialog
+        dialog() {
+          { echo "#!$BASH"; echo 'printf "%s\n" "$@" > dialog'; } > "fakes/$1"
+          chmod +x "fakes/$1"
+        }
+        start_server
+        dialog zenity
+        click
+        question
+        user Click "$id" open
+        ended
+        launched ""
+        grep -qxF -- "--text=Download $(cat name-in-dialog) (8.1 MiB)?" dialog || fail "zenity: $(cat dialog)"
+        ! grep -qx -- --no-markup dialog || fail "zenity would show the markup"
+        grep -qF " Starting $(cat name)... | <i>$(cat name-in-text)</i> 2nd line" "$NOTIFICATIONS" || fail "wrong name: $(cat "$NOTIFICATIONS")"
+        grep -qF " $(cat name) is ready |" "$NOTIFICATIONS" || fail "wrong question: $(cat "$NOTIFICATIONS")"
+        # What the user has to type or to look for
+        grep -q "Downloading fake: 8.1 MiB" stderr && [ -s "$LOGS/fake.log" ] || fail "should keep the technical name"
+        ! grep -q "Fake" stderr || fail "should keep the technical name"
+
+        uninstall
+        rm fakes/zenity
+        dialog kdialog
+        FAKE_FAIL=1 launch
+        grep -qxF -- "<qt>Download $(cat name-in-dialog) (8.1 MiB)?</qt>" dialog || fail "kdialog: $(cat dialog)"
+        grep -qF " Failed to start $(cat name) | Could not download $(cat name-in-text): Nix reported an error. Details: $LOGS/fake.log" "$NOTIFICATIONS" ||
+          fail "wrong failure: $(cat "$NOTIFICATIONS")"
+        grep -q "Could not download fake: Nix reported an error" stderr || fail "should keep the technical name"
+
+        uninstall
+        launch_tty $'n\n'
+        grep -q "Download fake (8.1 MiB)?" stdout || fail "should keep the technical name"
+      '';
+
+  wrapper-display-name-generic =
+    mkRuntimeCheck "wrapper-display-name-generic"
+      (packageApp {
+        desktopName = "Secret";
+        notificationDetail = "generic";
+        notificationBody = "{app}";
+        confirmDownload = "ask";
+      })
+      ''
+        { echo "#!$BASH"; echo 'echo "zenity $*" >> "$CALLS"'; } > fakes/zenity
+        chmod +x fakes/zenity
+        FAKE_FAIL=1 launch
+        called "Download an application (8.1 MiB)?" || fail "wrong question"
+        called "Failed to start an application" || fail "wrong failure"
+        ! grep -E "notify-send|zenity" "$CALLS" | grep -i "secret\|fake" || fail "names the app"
+      '';
+
+  wrapper-display-name-update =
+    mkUpdateCheck "wrapper-display-name-update" { desktopName = "R&D <1>"; }
+      ''
+        FAKE_FAIL=1 launch
+        started fake-out
+        settle
+        called "R&D <1> 1.0 is opening" || fail "wrong name"
+        called "The update of R&D <1> could not be downloaded You are still using 1.0. Could not download R&amp;D &lt;1&gt;:" || fail "wrong name"
+        launch_tty ""
+        grep -q "deferred-apps: fake 1.0 is opening" stdout || fail "should keep the technical name"
+        settle
+      '';
+
   # ===========================================================================
   # FAILURES
   # ===========================================================================
@@ -580,7 +661,7 @@ in
     [ ! -s stdout ] || fail "stdout should stay clean"
     [ "$(count_new)" = 1 ] || fail "the failure should replace the start notification"
     ! grep -q "notify-send noise" stderr || fail "notify-send should be silent"
-    called "Failed to start fake" || fail "no failure notification"
+    called "Failed to start Fake" || fail "no failure notification"
   '';
 
   wrapper-failure-pname = mkRuntimeCheck "wrapper-failure-pname" (pnameApp { }) ''
@@ -588,7 +669,7 @@ in
     [ "$status" = 1 ] || fail "should exit with 1, got $status"
     grep -q "fake download failure" stderr || fail "error of nix build is hidden"
     [ ! -s stdout ] || fail "stdout should stay clean"
-    called "Failed to start hello" || fail "no failure notification"
+    called "Failed to start Hello" || fail "no failure notification"
   '';
 
   # The package has no executable with the configured name
@@ -598,7 +679,7 @@ in
         launch
         [ "$status" = 1 ] || fail "should exit with 1, got $status"
         grep -q "bin/other" stderr || fail "message should name the executable"
-        called "Failed to start fake" || fail "no failure notification"
+        called "Failed to start Fake" || fail "no failure notification"
       '';
 
   # ===========================================================================
@@ -798,11 +879,11 @@ in
     started fake-out
     settle
     # Told before anything is downloaded, with a popup and both versions
-    told=$(grep -n "notify-send --urgency=normal .*fake 1.0 is opening Version 2.0 is downloading. It opens next time." "$CALLS" | cut -d: -f1)
+    told=$(grep -n "notify-send --urgency=normal .*Fake 1.0 is opening Version 2.0 is downloading. It opens next time." "$CALLS" | cut -d: -f1)
     download=$(grep -n -- "--realise" "$CALLS" | cut -d: -f1)
     [ -n "$told" ] && [ "$told" -lt "$download" ] || fail "the user was not told first"
-    called "An update of fake is downloading Version 2.0 opens next time. | Download size: 8.1 MiB" || fail "no size"
-    grep -F notify-send "$CALLS" | tail -n 1 | grep -q -- "--urgency=normal .*fake 2.0 is ready Close and open it again to use it." ||
+    called "An update of Fake is downloading Version 2.0 opens next time. | Download size: 8.1 MiB" || fail "no size"
+    grep -F notify-send "$CALLS" | tail -n 1 | grep -q -- "--urgency=normal .*Fake 2.0 is ready Close and open it again to use it." ||
       fail "the user does not know that it is ready"
     [ "$(count_new)" = 1 ] || fail "should replace its own notification"
     [ ! -s stderr ] || fail "nothing belongs on stderr without a terminal"
@@ -822,8 +903,8 @@ in
     launch
     started fake-out
     settle
-    called "fake 1.0 is opening An updated build of 1.0 is downloading. It opens next time." || fail "wrong text"
-    called "The updated build of fake is ready" || fail "should say when it is ready"
+    called "Fake 1.0 is opening An updated build of 1.0 is downloading. It opens next time." || fail "wrong text"
+    called "The updated build of Fake is ready" || fail "should say when it is ready"
     launch
     started fake-build
   '';
@@ -889,7 +970,7 @@ in
       started fake-out
       settle
       called "Version 2.0 is downloading" || fail "should say so every time"
-      called "The update of fake could not be downloaded You are still using 1.0. Could not download fake: no network connection to the server." ||
+      called "The update of Fake could not be downloaded You are still using 1.0. Could not download Fake: no network connection to the server." ||
         fail "should report the failure with its reason"
       grep -q "Could not resolve hostname" "$LOGS/fake.log" || fail "log lacks the error of Nix"
     done
@@ -1022,7 +1103,7 @@ in
     started fake-out
     settle
     [ "$(downloads)" = 0 ] || fail "should not download"
-    called "fake 1.0 is opening Version 2.0 is not downloaded: offline mode is on." || fail "should say why"
+    called "Fake 1.0 is opening Version 2.0 is not downloaded: offline mode is on." || fail "should say why"
     ! called "is ready" || fail "nothing is ready"
   '';
 
@@ -1067,7 +1148,7 @@ in
     started fake-out
     settle
     [ "$(downloads)" = 0 ] || fail "should not download"
-    called "You are still using 1.0. fake was not downloaded: not enough free disk space." || fail "should say why"
+    called "You are still using 1.0. Fake was not downloaded: not enough free disk space." || fail "should say why"
   '';
 
   # A second click finds the download running
@@ -1164,7 +1245,7 @@ in
     [ "$stopped" -gt 0 ] || fail "found no download"
     settle
     called "nix-store stopped" || fail "download goes on"
-    called "The update of fake could not be downloaded You are still using 1.0. The download was stopped." || fail "should say so"
+    called "The update of Fake could not be downloaded You are still using 1.0. The download was stopped." || fail "should say so"
     launch
     started fake-out
     settle
@@ -1203,7 +1284,7 @@ in
     click "two words" "it's \"quoted\"" '$HOME `id` *' "" $'two\nlines'
     question
     line=$(grep "actions=default" "$NOTIFICATIONS")
-    [ "$line" = "notify $id replaces=0 urgency=1 timeout=0 transient=False actions=default,Open,open,Open fake is ready | Open it when it suits you." ] ||
+    [ "$line" = "notify $id replaces=0 urgency=1 timeout=0 transient=False actions=default,Open,open,Open Fake is ready | Open it when it suits you." ] ||
       fail "wrong question: $line"
     # Nothing starts by itself, others can use the lock, and the garbage collector
     # sees the package in the environment of a process
@@ -1351,7 +1432,7 @@ in
     start_server NO_ACTIONS=1
     opens
     # A question without buttons does not stay on the screen
-    tail -n 1 "$NOTIFICATIONS" | grep -q "^notify 2 replaces=2 urgency=0 timeout=2000 .* fake is ready | $" ||
+    tail -n 1 "$NOTIFICATIONS" | grep -q "^notify 2 replaces=2 urgency=0 timeout=2000 .* Fake is ready | $" ||
       fail "no buttons: wrong last notification"
     kill "$server"
 
@@ -1415,7 +1496,7 @@ in
         # A transient notification would disappear before it is answered
         grep -q "transient=False actions=default,Open,open,Open an application is ready |" "$NOTIFICATIONS" ||
           fail "wrong question"
-        ! grep -q fake "$NOTIFICATIONS" || fail "shows the name"
+        ! grep -qi fake "$NOTIFICATIONS" || fail "shows the name"
         user Click "$id" open
         ended
         launched ""
@@ -1444,7 +1525,7 @@ in
         cat tmp-fake > fakes/nix
         launch "a b"
         launched "a b"
-        called "hello is ready Open it when it suits you. for $STORE/hello" || fail "did not ask"
+        called "Hello is ready Open it when it suits you. for $STORE/hello" || fail "did not ask"
         called "$STORE/hello-man" || fail "does not protect all outputs"
         # Looking it up is slow, but that is no download
         sed -i 's/ || sleep/ \&\& sleep/' fakes/nix
@@ -1586,7 +1667,7 @@ in
     expect() {
       [ "$status" = 1 ] || fail "should exit with 1, got $status"
       grep -q "Could not download fake: $1" stderr || fail "stderr should say: $1"
-      called "Could not download fake: $1" || fail "notification should say: $1"
+      called "Could not download Fake: $1" || fail "notification should say: $1"
       grep -q "$1" "$LOGS/fake.log" || fail "log should say: $1"
       called "$LOGS/fake.log" || fail "notification should name the log"
     }
@@ -1651,7 +1732,7 @@ in
     expect() {
       [ "$status" = 1 ] || fail "should exit with 1, got $status"
       grep -q "Could not download fake: $1" stderr || fail "stderr should say: $1"
-      called "Could not download fake: $1" || fail "notification should say: $1"
+      called "Could not download Fake: $1" || fail "notification should say: $1"
       ! grep -q "keepDrv\|own binary cache" stderr || fail "wrong advice"
     }
     missing="error: path '/x' is required, but there is no substituter that can build it"
@@ -1704,7 +1785,7 @@ in
       FAKE_ERROR="''${1//$'\n'/\\n}" launch
       [ "$status" = 1 ] || fail "should exit with 1, got $status"
       grep -q "Could not download fake: $2" stderr || fail "stderr should say: $2"
-      called "Could not download fake: $2" || fail "notification should say: $2"
+      called "Could not download Fake: $2" || fail "notification should say: $2"
       grep -q "''${3:-}" "$LOGS/fake.log" || fail "log should say: $3"
       ! grep -q "keepDrv\|own binary cache" stderr || fail "wrong advice"
     }
@@ -2085,7 +2166,7 @@ in
     [ "$(downloads)" = 0 ] || fail "downloaded without consent"
     launch
     launched ""
-    called "Download fake (8.1 MiB)?" || fail "should ask with the size"
+    called "Download Fake (8.1 MiB)?" || fail "should ask with the size"
   '';
 
   wrapper-confirm-pname =

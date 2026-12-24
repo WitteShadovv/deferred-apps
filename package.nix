@@ -729,11 +729,14 @@ let
 
       # An app the user renamed (spotify-unstable) needs a name of its own
       isRenamed = pnameOverride != null && hasPackage && pnameOverride != pkgPname;
-      finalDesktopName = firstOf [
-        desktopName
-        (if isRenamed then null else sourceText "Name")
-        (toDisplayName validatedPname)
-      ];
+      # On one line, as the menu shows it
+      finalDesktopName = fromDesktopString (
+        toDesktopString (firstOf [
+          desktopName
+          (if isRenamed then null else sourceText "Name")
+          (toDisplayName validatedPname)
+        ])
+      );
 
       finalDesktopId = validateDesktopId (if desktopId != null then desktopId else validatedPname);
 
@@ -840,6 +843,7 @@ let
       # become dependencies of the wrapper.
       wrapperConfig = {
         PNAME = validatedPname;
+        DISPLAY_NAME = finalDesktopName;
         EXE = finalExe;
         GC_ROOT = if hasGcRoot then "1" else "0";
         KEEP_FOR = if keepFor != null then "1" else "0";

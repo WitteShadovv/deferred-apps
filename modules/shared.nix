@@ -140,7 +140,7 @@ let
         desktopName = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = null;
-          description = "Display name in launcher (overrides auto-generation).";
+          description = "Display name in the launcher and in notifications (overrides auto-generation).";
         };
 
         description = lib.mkOption {
@@ -344,8 +344,8 @@ let
 
             If null (default), uses the global `notificationTitle` option.
 
-            Use `{app}` as a placeholder for the application name.
-            Example: "Loading {app}" will show "Loading spotify" for Spotify.
+            Use `{app}` as a placeholder for the name of the app in the menu.
+            Example: "Loading {app}" will show "Loading Obs Studio" for obs-studio.
           '';
         };
 
@@ -358,8 +358,8 @@ let
 
             If null (default), uses the global `notificationBody` option.
 
-            Use `{app}` as a placeholder for the application name.
-            Example: "Downloading {app}" will show "Downloading spotify" for Spotify.
+            Use `{app}` as a placeholder for the name of the app in the menu.
+            Example: "Downloading {app}" will show "Downloading Obs Studio" for obs-studio.
           '';
         };
 
@@ -834,7 +834,7 @@ in
       example = "Loading {app}";
       description = ''
         Title of the download notification for all apps. `{app}` stands for the
-        name of the app. If null (default), a built-in text is used.
+        name of the app in the menu. If null (default), a built-in text is used.
       '';
     };
 
@@ -844,7 +844,7 @@ in
       example = "Please wait while {app} downloads...";
       description = ''
         Text of the download notification for all apps. `{app}` stands for the
-        name of the app. If null (default), a built-in text is used.
+        name of the app in the menu. If null (default), a built-in text is used.
       '';
     };
 

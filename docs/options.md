@@ -60,7 +60,7 @@ For each `extraApps.<name>`:
 |--------|------|---------|-------|-------------|
 | `package` | null or package | `null` | | Package to defer; if `null`, the one from the list the app is in, or else `<name>` is looked up as in `apps` |
 | `exe` | null or str | `null` | | File name of the program in the package's `bin` directory; if `null`, the package's `meta.mainProgram`, or else [the package name](#terminal-commands) |
-| `desktopName` | null or str | `null` | | Name in the launcher; by default from the package's [desktop entry](#desktop-entries), or made from the package name, such as "Obs Studio" or "Gimp" |
+| `desktopName` | null or str | `null` | | Name in the launcher and, with v0.4.0, in notifications; by default from the package's [desktop entry](#desktop-entries), or made from the package name, such as "Obs Studio" or "Gimp" |
 | `description` | null or str | `null` | | Description in the launcher |
 | `icon` | null, str or path | `null` | | Icon name, or path of an image; v0.3.0 takes absolute paths as strings only |
 | `categories` | list of str | `[ "Utility" ]`; v0.3.0: `[ "Application" ]` | | Menu categories; if not set, those of the package's [desktop entry](#desktop-entries) if known |
@@ -275,7 +275,7 @@ Wrappers from `cliPackages` and `cliApps` do not need the theme.
 
 ## Notifications
 
-When a download starts, a notification says "Starting {app}..." and "Downloading application (first run only)...". `{app}` becomes the app's name. With v0.4.0:
+When a download starts, a notification says "Starting {app}..." and "Downloading application (first run only)...". `{app}` becomes the app's name. With v0.3.0 this is the name in your configuration, for example `obs-studio`. With v0.4.0 it is the name in the menu, `Obs Studio`, which you can change with [`desktopName`](#desktop-entries); terminal, logs and commands keep `obs-studio`. Also with v0.4.0:
 
 - The same notification then shows the size and the progress, and says when the app is ready. After 30 seconds without progress it says that, too, or that Nix is building the app on your computer.
 - If a launch fails, a notification names the reason and the log file.
@@ -344,16 +344,16 @@ programs.deferredApps = {
 
 **You are always told.** Before the old version starts, a notification names both versions:
 
-> **libreoffice 26.8.2 is opening**<br>
+> **Libreoffice 26.8.2 is opening**<br>
 > Version 26.8.3 is downloading. It opens next time.
 
 It then shows the size and the progress, and ends with one of these:
 
-> **libreoffice 26.8.3 is ready**<br>
+> **Libreoffice 26.8.3 is ready**<br>
 > Close and open it again to use it.
 
-> **The update of libreoffice could not be downloaded**<br>
-> You are still using 26.8.2. Could not download libreoffice: no network connection to the server.
+> **The update of Libreoffice could not be downloaded**<br>
+> You are still using 26.8.2. Could not download Libreoffice: no network connection to the server.
 
 In a terminal, the first message is also printed before the app starts. If the version number is the same and only the build changed, it says "An updated build of 26.8.3 is downloading". With `notificationDetail = "generic"` the name and the versions are left out.
 
@@ -388,7 +388,7 @@ programs.deferredApps = {
 };
 ```
 
-> **libreoffice is ready**<br>
+> **Libreoffice is ready**<br>
 > Open it when it suits you.<br>
 > [Open]
 
