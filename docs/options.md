@@ -1,6 +1,6 @@
 # Options
 
-The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. Some experimental ones are on their own pages: [`flatnix.*`](flatnix.md), and, only for NixOS, [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md) [`paths` and `pathSettings.*`](deferred-folders.md) (v0.4.0) and [`keepCompressed`](#compressed-copies) (v0.4.0).
+The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. Some experimental ones are on their own pages: [`flatnix.*`](flatnix.md), and, only for NixOS, [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md), [`paths` and `pathSettings.*`](deferred-folders.md) (v0.4.0) and [`keepCompressed`](#compressed-copies) (v0.4.0).
 
 The latest release is v0.3.0. Options marked **v0.4.0** need the next release, which is not out yet; until then they are in the [development branch](../README.md#v030-and-v040). Those described as **experimental** can still change.
 
@@ -374,10 +374,10 @@ See [how we measured](measurements.md#compressed-copies).
 
 **Good to know:**
 
-- The rebuild does not wait for the download. `systemctl status deferred-apps-compressed` shows how far it is, and `deferred-apps status` which copies are ready. Without a network, the service tries again after 15 seconds and then less often, at least every 15 minutes. It continues interrupted downloads. Until it is done, a launch downloads as usual.
+- The rebuild does not wait for the download. `systemctl status deferred-apps-compressed` shows how far it is, and `deferred-apps status` which copies are ready. Without a network, the service tries again after 15 seconds and then less often, at least every 15 minutes. It continues interrupted downloads. If a file arrives damaged three times, it stops until the next rebuild or start of the computer. Until it is done, a launch downloads as usual.
 - It downloads as soon as there is a network, also over a metered connection. `preDownloadCheck`, `confirmDownload` and `offline` are about launches, and unpacking is not a download, so those options do not stop it either. `minFreeSpaceMb` counts for both.
 - Paths that your system contains anyway are not stored again. A GC root keeps them until the service has adapted the copies to a new system, so an old library can stay a little longer after an update.
-- An update of the app is downloaded after the rebuild, also if you never open it. The copy of the old version is deleted when the new one is complete. After a rollback, the copy of the older version is downloaded again.
+- An update of the app is downloaded after the rebuild, also if you never open it. The copy of the old version is deleted when the new one is complete, or when the service gives up on the new one, because no binary cache has it undamaged and with a trusted signature. After a rollback, the copy of the older version is downloaded again.
 - The copies are in `/var/lib/deferred-apps-compressed`. Only root can write there, and Nix checks the signatures when it unpacks. `nix.settings.trusted-substituters` gets this directory, so that every user may unpack from it. Nix does not use it by itself.
 - Removing a name deletes its copy at the next switch. Remove all names before you remove the module or set `enable = false`. Otherwise delete `/var/lib/deferred-apps-compressed` and `/nix/var/nix/gcroots/deferred-apps-compressed` yourself.
 
