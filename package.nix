@@ -818,6 +818,7 @@ let
             displayName = finalDesktopName;
             inherit mode;
             gcRoot = hasGcRoot;
+            keepForHours = if keepFor == null then null else durationToHours "keepFor" keepFor;
             outPath = if hasPackage then pkgOutPath else null;
             drvPath = if hasPackage then pkgDrvPath else null;
             flakeRef = if hasPackage then null else flakeRef;

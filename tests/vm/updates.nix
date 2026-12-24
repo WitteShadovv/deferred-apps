@@ -240,7 +240,7 @@ pkgs.testers.runNixOSTest {
         machine.fail(f"test -e {NOTIFICATIONS}")
         machine.succeed("nix-collect-garbage")
         assert not is_valid(OLD) and is_valid(NEW)
-        assert "downloaded, protected" in state(), state()
+        assert "downloaded, protected for 59 more days" in state(), state()
 
     with subtest("Rollback: the newer version does not start in place of the older"):
         switch(BASE)

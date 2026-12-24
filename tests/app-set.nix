@@ -343,6 +343,7 @@ in
       && protection ({ keepFor = "60d"; } // own { gcRoot = true; }) == "forever"
       && protection ({ keepFor = "60d"; } // own { gcRoot = false; }) == "none"
       && (appsOf [ (packages // { keepFor = "60d"; }) ]).hello.gcRoot
+      && (appsOf [ (packages // { keepFor = "8w"; }) ]).hello.keepForHours == 8 * 7 * 24
       # By name as well
       && lib.hasInfix ''KEEP_FOR="1"'' (scriptOf {
         apps = [ "hello" ];

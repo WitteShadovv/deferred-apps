@@ -39,6 +39,17 @@ let
 
   inherit (import ../package.nix { inherit pkgs lib; }) isDerivationUnfree;
 
+  # For the deferred-apps command. A list, because toJSON treats a set with a member
+  # called outPath as a package.
+  description = builtins.toJSON {
+    schema = 1;
+    inherit (pathCfg) parent;
+    folders = lib.mapAttrsToList (name: package: {
+      inherit name;
+      storePath = builtins.unsafeDiscardStringContext package.outPath;
+    }) cfg.paths;
+  };
+
   where = name: "${pathCfg.parent}/${name}";
   serviceName = name: "deferred-path-${name}";
 
@@ -243,7 +254,8 @@ in
     '';
 
     environment.etc = lib.mkMerge (
-      lib.mapAttrsToList (
+      [ { "deferred-apps/paths.json".text = description; } ]
+      ++ lib.mapAttrsToList (
         name: package:
         {
           # Without its context, the path does not pull in the package
@@ -266,9 +278,7 @@ in
           deferred-paths-refresh = {
             description = "Unmount outdated deferred folders";
             wantedBy = [ "multi-user.target" ];
-            restartTriggers = [
-              (builtins.toJSON (lib.mapAttrs (_: p: builtins.unsafeDiscardStringContext p.outPath) cfg.paths))
-            ];
+            restartTriggers = [ description ];
             # Runs as root in the mount namespace of the system, to unmount. The
             # restrictions of the other services would give it a namespace of its own.
             serviceConfig = {

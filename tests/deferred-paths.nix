@@ -51,6 +51,23 @@ in
     failed basic == [ ]
     && link basic "hello" == plain pkgs.hello.outPath
     && !builtins.hasContext (link basic "hello")
+    # What the deferred-apps command reads
+    &&
+      builtins.fromJSON basic.environment.etc."deferred-apps/paths.json".text == {
+        schema = 1;
+        parent = "/deferred";
+        folders = [
+          {
+            name = "a-b.c";
+            storePath = link basic "a-b.c";
+          }
+          {
+            name = "hello";
+            storePath = link basic "hello";
+          }
+        ];
+      }
+    && !builtins.hasContext basic.environment.etc."deferred-apps/paths.json".text
     && basic.systemd.services ? "deferred-path-a-b.c"
     && (unit "mounts").what == "/run/current-system/etc/deferred-apps/paths/hello"
     && lib.hasInfix "ro" (unit "mounts").options

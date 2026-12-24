@@ -21,6 +21,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.parse
 from dataclasses import dataclass, field
 
@@ -33,6 +34,11 @@ JSON_SCHEMA = 1
 MANIFEST_SCHEMA = 1
 MANIFEST_MAX_BYTES = 64 * 1024
 MANIFEST_DIR = "deferred-apps/apps.d"
+
+# Folders that download themselves, see modules/deferred-paths.nix
+FOLDERS_FILE = "/run/current-system/etc/deferred-apps/paths.json"
+FOLDERS_MOUNTED_DIR = "/run/deferred-apps-paths"
+FOLDERS_ROOT_DIR = "/var/lib/deferred-apps-paths"
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -56,6 +62,8 @@ NAME_RE = re.compile(r"[A-Za-z0-9+_?=][A-Za-z0-9+._?=-]{0,200}")
 STORE_PATH_RE = re.compile(
     re.escape(STORE_DIR) + r"/[0-9a-z]{32}-[A-Za-z0-9+_?=][A-Za-z0-9+._?=-]{0,210}"
 )
+FOLDER_NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
+FOLDER_PARENT_RE = re.compile(r"(/[A-Za-z0-9_][A-Za-z0-9._-]*)+")
 ATTR_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_'+-]*(\.[A-Za-z0-9_][A-Za-z0-9_'+-]*)*")
 # Printable ASCII without spaces and "#", which starts the attribute
 FLAKE_REF_RE = re.compile(r"(?!-)[!\"$-~]{1,1000}")
@@ -138,6 +146,8 @@ class App:
     desktop_id: str | None
     cli_only: bool
     gc_root: bool
+    # With keepFor: how long after the last start the GC root stays
+    keep_for_hours: int | None
     manifest: str
 
     @property
@@ -175,6 +185,12 @@ def parse_manifest(data, file_name):
         if value is not None and not isinstance(value, bool):
             raise ValueError(f"'{key}' must be true or false")
         return bool(value)
+
+    keep_for_hours = raw.get("keepForHours")
+    if keep_for_hours is not None and (
+        type(keep_for_hours) is not int or not 0 < keep_for_hours < 10**8
+    ):
+        raise ValueError("'keepForHours' has an invalid value")
 
     name = text("name", NAME_RE, required=True)
     if file_name != f"{name}.json":
@@ -215,11 +231,12 @@ def parse_manifest(data, file_name):
         desktop_id=text("desktopId"),
         cli_only=flag("cliOnly"),
         gc_root=flag("gcRoot"),
+        keep_for_hours=keep_for_hours,
         manifest="",
     )
 
 
-def read_manifest(path):
+def read_small_file(path):
     # A FIFO would block, and only regular files make sense
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
     with open(fd, "rb") as file:
@@ -228,7 +245,11 @@ def read_manifest(path):
         data = file.read(MANIFEST_MAX_BYTES + 1)
     if len(data) > MANIFEST_MAX_BYTES:
         raise ValueError("too large")
-    app = parse_manifest(data, os.path.basename(path))
+    return data
+
+
+def read_manifest(path):
+    app = parse_manifest(read_small_file(path), os.path.basename(path))
     app.manifest = path
     return app
 
@@ -545,6 +566,8 @@ class Root:
     # False when Nix does not know the link, so that it protects nothing.
     # None when that cannot be checked.
     registered: bool | None
+    # When the link was made or, with keepFor, when its app was started last
+    date: float
 
 
 def gc_root_dir():
@@ -594,18 +617,19 @@ def scan_roots():
         for name in sorted(os.listdir(fd)):
             try:
                 target = os.readlink(name, dir_fd=fd)
+                date = os.stat(name, dir_fd=fd, follow_symlinks=False).st_mtime
             except OSError:
                 target = ""
             if NAME_RE.fullmatch(name) and STORE_PATH_RE.fullmatch(target):
-                links[name] = target
+                links[name] = target, date
             else:
                 others.append(name)
     finally:
         os.close(fd)
     known = registered_links(links)
     roots = [
-        Root(name, target, None if known is None else name in known)
-        for name, target in links.items()
+        Root(name, target, None if known is None else name in known, date)
+        for name, (target, date) in links.items()
     ]
     return roots, others
 
@@ -642,6 +666,15 @@ def is_protected(app, paths, roots, nix):
     return set(paths) <= set().union(*kept)
 
 
+def protected_until(app, paths, roots, nix):
+    """When the timer of keepFor may remove the protection, in seconds since 1970.
+    None without keepFor. Only for apps that are protected."""
+    if not app.keep_for_hours:
+        return None
+    dates = [root.date for root in roots if root_keeps(root, app, nix) & set(paths)]
+    return int(min(dates)) + app.keep_for_hours * 3600
+
+
 def roots_of(app, roots, apps):
     return [root for root in roots if root_owner(root.name, apps) is app]
 
@@ -662,7 +695,7 @@ def stale_roots(manifests, roots, nix):
                 stale.append((root, "the app is not installed"))
         elif not owner.gc_root:
             stale.append((root, "gcRoot is off for this app"))
-        elif waiting_update(owner):
+        elif waiting_update(owner, nix):
             # The launcher still uses the older version
             continue
         else:
@@ -677,28 +710,32 @@ def stale_roots(manifests, roots, nix):
 # =============================================================================
 
 
-def report_problems(manifests):
+def report_problems(manifests, need_apps=True):
     count = len(manifests.problems)
     if count:
         warn(f"skipped {count} unusable manifest(s), see: deferred-apps doctor")
-    if not manifests.apps:
+    if need_apps and not manifests.apps:
         warn("found no apps")
 
 
-def waiting_update(app):
-    """Whether the launcher starts an older version until an update is there, see
-    wrappers/update.sh: "downloading", "waiting" or None."""
+def waiting_update(app, nix):
+    """Whether an older version is there for the launcher to start while an update is
+    missing, see wrappers/update.sh: "downloading", "waiting" or None."""
     state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
         "~/.local/state"
     )
-    try:
-        with open(
-            f"{state_home}/deferred-apps/updates/{app.name}.waiting", errors="replace"
-        ) as file:
-            path = file.readline(1000).partition("|")[0]
-    except OSError:
+    record = f"{state_home}/deferred-apps/updates/{app.name}"
+    paths = []
+    for path in (f"{record}.waiting", record):
+        try:
+            with open(path, errors="replace") as file:
+                paths.append(file.readline(1000).partition("|")[0])
+        except OSError:
+            return None
+    wanted, old = paths
+    if wanted not in app.out_paths or not STORE_PATH_RE.fullmatch(old):
         return None
-    if path not in app.out_paths:
+    if nix.invalid([old]):
         return None
     runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
     lock_dir = (
@@ -716,10 +753,125 @@ def waiting_update(app):
     return "waiting"
 
 
+@dataclass
+class Folder:
+    name: str
+    path: str
+    store_path: str
+
+
+def load_folders(manifests):
+    """The folders of programs.deferredApps.paths."""
+    try:
+        raw = json.loads(read_small_file(FOLDERS_FILE))
+        if raw["schema"] != MANIFEST_SCHEMA:
+            raise ValueError("schema is not supported")
+        if not FOLDER_PARENT_RE.fullmatch(raw["parent"]):
+            raise ValueError("'parent' has an invalid value")
+        folders = []
+        for item in raw["folders"]:
+            name, store_path = item["name"], item["storePath"]
+            if not (
+                FOLDER_NAME_RE.fullmatch(name) and STORE_PATH_RE.fullmatch(store_path)
+            ):
+                raise ValueError("a folder has an invalid value")
+            folders.append(Folder(name, f"{raw['parent']}/{name}", store_path))
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError as error:
+        manifests.add_problem(FOLDERS_FILE, error.strerror)
+    except (ValueError, KeyError, TypeError, RecursionError) as error:
+        manifests.add_problem(FOLDERS_FILE, f"not usable ({error})")
+    else:
+        return folders
+    return []
+
+
+def folder_downloads(nix, folders):
+    """What the service of each folder does: "downloading", "failed" or None."""
+    states = {"activating": "downloading", "failed": "failed"}
+    units = [f"deferred-path-{folder.name}.service" for folder in folders]
+    try:
+        result = nix.run(
+            "systemctl", "show", "--property=ActiveState", "--", *units, timeout=30
+        )
+    except CliError:
+        return [None] * len(folders)
+    # One line per unit, with empty lines in between
+    values = [line.partition("=")[2] for line in result.stdout.splitlines() if line]
+    if len(values) != len(units):
+        return [None] * len(folders)
+    return [states.get(value) for value in values]
+
+
+def folder_entries(nix, folders):
+    """Never looks at the folders themselves: that could start a download, or hang
+    until one is done."""
+
+    def target(link):
+        try:
+            return os.readlink(link)
+        except OSError:
+            return None
+
+    if not folders:
+        return []
+    invalid = nix.invalid([folder.store_path for folder in folders])
+    entries = []
+    for folder, download in zip(folders, folder_downloads(nix, folders)):
+        # The version that the folder shows, if it is mounted
+        shown = target(f"{FOLDERS_MOUNTED_DIR}/{folder.name}/root")
+        kept = target(f"{FOLDERS_ROOT_DIR}/{folder.name}")
+        downloaded = folder.store_path not in invalid
+        entries.append(
+            {
+                "name": folder.name,
+                "path": folder.path,
+                "state": "downloaded" if downloaded else "not-downloaded",
+                "download": None if downloaded else download,
+                "update": "waiting" if shown not in (None, folder.store_path) else None,
+                "protected": downloaded and folder.store_path in (shown, kept),
+                "diskSize": None,
+                "storePath": folder.store_path,
+            }
+        )
+    return entries
+
+
+def describe_app(entry):
+    state = entry["state"].replace("-", " ")
+    if entry["update"]:
+        state = f"update {entry['update']}"
+    if entry["protected"]:
+        state += ", protected"
+        if entry["protectedUntil"] is not None:
+            days = int(entry["protectedUntil"] - time.time()) // (24 * 3600)
+            state += (
+                f" for {days} more day{'s' if days > 1 else ''}"
+                if days > 0
+                else " for less than a day"
+            )
+    return state
+
+
+def describe_folder(entry):
+    if entry["update"]:
+        return f"update {entry['update']}"
+    if entry["download"] == "downloading":
+        return "downloading"
+    state = entry["state"].replace("-", " ")
+    if entry["download"] == "failed":
+        state += ", the last download failed"
+    if entry["protected"]:
+        state += ", protected"
+    return state
+
+
 def cmd_status(args):
     manifests = load_manifests()
     apps = select_apps(manifests, args.names)
     nix = Nix()
+    folders = [] if args.names else folder_entries(nix, load_folders(manifests))
     roots, _ = scan_roots()
     evaluations = {app.name: nix.evaluate(app, args.online) for app in apps}
     invalid = nix.invalid([p for e in evaluations.values() for p in e.paths or []])
@@ -735,17 +887,23 @@ def cmd_status(args):
         else:
             state = "downloaded"
             closures[app.name] = nix.closure(evaluation.paths)
+        app_roots = roots_of(app, roots, manifests.apps)
+        protected = state == "downloaded" and is_protected(
+            app, evaluation.paths, app_roots, nix
+        )
         entries.append(
             {
                 "name": app.name,
                 "displayName": app.display_name,
                 "mode": app.mode,
                 "state": state,
-                "update": waiting_update(app) if state == "not-downloaded" else None,
-                "protected": state == "downloaded"
-                and is_protected(
-                    app, evaluation.paths, roots_of(app, roots, manifests.apps), nix
-                ),
+                "update": waiting_update(app, nix)
+                if state == "not-downloaded"
+                else None,
+                "protected": protected,
+                "protectedUntil": protected_until(app, evaluation.paths, app_roots, nix)
+                if protected
+                else None,
                 "gcRoot": app.gc_root,
                 "diskSize": None,
                 "storePaths": evaluation.paths or [],
@@ -757,38 +915,55 @@ def cmd_status(args):
                 "reason": evaluation.reason,
             }
         )
-    sizes = nix.sizes(set().union(*closures.values()))
-    for entry in entries:
-        if entry["name"] in closures:
-            entry["diskSize"] = sum(sizes[p] for p in closures[entry["name"]])
+    folder_closures = {
+        folder["name"]: nix.closure([folder["storePath"]])
+        for folder in folders
+        if folder["state"] == "downloaded"
+    }
+    sizes = nix.sizes(set().union(*closures.values(), *folder_closures.values()))
+    for items, found in ((entries, closures), (folders, folder_closures)):
+        for entry in items:
+            if entry["name"] in found:
+                entry["diskSize"] = sum(sizes[p] for p in found[entry["name"]])
     total = sum(sizes.values())
 
     if args.json:
         print_json(
-            {"apps": entries, "totalDiskSize": total, "problems": manifests.problems}
+            {
+                "apps": entries,
+                "folders": folders,
+                "totalDiskSize": total,
+                "problems": manifests.problems,
+            }
         )
         return EXIT_OK
     if entries:
-        rows = []
-        for entry in entries:
-            state = entry["state"].replace("-", " ")
-            if entry["update"]:
-                state = f"update {entry['update']}"
-            if entry["protected"]:
-                state += ", protected"
-            rows.append([entry["name"], state, human_size(entry["diskSize"])])
-        print_table(["NAME", "STATE", "ON DISK"], rows)
-        if closures:
+        print_table(
+            ["NAME", "STATE", "ON DISK"],
+            [[e["name"], describe_app(e), human_size(e["diskSize"])] for e in entries],
+        )
+    if folders:
+        if entries:
             say()
-            say(
-                f"Together {human_size(total)}. Sizes include dependencies, which apps can share."
-            )
+        print_table(
+            ["FOLDER", "STATE", "ON DISK"],
+            [
+                [e["path"], describe_folder(e), human_size(e["diskSize"])]
+                for e in folders
+            ],
+        )
+    if closures or folder_closures:
+        say()
+        say(
+            f"Together {human_size(total)}. Sizes include dependencies, which can be shared."
+        )
+    if entries:
         for entry in entries:
             if entry["reason"]:
                 warn(f"{entry['name']}: {entry['reason']}")
         if any(entry["reason"] for entry in entries) and not args.online:
             warn("Nix may need the network to look up these apps, try: --online")
-    report_problems(manifests)
+    report_problems(manifests, need_apps=not folders)
     return EXIT_OK
 
 
@@ -932,6 +1107,15 @@ def fetch_app(nix, app, manifests):
             )
             if result.returncode != 0:
                 raise CliError("downloaded, but the GC root could not be created")
+        if app.keep_for_hours:
+            # Counts like a start, or the timer could remove the app during a trip
+            for root in roots_of(app, scan_roots()[0], manifests.apps):
+                try:
+                    os.utime(
+                        os.path.join(gc_root_dir(), root.name), follow_symlinks=False
+                    )
+                except OSError as error:
+                    warn(f"{root.name}: {error.strerror}")
 
 
 def cmd_fetch(args):
@@ -1074,11 +1258,14 @@ def cmd_doctor(args):
         checks.append({"id": check, "status": status, "message": message})
 
     manifests = load_manifests()
-    for problem in manifests.problems:
+    # Links of unknown apps depend on the manifests of the apps only
+    folder_problems = Manifests()
+    folders = load_folders(folder_problems)
+    for problem in manifests.problems + folder_problems.problems:
         add("manifests", "error", f"{problem['file']}: {problem['message']}")
     if manifests.apps:
         add("manifests", "ok", f"{len(manifests.apps)} app(s) found")
-    else:
+    elif not folders:
         add("manifests", "warning", "no apps found in: " + ", ".join(manifest_dirs()))
 
     nix = Nix()
@@ -1157,6 +1344,22 @@ def cmd_doctor(args):
                     )
         if len(checks) == found:
             add("gc-roots", "ok", f"{len(roots)} link(s) in {gc_root_dir()}")
+
+    if folders:
+        failed = [
+            folder
+            for folder, download in zip(folders, folder_downloads(nix, folders))
+            if download == "failed"
+        ]
+        for folder in failed:
+            add(
+                "folders",
+                "warning",
+                f"{folder.path}: the last download failed, see: "
+                f"journalctl -u deferred-path-{folder.name}.service",
+            )
+        if not failed:
+            add("folders", "ok", f"{len(folders)} folder(s) found")
 
     ok = not any(check["status"] == "error" for check in checks)
     if args.json:

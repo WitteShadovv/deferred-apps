@@ -302,17 +302,24 @@ in
     json '.schema == 1 and .totalDiskSize == 2097152 and .problems == []'
     json '.apps | length == 1'
     json '.apps[0] | keys == ["cliOnly","desktopId","diskSize","displayName","exe","gcRoot",
-      "installable","manifest","mode","name","protected","reason","state","storePaths","update"]'
+      "installable","manifest","mode","name","protected","protectedUntil","reason","state","storePaths","update"]'
     json '.apps[0] | .state == "downloaded" and .protected and .diskSize == 2097152'
+    json '.apps[0].protectedUntil == null and .folders == []'
 
     # The launcher starts an older version until the update is there
     updates="$HOME/.local/state/deferred-apps/updates"
     export XDG_RUNTIME_DIR="$PWD/session"
     mkdir -p "$updates" "$XDG_RUNTIME_DIR/deferred-apps"
     echo "$ALPHA|2.0|1700000000" > "$updates/alpha.waiting"
+    printf '%s\n' "$ALPHA_OLD|1.0" "$OTHER|0.9" > "$updates/alpha"
+    echo "$ALPHA_OLD" >> "$VALID"
     run status alpha --json
     json '.apps[0].update == null'
     : > "$VALID"
+    run status alpha --json
+    # The older version is gone too, so this is a normal first launch
+    json '.apps[0] | .state == "not-downloaded" and .update == null'
+    echo "$ALPHA_OLD" > "$VALID"
     run status alpha --json
     json '.apps[0] | .state == "not-downloaded" and .update == "waiting"'
     run status
@@ -361,6 +368,136 @@ in
     FAKE_NO_DAEMON=1 run status
     expect 4
     grep -q "cannot connect" stderr || fail "error of Nix is hidden"
+  '';
+
+  # keepFor: status says how long, and fetching an app counts like starting it
+  cli-keep-for =
+    mkCliCheck "cli-keep-for"
+      {
+        profiles = [
+          (mkProfile [
+            {
+              gcRoot = true;
+              keepForHours = 60 * 24;
+            }
+          ])
+        ];
+      }
+      ''
+        echo "$ALPHA" > "$CACHED"
+        run fetch alpha
+        expect 0
+        run status
+        grep -Eq '^alpha +downloaded, protected for 59 more days +2.0 MiB$' stdout || fail "new"
+
+        expect_state() {
+          touch -h -d "$1" "$ROOTS/alpha"
+          run status
+          grep -Eq "^alpha +downloaded, protected for $2 +2.0 MiB$" stdout || fail "$1"
+        }
+        expect_state '58 days ago 1 hour' '2 more days'
+        expect_state '59 days ago 1 hour' '1 more day'
+        expect_state '59 days ago -1 hour' 'less than a day'
+        # Until the timer has run
+        expect_state '61 days ago' 'less than a day'
+        run status --json
+        date=$(stat -c %Y "$ROOTS/alpha")
+        json ".apps[0] | .protected and .protectedUntil == $((date + 60 * 24 * 3600))"
+
+        run fetch alpha
+        expect 0
+        ! called "--add-root" || fail "the root was already there"
+        run status
+        grep -q 'protected for 59 more days' stdout || fail "fetch does not renew the date"
+
+        rm "$ROOTS/alpha"
+        run status --json
+        json '.apps[0] | .protected == false and .protectedUntil == null'
+      '';
+
+  # The folders of programs.deferredApps.paths, with a fake systemctl
+  cli-folders = mkCliCheck "cli-folders" { } ''
+    mkdir -p bin system mounted roots
+    sed -e "s|^FOLDERS_FILE = .*|FOLDERS_FILE = '$PWD/system/paths.json'|" \
+        -e "s|^FOLDERS_MOUNTED_DIR = .*|FOLDERS_MOUNTED_DIR = '$PWD/mounted'|" \
+        -e "s|^FOLDERS_ROOT_DIR = .*|FOLDERS_ROOT_DIR = '$PWD/roots'|" \
+        ${cli}/bin/deferred-apps > bin/deferred-apps
+    [ "$(grep -c "^FOLDERS_.*$PWD/" bin/deferred-apps)" = 3 ] || fail "paths of the test"
+    cat > fakes/systemctl <<FAKE
+    #!$BASH
+    echo "systemctl \$*" >> "$CALLS"
+    cat "$PWD/units"
+    FAKE
+    chmod +x bin/deferred-apps fakes/systemctl
+    export PATH="$PWD/bin:$PATH"
+    units() { printf 'ActiveState=%s\n\nActiveState=%s\n' "$1" "$2" > units; }
+    mounted() { mkdir -p "mounted/$1"; ln -sfn "$2" "mounted/$1/root"; }
+    line() { grep -Eq "^/deferred/$1 +$2$" stdout || fail "$1: $2"; }
+
+    cat > system/paths.json <<JSON
+    {"schema": 1, "parent": "/deferred", "folders": [
+      {"name": "docs", "storePath": "$OTHER"}, {"name": "outPath", "storePath": "$GAMMA_MAN"}]}
+    JSON
+    units inactive inactive
+    run status
+    expect 0
+    line docs 'not downloaded +-'
+    grep -q '^alpha ' stdout || fail "apps are missing"
+    called "-- deferred-path-docs.service deferred-path-outPath.service" || fail "units"
+
+    units activating failed
+    run status
+    line docs 'downloading +-'
+    line outPath 'not downloaded, the last download failed +-'
+    run status --json
+    json '.folders | map(.download) == ["downloading", "failed"]'
+    json '.folders[0] | keys == ["diskSize","download","name","path","protected","state","storePath","update"]'
+    run doctor
+    grep -q '^warning  folders: /deferred/outPath: the last download failed' stdout || fail "doctor"
+
+    # Mounted, and kept with gcRoot
+    units active inactive
+    printf '%s\n' "$OTHER" "$GAMMA_MAN" > "$VALID"
+    mounted docs "$OTHER"
+    run status
+    line docs 'downloaded, protected +2.0 MiB'
+    line outPath 'downloaded +2.0 MiB'
+    grep -q '^Together 3.0 MiB' stdout || fail "shared dependencies count once"
+    run status --json
+    json '.totalDiskSize == 3145728 and .folders[0].path == "/deferred/docs"'
+    ln -s "$GAMMA_MAN" roots/outPath
+    run status
+    line outPath 'downloaded, protected +2.0 MiB'
+
+    # Still shows the version from before an update
+    mounted docs "$SHARED"
+    echo "$SHARED" > "$VALID"
+    run status
+    line docs 'update waiting +-'
+
+    # Names are names of apps
+    run status alpha
+    ! grep -q /deferred stdout || fail "folders were not asked for"
+
+    # Without systemd, and without apps
+    printf '#!%s\nexit 1\n' "$BASH" > fakes/systemctl
+    XDG_DATA_DIRS=/missing run status
+    expect 0
+    line outPath 'not downloaded +-'
+    ! grep -q "found no apps" stderr || fail "folders are enough"
+
+    for text in '{' '[]' '{"schema": 2}' \
+      '{"schema": 1, "parent": "/x/../y", "folders": []}' \
+      '{"schema": 1, "parent": "/x", "folders": [{"name": "../a", "storePath": "'"$OTHER"'"}]}' \
+      '{"schema": 1, "parent": "/x", "folders": [{"name": "a", "storePath": "/etc"}]}'; do
+      echo "$text" > system/paths.json
+      run status --json
+      expect 0
+      json '.folders == [] and (.problems | length == 1) and (.apps | length == 3)'
+      run doctor
+      expect 1
+      grep -q '^error    manifests: .*paths.json' stdout || fail "doctor: $text"
+    done
   '';
 
   # First profile wins, also over a broken manifest in a later one
@@ -461,6 +598,10 @@ in
               name = "type";
               gcRoot = "yes";
             })
+            (bad "hours" {
+              name = "hours";
+              keepForHours = "1; x";
+            })
             (bad "schema" {
               name = "schema";
               schema = 2;
@@ -494,7 +635,7 @@ in
         run status --json
         expect 0
         json '[.apps[].name] == ["good"]'
-        json '.problems | length == 21'
+        json '.problems | length == 22'
         cp stdout all
 
         echo "$ALPHA" > "$CACHED"
@@ -670,6 +811,7 @@ in
     updates="$HOME/.local/state/deferred-apps/updates"
     mkdir -p "$updates"
     echo "$ALPHA|2.0|1700000000" > "$updates/alpha.waiting"
+    echo "$ALPHA_OLD|1.0" > "$updates/alpha"
     run clean --stale --yes
     [ -L "$ROOTS/alpha" ] || fail "removed the root of a version that is in use"
     rm "$updates/alpha.waiting"
