@@ -4,7 +4,8 @@
 #
 # Keep stdout clean, it belongs to the app. Messages go to stderr.
 #
-# In messages and notifications, {app} stands for the name of the app.
+# In messages and notifications, {app} stands for the name of the app: on the desktop
+# the one in the menu, in the terminal and the log the one in the configuration.
 #
 # Variables: a name that the user has exported stays exported when it is assigned
 # here, and the app would get the wrong value. So every global variable starts with
@@ -24,12 +25,16 @@ _deferred_GC_ROOT_DIR="${_deferred_DATA_DIR:+$_deferred_DATA_DIR/gcroots}"
 
 _deferred_CHILD=""            # process to stop together with the wrapper
 _deferred_LOCK_FD=""          # open while this launch holds the lock of the app
+_deferred_LOCK_FILE=""        # with updates = "background", it names what is being downloaded
 _deferred_LOG_FILE=""         # set when messages are also written to a log
 _deferred_BAR_SHOWN=""        # the terminal shows a progress line without a newline
 _deferred_STORE_UNREACHABLE="" # the Nix store could not be asked
 _deferred_TEMP_ROOTS=""       # directory with GC roots that only live during a download
 _deferred_ROOT_ADDED=""       # the download has created the final GC root
 _deferred_ROOT_UNKNOWN=""     # a link may be a leftover that Nix does not know
+_deferred_ROOT_NAME="$_deferred_PNAME" # name of the final GC root
+_deferred_STILL_USED=""       # set while an update is downloaded behind the app, see update.sh
+_deferred_TOO_OLD=""          # why the version that is there does not start, see update.sh
 
 # ----------------------------------------------------------------------------
 # Messages
@@ -37,6 +42,18 @@ _deferred_ROOT_UNKNOWN=""     # a link may be a leftover that Nix does not know
 
 has_terminal() {
   [ -t 2 ]
+}
+
+# Does somebody look at that terminal? A desktop that was started from a text console
+# can pass the console on to its apps, but it covers it. Such an app has no controlling
+# terminal, or a console (/dev/tty1 to 63) although there is a desktop.
+# shellcheck disable=SC2329 # only used by open.sh and update.sh
+has_visible_terminal() {
+  local line device
+  { read -r line <"/proc/$$/stat"; } 2>/dev/null || return 1
+  read -r _ _ _ _ device _ <<<"${line##*) }"
+  [ "$device" != 0 ] || return 1
+  [ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] || [ "$device" -le 1024 ] || [ "$device" -ge 1088 ]
 }
 
 # Launches without a terminal keep the messages of the last download in a file
@@ -65,13 +82,24 @@ say() {
   fi
 }
 
-# Name of the app for notifications and dialogs
+# Name of the app for the title of notifications
 public_name() {
   if [ "$_deferred_NOTIFICATION_DETAIL" = "generic" ]; then
     echo "an application"
   else
-    echo "$_deferred_PNAME"
+    printf '%s\n' "$_deferred_DISPLAY_NAME"
   fi
+}
+
+# The same for the text of notifications and dialogs. There, the desktop understands
+# markup, and before that the programs replace backslash sequences.
+public_name_in_text() {
+  local name
+  name=$(public_name)
+  name=${name//\\/"\\\\"}
+  name=${name//&/"&amp;"}
+  name=${name//</"&lt;"}
+  printf '%s\n' "${name//>/"&gt;"}"
 }
 
 _deferred_NOTIFICATION_ID="" # the notification to replace, empty before the first one
@@ -95,6 +123,7 @@ notify() {
   local name title body status=0
   name=$(public_name)
   title="${2//\{app\}/"$name"}"
+  name=$(public_name_in_text)
   body="${3//\{app\}/"$name"}"
   local -a options=(--urgency="$1" "${@:4}")
   if [ "$_deferred_NOTIFICATION_DETAIL" = "generic" ]; then
@@ -127,6 +156,16 @@ update_notification() {
   fi
 }
 
+# Make the next notification a new one, instead of replacing the one on the screen.
+# Some desktops show no popup for one that is replaced (Plasma).
+#
+# Usage: retire_notification <title for the old one, until it disappears>
+# shellcheck disable=SC2329 # only used by open.sh and update.sh
+retire_notification() {
+  update_notification low "$1" "" --expire-time=1
+  _deferred_NOTIFICATION_ID=""
+}
+
 # Report a failed launch and exit. Desktop launches have no visible stderr, so
 # this also sends a notification.
 #
@@ -140,11 +179,19 @@ die() {
     say "$details"
   fi
 
+  [ -z "$_deferred_STILL_USED" ] || note_failed_update "$1"
+  message+="${_deferred_TOO_OLD:+ $_deferred_TOO_OLD}"
   # The path of the log contains the name of the app
   if [ -n "$_deferred_LOG_FILE" ] && [ "$_deferred_NOTIFICATION_DETAIL" != "generic" ]; then
     message+=$'\n'"Details: $_deferred_LOG_FILE"
   fi
-  notify normal "Failed to start {app}" "$message"
+  if [ -n "$_deferred_STILL_USED" ]; then
+    retire_notification "The update of {app} was not downloaded"
+    notify normal "The update of {app} could not be downloaded" \
+      "You are still using $_deferred_STILL_USED. $message"
+  else
+    notify normal "Failed to start {app}" "$message"
+  fi
   exit "${3:-1}"
 }
 
@@ -211,8 +258,10 @@ unlocked() {
 # Turn the JSON log of Nix into lines that are easy to read for bash. They start
 # with \001 and a letter:
 #   S<download>|<unpacked>  size of what is missing, in the words of Nix
-#   P<percent>              share of the unpacked bytes that is in the store
+#   P<percent>              share of the unpacked bytes that is in the store. Comes
+#                           again after some more bytes if the number is the same
 #   B<text>                 a build starts
+#   E                       no build is running any more
 #   W                       something has to be built
 # All other lines are warnings, errors, or the output of the command.
 #
@@ -264,13 +313,27 @@ _deferred_NIX_LOG_FILTER='
     copied[id] = field[1]
     percent = expected > 0 ? int(100 * done / expected) : 0
     if (percent > 99) percent = 99
-    if (percent > last) { last = percent; emit("\001P" percent) }
+    if (percent > last) last = percent
+    else if (done - told < 16384) next
+    told = done
+    emit("\001P" (last + 0))
     next
   }
   /"action":"start"/ {
     type = number("type")
     if (type == 100) copied[number("id")] = 0
-    if (type == 105) emit("\001B" text("text"))
+    if (type == 105) {
+      builds[number("id")]
+      running++
+      emit("\001B" text("text"))
+    }
+    next
+  }
+  /"action":"stop"/ {
+    id = number("id")
+    if (!(id in builds)) next
+    delete builds[id]
+    if (--running == 0) emit("\001E")
     next
   }
   /"action":"msg"/ {
@@ -296,10 +359,11 @@ _deferred_NIX_LOG_FILTER='
 #
 # Usage: run_nix <show progress: 1 or empty> <command>...
 run_nix() {
-  local show="$1" log_fd event_fd line part partial="" status=0
+  local show="$1" log_fd event_fd line part partial="" patience="" status=0
   shift
   _deferred_NIX_ERRORS=""
   _deferred_NIX_OUTPUT=()
+  _deferred_PERCENT=0 _deferred_BUILDING="" _deferred_STALLED=""
 
   # LC_ALL=C: explain_failure looks for English messages
   if command -v awk >/dev/null 2>&1; then
@@ -307,20 +371,27 @@ run_nix() {
     _deferred_CHILD=$!
     exec {event_fd}< <(LC_ALL=C exec awk "$_deferred_NIX_LOG_FILTER" <&"$log_fd")
     exec {log_fd}<&-
+    # Without awk, there is no progress that could stop
+    [ -z "$show" ] || patience="$_deferred_STALL_AFTER"
   else
     exec {event_fd}< <(LC_ALL=C exec "$@" 2>&1 </dev/null)
     _deferred_CHILD=$!
   fi
 
+  [ -z "$_deferred_ON_SLOW" ] || patience=3
   while [ "$status" = 0 ]; do
-    IFS= read -r ${_deferred_ON_SLOW:+-t 3} -u "$event_fd" part || status=$?
+    IFS= read -r ${patience:+-t "$patience"} -u "$event_fd" part || status=$?
     line="$partial$part"
     if [ "$status" -gt 128 ]; then
       # Nothing happened for a while
       status=0
       partial="$line"
-      "$_deferred_ON_SLOW"
-      _deferred_ON_SLOW=""
+      if [ -n "$_deferred_ON_SLOW" ]; then
+        "$_deferred_ON_SLOW"
+        _deferred_ON_SLOW="" patience=""
+      else
+        show_stall
+      fi
       continue
     fi
     partial=""
@@ -334,7 +405,11 @@ run_nix() {
         ;;
       $'\001W') _deferred_WILL_BUILD=1 ;;
       $'\001P'*) [ -z "$show" ] || show_progress "${line#??}" ;;
-      $'\001B'*) [ -z "$show" ] || say "${line#??}" ;;
+      $'\001B'*)
+        _deferred_BUILDING=1
+        [ -z "$show" ] || say "${line#??}"
+        ;;
+      $'\001E') _deferred_BUILDING="" ;;
       # Not a problem: with gcRoot = false, nobody expects the app to stay
       *"you did not specify '--add-root'"*) ;;
       "[{"* | /*) _deferred_NIX_OUTPUT+=("$line") ;;
@@ -355,26 +430,55 @@ _deferred_ON_SLOW="" # function that run_nix calls once if Nix is silent for 3 s
 
 show_size() {
   say "Downloading $_deferred_PNAME: $_deferred_DOWNLOAD_SIZE ($_deferred_UNPACKED_SIZE unpacked)"
-  update_notification low "$_deferred_NOTIFICATION_TITLE" \
+  update_notification "$_deferred_SIZE_URGENCY" "$_deferred_NOTIFICATION_TITLE" \
     "$_deferred_NOTIFICATION_BODY"$'\n'"Download size: $_deferred_DOWNLOAD_SIZE"
   _deferred_LAST_UPDATE=$SECONDS
 }
 _deferred_LAST_UPDATE=0
+_deferred_SIZE_URGENCY=low
+_deferred_PROGRESS_PAUSE=2 # seconds between two updates of the notification
+
+# Usage: update_status <text>
+update_status() {
+  local -a bar=(--hint=int:value:"$_deferred_PERCENT")
+  _deferred_LAST_UPDATE=$SECONDS
+  # Xfce shows a bar instead of the text, as for the volume
+  case "${XDG_CURRENT_DESKTOP:-}" in *[Xx][Ff][Cc][Ee]*) bar=() ;; esac
+  update_notification low "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"$'\n'"$1" "${bar[@]}"
+}
 
 show_progress() {
-  local -a bar=(--hint=int:value:"$1")
+  if [ "$1" = "$_deferred_PERCENT" ] && [ -z "$_deferred_STALLED" ]; then
+    return 0
+  fi
+  _deferred_PERCENT="$1"
   if has_terminal && [ "${TERM:-dumb}" != "dumb" ]; then
     printf '\r\033[K%s: %s%%' "$_deferred_PNAME" "$1" >&2
     _deferred_BAR_SHOWN=1
   fi
-  if [ $((SECONDS - _deferred_LAST_UPDATE)) -ge 2 ]; then
-    _deferred_LAST_UPDATE=$SECONDS
-    # Xfce shows a bar instead of the text, as for the volume
-    case "${XDG_CURRENT_DESKTOP:-}" in *[Xx][Ff][Cc][Ee]*) bar=() ;; esac
-    update_notification low "$_deferred_NOTIFICATION_TITLE" \
-      "$_deferred_NOTIFICATION_BODY"$'\n'"$1% done${_deferred_DOWNLOAD_SIZE:+, download size: $_deferred_DOWNLOAD_SIZE}" "${bar[@]}"
+  if [ -n "$_deferred_STALLED" ] ||
+    [ $((SECONDS - _deferred_LAST_UPDATE)) -ge "$_deferred_PROGRESS_PAUSE" ]; then
+    _deferred_STALLED=""
+    update_status "$1% done${_deferred_DOWNLOAD_SIZE:+, download size: $_deferred_DOWNLOAD_SIZE}"
   fi
 }
+
+# Nix itself only gives up after 5 minutes without data. Says it once, until there is
+# progress again.
+show_stall() {
+  local text="No progress for $_deferred_STALL_AFTER seconds, still trying. If this goes on, check your network."
+  # A build can also be the download of a file from the maker of the app
+  if [ -n "$_deferred_BUILDING" ]; then
+    text="Nix is building it on this computer or gets files for that. This can take long."
+  elif [ "$_deferred_PERCENT" -gt 0 ]; then
+    text="$_deferred_PERCENT% done. $text"
+  fi
+  [ "$text" != "$_deferred_STALLED" ] || return 0
+  _deferred_STALLED="$text"
+  say "$text"
+  update_status "$text"
+}
+_deferred_STALL_AFTER=30 # seconds
 
 # ----------------------------------------------------------------------------
 # Presence
@@ -419,7 +523,9 @@ is_present() {
 
 # Only one launch of an app downloads at a time, the others wait for it. Without
 # flock they all ask Nix, which is correct but shows every message twice.
-take_lock() {
+#
+# Returns 1 if another launch holds the lock.
+try_lock() {
   local dir="${_deferred_SESSION_DIR:-${_deferred_DATA_DIR:+$_deferred_DATA_DIR/locks}}" file
   if [ -z "$dir" ] || ! command -v flock >/dev/null 2>&1; then
     return 0
@@ -428,8 +534,13 @@ take_lock() {
   if ! (umask 077 && mkdir -p "$dir" && : >>"$file") 2>/dev/null; then
     return 0
   fi
+  _deferred_LOCK_FILE="$file"
   exec {_deferred_LOCK_FD}>>"$file"
-  if ! flock --nonblock "$_deferred_LOCK_FD"; then
+  flock --nonblock "$_deferred_LOCK_FD"
+}
+
+take_lock() {
+  if ! try_lock; then
     say "deferred-apps: Waiting for another launch of $_deferred_PNAME that is downloading it"
     run_child flock "$_deferred_LOCK_FD" || true
   fi
@@ -450,10 +561,6 @@ wants_gc_root() {
   [ "$_deferred_GC_ROOT" = "1" ] && [ -n "$_deferred_GC_ROOT_DIR" ] && [ -z "$_deferred_STORE_UNREACHABLE" ]
 }
 
-warn_no_gc_root() {
-  say "deferred-apps: Could not create a GC root for $_deferred_PNAME"
-}
-
 # The roots must point to this version of the package, not to an older one.
 #
 # This only looks at the links. Nix may not know them, for example if the home
@@ -461,7 +568,7 @@ warn_no_gc_root() {
 has_gc_root() {
   local path number=1 link
   for path; do
-    link="$_deferred_GC_ROOT_DIR/$_deferred_PNAME"
+    link="$_deferred_GC_ROOT_DIR/$_deferred_ROOT_NAME"
     [ "$number" = 1 ] || link+="-$number"
     { [ -L "$link" ] && [ "$link" -ef "$path" ]; } || return 1
     number=$((number + 1))
@@ -474,17 +581,24 @@ ensure_gc_root() {
   if [ "$_deferred_GC_ROOT" = "1" ] && [ -z "$_deferred_GC_ROOT_DIR" ]; then
     say "deferred-apps: No GC root for $_deferred_PNAME: neither HOME nor XDG_DATA_HOME is set"
   fi
-  if ! wants_gc_root || [ -n "$_deferred_ROOT_ADDED" ]; then
-    return 0
-  fi
+  wants_gc_root || return 0
+  local number link="$_deferred_GC_ROOT_DIR/$_deferred_ROOT_NAME"
+  local -a links=("$link")
   # Adding a root again is harmless, but takes time. So trust the links, except
   # after a download and on the first launch of a session.
-  if [ -z "$_deferred_ROOT_UNKNOWN" ] && has_gc_root "$@"; then
-    return 0
+  if [ -z "$_deferred_ROOT_ADDED" ] && { [ -n "$_deferred_ROOT_UNKNOWN" ] || ! has_gc_root "$@"; }; then
+    if ! mkdir -p "$_deferred_GC_ROOT_DIR" ||
+      ! nix-store --add-root "$link" --indirect -r "$@" >/dev/null </dev/null; then
+      say "deferred-apps: Could not create a GC root for $_deferred_PNAME"
+    fi
   fi
-  if ! mkdir -p "$_deferred_GC_ROOT_DIR" ||
-    ! nix-store --add-root "$_deferred_GC_ROOT_DIR/$_deferred_PNAME" --indirect -r "$@" >/dev/null </dev/null; then
-    warn_no_gc_root
+  # With keepFor, a timer removes roots by the date of the link, see
+  # lib/keep-for.nix. So every launch renews that date.
+  if [ "$_deferred_KEEP_FOR" = "1" ]; then
+    for ((number = 2; number <= $#; number++)); do
+      links+=("$link-$number")
+    done
+    touch --no-dereference --no-create -- "${links[@]}" 2>/dev/null || true
   fi
 }
 
@@ -517,14 +631,18 @@ without_app_input() {
 }
 
 # The command of the user decides if a download may start now
-run_pre_download_check() {
+passes_pre_download_check() {
   if [ -z "$_deferred_PRE_DOWNLOAD_CHECK" ] || [ -n "$_deferred_CHECK_PASSED" ]; then
     return 0
   fi
   DEFERRED_APP_NAME="$_deferred_PNAME" DEFERRED_APP_PATH="${_deferred_OUT_PATHS[0]:-}" \
-    without_app_input run_child unlocked /bin/sh -c "$_deferred_PRE_DOWNLOAD_CHECK" >&2 ||
-    die "{app} was not downloaded: the check before downloads failed."
+    without_app_input run_child unlocked /bin/sh -c "$_deferred_PRE_DOWNLOAD_CHECK" >&2 || return 1
   _deferred_CHECK_PASSED=1
+}
+
+run_pre_download_check() {
+  passes_pre_download_check ||
+    die "{app} was not downloaded: the check before downloads failed."
 }
 
 # "1.5 GiB" -> 1639, rounded up
@@ -554,14 +672,13 @@ The option minFreeSpaceMb keeps $_deferred_MIN_FREE_SPACE_MB MiB free."
 }
 
 ask_user() {
-  local answer name details="size unknown" question
-  name=$(public_name)
+  local answer details="size unknown" question
   if [ -n "$_deferred_WILL_BUILD" ]; then
     details="${_deferred_DOWNLOAD_SIZE:+$_deferred_DOWNLOAD_SIZE, }parts of it will be built on this computer"
   elif [ -n "$_deferred_DOWNLOAD_SIZE" ]; then
     details="$_deferred_DOWNLOAD_SIZE"
   fi
-  question="Download $name ($details)?"
+  question="Download $(public_name_in_text) ($details)?"
   if [ -t 0 ] && has_terminal; then
     printf 'Download %s (%s)? [y/N] ' "$_deferred_PNAME" "$details" >&2
     read -r answer || answer=""
@@ -569,10 +686,10 @@ ask_user() {
       [yY] | [yY][eE][sS]) return 0 ;;
     esac
   elif command -v zenity >/dev/null 2>&1; then
-    run_child unlocked zenity --question --no-markup --title="Download" --text="$question" \
+    run_child unlocked zenity --question --title="Download" --text="$question" \
       >/dev/null 2>&1 && return 0
   elif command -v kdialog >/dev/null 2>&1; then
-    run_child unlocked kdialog --title "Download" --yesno "$question" >/dev/null 2>&1 && return 0
+    run_child unlocked kdialog --title "Download" --yesno "<qt>$question</qt>" >/dev/null 2>&1 && return 0
   else
     die "{app} was not downloaded: there is no way to ask for confirmation." \
       "Start it from a terminal, or install zenity or kdialog."
@@ -594,8 +711,17 @@ prepare_download() {
     look_up_size
     check_free_space
   fi
-  [ "$_deferred_CONFIRM_DOWNLOAD" != "ask" ] || ask_user
-  notify low "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
+  if [ "$_deferred_CONFIRM_DOWNLOAD" = "ask" ]; then
+    ask_user
+    SECONDS=0 # for ask_to_open: the time since the user did something
+  fi
+  # GNOME shows no popup for low urgency, and then a click seems to do nothing. A
+  # terminal shows the download itself.
+  if has_terminal; then
+    notify "$_deferred_SIZE_URGENCY" "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
+  else
+    notify normal "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
+  fi
 }
 _deferred_DOWNLOAD_SIZE=""
 _deferred_UNPACKED_SIZE=""
@@ -618,16 +744,20 @@ selinux_hint() {
 
 _deferred_NETWORK_ERROR="Could( not|n't) (resolve|connect)|Failed to connect|Network is unreachable|"
 _deferred_NETWORK_ERROR+="Temporary failure in name resolution|Timeout was reached|Connection timed out"
-# The address of a cache in a message about its metadata
-_deferred_CACHE_URL="'([a-z0-9+]+://[^']*)/([a-z0-9]+\\.narinfo|nix-cache-info)"
+# The address of a cache in a message about its metadata. Some versions of Nix print it
+# with the password, which must not get into a notification.
+_deferred_CACHE_URL="'([a-z0-9+]+://)([^/']*@)?([^']*)/([a-z0-9]+\\.narinfo|nix-cache-info)"
 # Nix does not even try to use the network
 _deferred_NO_NETWORK="have Internet access"
 
 # A server answered, but did not deliver
 _deferred_INTERRUPTED="unable to download '|\(curl error: |Connection reset by peer"
 _deferred_DAMAGED="(hash|size) mismatch importing|failed to read compressed data|bad archive:"
+# Nix asked a binary cache for one of its own files
+_deferred_CACHE_FILE="(\.narinfo|\.nar(\.[a-z0-9]+)?|/nix-cache-info)(\?[^']*)?'"
 # How Nix ends if no cache has a package, but also after every failed download
 _deferred_CACHE_MISS="no substituter that can build it|build these paths|is not valid"
+_deferred_BUILD_FAILED="Build failed|Cannot build|builder for .* failed"
 # Warnings that are about something else
 _deferred_HARMLESS="unknown (setting|experimental feature)|ignoring the client-specified setting|"
 _deferred_HARMLESS+="is a restricted setting|is dirty"
@@ -641,9 +771,13 @@ _deferred_HARMLESS+="is a restricted setting|is dirty"
 #   _deferred_WARNINGS      with the lines that belong to them
 #   _deferred_UNREACHABLE   binary caches that did not answer
 #   _deferred_UNEXPLAINED   1 if Nix said more than that no cache has the package
+#   _deferred_ANSWERS       the errors that are about a download. The log of a failed
+#                           build is in the errors too, and can mention anything
+#   _deferred_GONE          1 if a server does not have a file that a build needs
 split_messages() {
-  local line kind=error
+  local line kind=error answer curl=""
   _deferred_ERRORS="" _deferred_WARNINGS="" _deferred_UNREACHABLE="" _deferred_UNEXPLAINED=""
+  _deferred_ANSWERS="" _deferred_GONE=""
   while IFS= read -r line; do
     case "$line" in
       warning:*) kind=warning ;;
@@ -655,12 +789,26 @@ split_messages() {
     fi
     if [ "$kind" = error ]; then
       _deferred_ERRORS+="$line"$'\n'
+      # Nix itself, or curl in the build of nixpkgs' fetchurl. That one tries several
+      # servers, so the last answer counts, and only if all of them failed.
+      answer=""
+      case "$line" in
+        *"unable to download '"* | *"NAR info file '"*) answer="$line" ;;
+        *"curl: ("*) curl="$line" ;;
+        *"cannot download "*" from any mirror"*) answer="$curl" curl="" ;;
+      esac
+      if [ -n "$answer" ]; then
+        _deferred_ANSWERS+="$answer"$'\n'
+        if [[ $answer =~ ("HTTP error"|"returned error:")" "(404|410) && ! $answer =~ $_deferred_CACHE_FILE ]]; then
+          _deferred_GONE=1
+        fi
+      fi
       continue
     fi
     _deferred_WARNINGS+="$line"$'\n'
     if [[ $line =~ $_deferred_NETWORK_ERROR && $line != *"retrying in"* && $line =~ $_deferred_CACHE_URL ]] &&
-      [[ " $_deferred_UNREACHABLE " != *" ${BASH_REMATCH[1]} "* ]]; then
-      _deferred_UNREACHABLE+="${_deferred_UNREACHABLE:+ }${BASH_REMATCH[1]}"
+      [[ " $_deferred_UNREACHABLE " != *" ${BASH_REMATCH[1]}${BASH_REMATCH[3]} "* ]]; then
+      _deferred_UNREACHABLE+="${_deferred_UNREACHABLE:+ }${BASH_REMATCH[1]}${BASH_REMATCH[3]}"
     fi
   done <<<"$1"
 }
@@ -668,6 +816,36 @@ split_messages() {
 blame_server() {
   _deferred_CAUSE="the download was interrupted, or the server reported an error."
   _deferred_ADVICE="Try again, or later if the server has a problem."
+}
+
+# Something has answered, but it was not the file that Nix wanted. Fails if the
+# messages do not say so.
+#
+# Usage: explain_answer <messages>
+explain_answer() {
+  if [[ $1 =~ "certificate has expired"|"certificate is not yet valid" ]]; then
+    _deferred_CAUSE="the certificate of the server is not valid today."
+    printf -v _deferred_ADVICE '%s\n%s %(%Y-%m-%d %H:%M)T.' \
+      "Often the clock of this computer is wrong. If it is right, try again later." "It says" -1
+  elif [[ $1 =~ "SSL peer certificate"|"SSL certificate problem"|"NAR info file ".*" is corrupt: expecting" ]]; then
+    _deferred_CAUSE="something else seems to answer in place of the server."
+    _deferred_ADVICE="Often this is the login page of a Wi-Fi network, or the proxy of a company.
+Open any web page, log in if it asks you to, and try again."
+  elif [[ $1 =~ "HTTP error 407"|"response 407" ]]; then
+    _deferred_CAUSE="the proxy of this network wants a login."
+  elif [[ $1 =~ "HTTP error 401" ]]; then
+    _deferred_CAUSE="the server wants a login."
+    if [[ $1 =~ $_deferred_CACHE_FILE": HTTP error 401" ]]; then
+      _deferred_ADVICE="This is a private binary cache. Nix takes the password from its netrc-file."
+    elif [[ $1 =~ "://api.github.com/"[^\']*"': HTTP error 401" ]]; then
+      _deferred_ADVICE="GitHub refused the token in the access-tokens setting of Nix. It may have expired."
+    fi
+  elif [[ $1 =~ "HTTP error 429" ]]; then
+    _deferred_CAUSE="the server got too many requests from this network."
+    _deferred_ADVICE="Wait some minutes and try again."
+  else
+    return 1
+  fi
 }
 
 # Find the reason in the messages of Nix
@@ -698,6 +876,16 @@ the Nix store, this helps: nix-collect-garbage"
   # Also if the source code for a build could not be downloaded
   elif [[ $_deferred_ERRORS =~ $_deferred_NETWORK_ERROR ]]; then
     _deferred_CAUSE="no network connection to the server."
+  elif [[ $_deferred_ERRORS == *"hash mismatch in fixed-output derivation"* ]]; then
+    _deferred_CAUSE="a file that it needs is not the expected one. Usually its maker has replaced it."
+    _deferred_ADVICE="Trying again rarely helps. A newer nixpkgs usually knows the new file: update
+it and rebuild. If this network has a login page, log in first and try again."
+  elif [ -n "$_deferred_GONE" ] && [[ $_deferred_ERRORS =~ $_deferred_BUILD_FAILED ]]; then
+    _deferred_CAUSE="a file that it needs is no longer on the server of its maker."
+    _deferred_ADVICE="Trying again rarely helps. A newer nixpkgs usually has a version that can still
+be downloaded: update it and rebuild."
+  elif explain_answer "$_deferred_ANSWERS"; then
+    :
   elif [[ $_deferred_ERRORS =~ $_deferred_INTERRUPTED ]]; then
     blame_server
   elif [[ $_deferred_ERRORS =~ $_deferred_DAMAGED ]]; then
@@ -705,7 +893,7 @@ the Nix store, this helps: nix-collect-garbage"
     _deferred_ADVICE="Try again. If that does not help, the copy in the binary cache is damaged."
   elif [[ $_deferred_ERRORS =~ "lacks a signature"|"lacks a valid signature"|"not signed by" ]]; then
     _deferred_CAUSE="its signature is not trusted."
-  elif [[ $_deferred_ERRORS =~ "Build failed"|"Cannot build"|builder\ for\ .*\ failed ]]; then
+  elif [[ $_deferred_ERRORS =~ $_deferred_BUILD_FAILED ]]; then
     if [[ $_deferred_WARNINGS == *"$_deferred_NO_NETWORK"* ]]; then
       _deferred_CAUSE="no network connection, and it could not be built here."
     else
@@ -721,6 +909,8 @@ the Nix store, this helps: nix-collect-garbage"
 $(cache_advice)"
     elif [[ $_deferred_WARNINGS =~ $_deferred_NETWORK_ERROR|$_deferred_NO_NETWORK ]]; then
       _deferred_CAUSE="no network connection to the server."
+    elif explain_answer "$_deferred_WARNINGS"; then
+      :
     elif [[ $_deferred_WARNINGS =~ $_deferred_INTERRUPTED ]]; then
       blame_server
     # If Nix knows the size, a cache has the package
@@ -773,6 +963,7 @@ Available: $_deferred_programs"
   fi
 
   clear_progress
+  [ "$_deferred_OPEN_AFTER_DOWNLOAD" != "ask" ] || ask_to_open
   release_lock
   trap - HUP INT TERM EXIT
   # Try it even if it looks forbidden, so that the refusal is logged

@@ -54,6 +54,8 @@
   # false: desktop entries name their icon and the desktop has to find it. No icon
   # theme is needed to build them.
   resolveIcons ? true,
+  # Extra help for the error about an unfree app by name. The modules name their options.
+  unfreeAdvice ? "Set 'allowUnfree = true' to enable it (uses --impure).",
 }:
 
 let
@@ -132,20 +134,56 @@ let
     pname:
     let
       pkg = getPackage pname;
-      isNested = lib.hasInfix "." pname;
     in
-    if pkg == null then
-      throw ''
-        deferred-apps: Package '${pname}' not found in nixpkgs.
-        ${
-          if isNested then
-            "Nested package path checked: ${lib.concatStringsSep " -> " (parsePname pname)}"
-          else
-            "Check the spelling or use 'extraApps' with manual configuration."
-        }
-      ''
+    if pkg == null then throw (notFoundMessage pname) else pkg;
+
+  notFoundMessage =
+    pname:
+    let
+      similar = similarNames pkgs (parsePname pname);
+    in
+    ''
+      deferred-apps: Package '${pname}' not found in nixpkgs.
+      ${
+        if similar == [ ] then
+          "Check the spelling."
+        else
+          "Similar names: ${lib.concatStringsSep ", " similar}"
+      }
+      For an app from somewhere else, set its 'package', or its 'flakeRef' and 'exe'.
+      In the modules, these are options of extraApps.<name>.
+    '';
+
+  # Names in `set` that could be meant by a path that does not exist. For a nested
+  # one, the first part that is wrong counts.
+  similarNames =
+    set: path:
+    let
+      name = lib.head path;
+      lower = lib.toLower name;
+      names = lib.attrNames set;
+      sameLetters = lib.filter (other: lib.toLower other == lower) names;
+      # With so few letters, one wrong one gives too many names
+      close =
+        if lib.stringLength name <= 3 then
+          lib.sortOn lib.stringLength (lib.filter (lib.hasPrefix lower) names)
+        else
+          lib.filter (lib.strings.levenshteinAtMost 1 name) names;
+    in
+    if !lib.isAttrs set then
+      [ ]
+    else if set ? ${name} then
+      lib.optionals (lib.length path > 1) (
+        map (other: "${name}.${other}") (similarNames set.${name} (lib.tail path))
+      )
     else
-      pkg;
+      # Names of removed packages still exist, but fail. Checks only the few that
+      # are shown, because each one has to be evaluated.
+      lib.filter (other: (builtins.tryEval (lib.isAttrs set.${other})).value) (
+        lib.take 6 (lib.unique (sameLetters ++ close))
+      );
+
+  unfreeMessage = pname: "deferred-apps: Package '${pname}' is unfree. ${unfreeAdvice}";
 
   # Extract mainProgram from package meta (e.g., obs-studio -> "obs")
   # This is evaluated lazily - no package build is triggered
@@ -284,6 +322,27 @@ let
         lib.mapAttrsToList (name: value: "${builtins.toJSON name}:${builtins.toJSON value}") attrs
       )
     }}";
+
+  # A duration such as "60d" (h, d or w), or a number of days -> hours
+  durationToHours =
+    option: value:
+    let
+      parts = if lib.isString value then builtins.match durationPattern value else null;
+      number = lib.toIntBase10 (lib.head parts);
+    in
+    if builtins.isInt value && value > 0 then
+      value * 24
+    else
+      assert lib.assertMsg (parts != null)
+        "deferred-apps: ${option} must be a number of days, or a duration such as \"12h\", \"60d\" or \"8w\" (got: ${builtins.toJSON value})";
+      number
+      * {
+        h = 1;
+        d = 24;
+        w = 7 * 24;
+      }
+      .${lib.elemAt parts 1};
+  durationPattern = "([1-9][0-9]{0,4})([hdw])";
 
   # Category of apps that do not set one. The category of the real package is
   # unknown without downloading it. "Utility" is one of the registered main
@@ -491,6 +550,18 @@ let
   #   cliOnly               - skip desktop file and icon generation (defaults to false)
   #   keepDrv               - keep the .drv closure of the package, so that it can be built again
   #                           after a garbage collection (only used with package, defaults to false)
+  #   keepFor               - like gcRoot, but only until the app was not started for this long:
+  #                           a number of days or "12h", "60d", "8w" (defaults to null). The
+  #                           launcher only renews the date of the root. Removing old ones needs
+  #                           the timer of the modules
+  #   updates               - "wait" for the download of an update, or start the old version and
+  #                           download in the "background" (only used with package, defaults to "wait")
+  #   updatesMaxAge         - with "background", wait for an update that is missing for longer than
+  #                           this, a duration like keepFor (defaults to 7)
+  #   openAfterDownload     - "always", or "ask" with an Open button in a notification if the
+  #                           download took long (defaults to "always", no effect with cliOnly)
+  #   openAfterDownloadThreshold - with "ask", a download is long after this many seconds
+  #                           (defaults to 45)
   #
   # Optional (downloads):
   #   offline               - never download, only start what is there. Setting
@@ -547,6 +618,11 @@ let
       minFreeSpaceMb ? 0,
       notificationDetail ? "full",
       keepDrv ? false,
+      keepFor ? null,
+      updates ? "wait",
+      updatesMaxAge ? 7,
+      openAfterDownload ? "always",
+      openAfterDownloadThreshold ? 45,
     }:
     assert lib.assertOneOf "deferred-apps: confirmDownload" confirmDownload [
       "never"
@@ -556,6 +632,21 @@ let
       "full"
       "generic"
     ];
+    assert lib.assertOneOf "deferred-apps: updates" updates [
+      "wait"
+      "background"
+    ];
+    assert lib.assertOneOf "deferred-apps: openAfterDownload" openAfterDownload [
+      "always"
+      "ask"
+    ];
+    assert lib.assertMsg (
+      builtins.isInt openAfterDownloadThreshold && openAfterDownloadThreshold >= 0
+    ) "deferred-apps: openAfterDownloadThreshold must be a whole number of at least 0";
+    assert lib.assertMsg (!(gcRoot && keepFor != null))
+      "deferred-apps: set either gcRoot = true (keep the app forever) or keepFor (until it was not used for that time), not both";
+    assert keepFor == null || durationToHours "keepFor" keepFor > 0;
+    assert durationToHours "updatesMaxAge" updatesMaxAge > 0;
     assert lib.assertMsg (
       builtins.isInt minFreeSpaceMb && minFreeSpaceMb >= 0
     ) "deferred-apps: minFreeSpaceMb must be a whole number of at least 0";
@@ -569,6 +660,11 @@ let
       # Determine which mode we're in
       hasPackage = package != null;
       hasPname = pname != null;
+      # Apps by name are looked up at every launch, so there is no version to wait for
+      updatesInBackground = hasPackage && updates == "background";
+      # Terminal programs have no window that could take the keyboard
+      asksToOpen = openAfterDownload == "ask" && !cliOnlyBool;
+      hasGcRoot = gcRoot || keepFor != null;
 
       # Validate: must have exactly one of pname or package
       # The `mode` variable is used in the derivation to force assertion evaluation
@@ -619,6 +715,11 @@ let
       # use the same output as lib.getExe. An output picked by the user is kept.
       pkgDrvPath = builtins.unsafeDiscardStringContext package.drvPath;
       pkgOutPath = builtins.unsafeDiscardStringContext (lib.getBin package).outPath;
+
+      # "" if it is unknown. An app by name has none: what a launch looks up can
+      # differ from the package here.
+      pkgVersion =
+        if hasPackage then builtins.unsafeDiscardStringContext (toString (lib.getVersion package)) else "";
 
       # ===========================================================================
       # Pname Mode: Lookup by attribute name
@@ -671,11 +772,14 @@ let
 
       # An app the user renamed (spotify-unstable) needs a name of its own
       isRenamed = pnameOverride != null && hasPackage && pnameOverride != pkgPname;
-      finalDesktopName = firstOf [
-        desktopName
-        (if isRenamed then null else sourceText "Name")
-        (toDisplayName validatedPname)
-      ];
+      # On one line, as the menu shows it
+      finalDesktopName = fromDesktopString (
+        toDesktopString (firstOf [
+          desktopName
+          (if isRenamed then null else sourceText "Name")
+          (toDisplayName validatedPname)
+        ])
+      );
 
       finalDesktopId = validateDesktopId (if desktopId != null then desktopId else validatedPname);
 
@@ -758,7 +862,10 @@ let
             schema = 1;
             name = validatedPname;
             displayName = finalDesktopName;
-            inherit mode gcRoot;
+            inherit mode;
+            gcRoot = hasGcRoot;
+            keepForHours = if keepFor == null then null else durationToHours "keepFor" keepFor;
+            updates = if updatesInBackground then "background" else "wait";
             outPath = if hasPackage then pkgOutPath else null;
             drvPath = if hasPackage then pkgDrvPath else null;
             flakeRef = if hasPackage then null else flakeRef;
@@ -780,8 +887,10 @@ let
       # become dependencies of the wrapper.
       wrapperConfig = {
         PNAME = validatedPname;
+        DISPLAY_NAME = finalDesktopName;
         EXE = finalExe;
-        GC_ROOT = if gcRoot then "1" else "0";
+        GC_ROOT = if hasGcRoot then "1" else "0";
+        KEEP_FOR = if keepFor != null then "1" else "0";
         SHOW_NOTIFICATION = if showNotificationBool then "1" else "0";
         NOTIFICATION_TITLE = if notificationTitle != null then notificationTitle else "Starting {app}...";
         NOTIFICATION_BODY =
@@ -794,6 +903,10 @@ let
         PRE_DOWNLOAD_CHECK = if preDownloadCheck == null then "" else toString preDownloadCheck;
         CONFIRM_DOWNLOAD = confirmDownload;
         MIN_FREE_SPACE_MB = toString minFreeSpaceMb;
+        OPEN_AFTER_DOWNLOAD = if asksToOpen then "ask" else "always";
+      }
+      // lib.optionalAttrs asksToOpen {
+        OPEN_AFTER_DOWNLOAD_THRESHOLD = toString openAfterDownloadThreshold;
       }
       // (
         if hasPackage then
@@ -804,6 +917,11 @@ let
           {
             DRV_PATH = if keepDrv then builtins.unsafeDiscardOutputDependency package.drvPath else pkgDrvPath;
             OUT_PATH = pkgOutPath;
+            UPDATES = updates;
+          }
+          // lib.optionalAttrs updatesInBackground {
+            VERSION = pkgVersion;
+            UPDATES_MAX_AGE = toString (durationToHours "updatesMaxAge" updatesMaxAge * 3600);
           }
         else
           {
@@ -814,16 +932,22 @@ let
 
       # @icon@ is replaced at build time, when the icon is resolved
       wrapperScript = writeText "deferred-${validatedPname}-wrapper-${mode}" (
-        lib.concatStringsSep "\n" [
-          "#!/bin/sh"
-          (builtins.readFile ./wrappers/prelude.sh)
-          (lib.concatLines (
-            lib.mapAttrsToList (name: toShellAssignment "_deferred_${name}") wrapperConfig
-            ++ [ ''_deferred_ICON="@icon@"'' ]
-          ))
-          (builtins.readFile ./wrappers/common.sh)
-          (builtins.readFile (if hasPackage then ./wrappers/package.sh else ./wrappers/pname.sh))
-        ]
+        lib.concatStringsSep "\n" (
+          [
+            "#!/bin/sh"
+            (builtins.readFile ./wrappers/prelude.sh)
+            (lib.concatLines (
+              lib.mapAttrsToList (name: toShellAssignment "_deferred_${name}") wrapperConfig
+              ++ [ ''_deferred_ICON="@icon@"'' ]
+            ))
+            (builtins.readFile ./wrappers/common.sh)
+          ]
+          ++ lib.optional asksToOpen (builtins.readFile ./wrappers/open.sh)
+          ++ lib.optional updatesInBackground (builtins.readFile ./wrappers/update.sh)
+          ++ [
+            (builtins.readFile (if hasPackage then ./wrappers/package.sh else ./wrappers/pname.sh))
+          ]
+        )
       );
 
       # Create the .desktop file
@@ -862,14 +986,24 @@ let
 
       # Validation: unfree check for pname mode
     in
-    assert lib.assertMsg (hasPackage || !packageIsUnfree || allowUnfree)
-      "deferred-apps: Package '${validatedPname}' is unfree. Set 'allowUnfree = true' to enable it (uses --impure).";
+    assert lib.assertMsg (hasPackage || !packageIsUnfree || allowUnfree) (unfreeMessage validatedPname);
     assert lib.assertMsg (!createTerminalCommand || !lib.hasInfix "/" finalExe)
       "deferred-apps: The executable '${finalExe}' of '${validatedPname}' contains '/', so it cannot be a terminal command. Set 'exe' to a plain name or 'createTerminalCommand = false'.";
-    runCommand "deferred-${validatedPname}"
+    # The version makes an update visible to tools that compare two systems
+    runCommand
+      "deferred-${validatedPname}${
+        # The name of a package without pname can still contain it
+        lib.optionalString (
+          pkgVersion != "" && !lib.hasSuffix "-${pkgVersion}" validatedPname
+        ) "-${pkgVersion}"
+      }"
       (
         (lib.optionalAttrs (!cliOnlyBool) { inherit desktopItem; })
         // {
+          # Without this, lib.getName guesses where the version starts and is wrong
+          # for "v1.2" and "2048-in-terminal"
+          pname = "deferred-${validatedPname}";
+          version = pkgVersion;
           inherit
             validatedPname
             wrapperScript
@@ -1163,8 +1297,15 @@ in
     getMainProgramFromPackage
     getDescriptionFromPackage
     isDerivationUnfree
-    # Where icons are taken from, for the tests
+    # For the modules
+    getPackage
+    getAppNames
+    durationToHours
+    durationPattern
+    # For the tests: where icons are taken from, and error messages
     iconThemePath
+    notFoundMessage
+    unfreeMessage
     ;
 
   # Create multiple deferred apps from a list of package names

@@ -153,8 +153,8 @@ pkgs.testers.runNixOSTest {
     with subtest("Apps are absent from the store and the system closure"):
         closure = machine.succeed("nix-store -qR /run/current-system").split()
         # The wrappers are in the closure, so the query sees what it should.
-        assert any(p.endswith("-deferred-vm-demo") for p in closure), closure
-        assert any(p.endswith("-deferred-vm-rooted") for p in closure), closure
+        assert any(p.endswith("-deferred-vm-demo-1.0") for p in closure), closure
+        assert any(p.endswith("-deferred-vm-rooted-1.0") for p in closure), closure
         for path in [DEMO, DEMO_DRV, ROOTED, ROOTED_DRV]:
             assert path not in closure, path
             assert_absent(path)

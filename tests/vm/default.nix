@@ -5,11 +5,15 @@
 #
 #   nix build .#vmTests.first-launch -L
 #   nix build .#vmTests.system-fetch -L
+#   nix build .#vmTests.updates -L
+#   nix build .#vmTests.deferred-paths -L
 #
 # They are exposed as legacyPackages.<system>.vmTests.
 { pkgs, self }:
 
 {
   first-launch = import ./first-launch.nix { inherit pkgs self; };
+  deferred-paths = import ./deferred-paths.nix { inherit pkgs self; };
   system-fetch = import ./system-fetch.nix { inherit pkgs self; };
+  updates = import ./updates.nix { inherit pkgs self; };
 }

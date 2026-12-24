@@ -6,18 +6,19 @@ This page describes v0.4.0, which is [not released yet](../README.md#v030-and-v0
 
 ## First launch and network
 
-- **The first launch waits for the whole download.** Blender 5.3.1 is 994 MB on an empty store and about 710 MB next to [a GNOME- or KDE-like set of packages](measurements.md#apps). The notification about it has low priority: GNOME should put it in the notification list [without a popup](options.md#notifications). v0.3.0 shows no progress, and nothing at all in a terminal.
-- **A click can start a long build.** If your caches do not have the package, for example because Hydra has not built that revision, Nix builds it on your machine. A terminal shows the names of the builds, but the notification on the desktop does not mention them. With `confirmDownload = "ask"`, the question does. v0.3.0 shows the build in a terminal only.
+- **The first launch waits for the whole download.** Blender 5.3.1 is 994 MB on an empty store and about 710 MB next to [a GNOME- or KDE-like set of packages](measurements.md#apps). A [notification](options.md#notifications) shows the size and the progress. v0.3.0 shows no progress, nothing at all in a terminal, and on GNOME its notification should only be in the notification list, without a popup.
+- **A click can start a long build.** If your caches do not have the package, for example because Hydra has not built that revision, Nix builds it on your machine. A terminal shows the names of the builds. The notification on the desktop only mentions a build once nothing has moved for 30 seconds. With `confirmDownload = "ask"`, the question does. v0.3.0 shows the build in a terminal only.
+- **A download can stand still for minutes.** After 30 seconds without progress, the notification and the terminal say so. By default, Nix gives up after 5 minutes without data. Unpacking a very large package on a slow disk may look the same; we have not tested that. v0.3.0 does not say anything.
 - **A second click starts the app twice.** It waits for the same download, then both copies start, unless the app itself prevents that.
 - **An app you have not opened yet does not start offline.** Neither does one whose package was updated or garbage collected since. You can [download it ahead of time](../README.md#faq), or [with every rebuild](../README.md#apps-that-must-work-offline).
-- **Updates are downloaded when you open the app**, not during the rebuild.
+- **Updates are downloaded when you open the app**, not during the rebuild. The experimental [`updates = "background"`](options.md#updates-in-the-background) (v0.4.0) starts the old version meanwhile and tells you so. That version may have known security holes.
 - **Problems appear later.** If a package no longer builds, or a vendor removed a file, the rebuild still succeeds and the first launch fails.
 
 ## Disk and evaluation
 
 - **A used app takes the same space as an installed one** until it is garbage collected. With automatic garbage collection (`nix.gc.automatic`) and the default `gcRoot = false`, you download it again after each run.
 - **Building the wrappers downloads icons and build tools**, up to 54 MB, also again after updates; with v0.3.0 up to 226 MB. See [A deferred rebuild](measurements.md#a-deferred-rebuild).
-- **Nothing removes GC roots for you.** With v0.3.0 and `packages`, they do not follow updates either; see [Garbage collection](options.md#garbage-collection).
+- **Nothing removes GC roots for you**, unless you use the experimental [`keepFor`](options.md#keep-apps-as-long-as-you-use-them) (v0.4.0). With v0.3.0 and `packages`, they do not follow updates either; see [Garbage collection](options.md#garbage-collection).
 - **Nix does not see that your system uses these apps**, because the wrapper stores the path as plain text. `nix why-depends` and closure listings leave them out, `nix copy` of your system does not copy them, and a vulnerability scanner that reads the closure does not check them. Apps in `preload` are the exception.
 - **Evaluation is not faster.** Five deferred apps cost the same evaluation work as five installed apps.
 
@@ -67,6 +68,12 @@ This is also a way to do the slow part right after a rebuild. The result stays u
 | it could not be built | Read the messages of the build in the terminal or the log |
 | the disk is full, not enough free disk space | Free some space, for example with `nix-collect-garbage` |
 | the download was interrupted, or the server reported an error | Try again, or later if the server has a problem |
+| a file that it needs is no longer on the server of its maker | Trying again rarely helps. Update nixpkgs and rebuild: a newer version usually has a file that can still be downloaded |
+| a file that it needs is not the expected one | Usually the maker replaced it, so update nixpkgs and rebuild. If the network has a login page, log in first and try again |
+| something else seems to answer in place of the server | Often a Wi-Fi login page or a company proxy. Open any web page, log in, and try again |
+| the certificate of the server is not valid today | Check the date and time of this computer |
+| the server, or the proxy of this network, wants a login | For a private binary cache, check the `netrc-file` of Nix. For GitHub, the token in `access-tokens` may have expired. For a proxy, ask who runs the network |
+| the server got too many requests from this network | Wait some minutes and try again |
 | the downloaded data is damaged | Try again. If that does not help, the copy in the binary cache is damaged |
 | its signature is not trusted | Add the public key of that cache to `nix.settings.trusted-public-keys` |
 | the Nix daemon refused this user, or is not running | Check `nix.settings.allowed-users` and the `nix-daemon` service |

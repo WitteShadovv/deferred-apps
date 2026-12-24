@@ -31,14 +31,21 @@ With v0.4.0, step 2 first applies [your rules for downloads](options.md#when-an-
 
 The first launch waits for the whole download and needs a network. v0.3.0 shows neither size nor progress. v0.4.0 shows both, in the notification and in a terminal.
 
-There is no background service, no timer, no root helper and no automatic update of its own. One exception is off by default: the experimental [download service](selinux.md#the-fetch-service) of v0.4.0 for users who may not use Nix. It runs as a system user of its own, not as root.
+There is no background service, no timer, no root helper and no automatic update of its own. The exceptions are experimental and off by default:
+
+- v0.4.0: the [download service](selinux.md#the-fetch-service) for users who may not use Nix. It runs as a system user of its own, not as root.
+- v0.4.0: with [`updates = "background"`](options.md#updates-in-the-background), a launch leaves a download running behind the app. It ends by itself.
+- v0.4.0: with [`keepFor`](options.md#keep-apps-as-long-as-you-use-them), a user timer removes the protection of apps you no longer open.
+- v0.4.0: [folders that download themselves](deferred-folders.md) have a service that downloads as its own user, and two that run as root: one unmounts outdated folders at a switch, one stops downloads before sleep.
 
 The project collects no data: the only network traffic comes from the Nix commands in the script, and from commands that you put into `preDownloadCheck` (v0.4.0).
 
-**What it writes in your home folder:** with `gcRoot = true`, links in `~/.local/share/deferred-apps`. v0.4.0 also writes:
+**What it writes in your home folder:** with `gcRoot = true` or `keepFor` (v0.4.0), links in `~/.local/share/deferred-apps`. v0.4.0 also writes:
 
 - the messages of the last download of each app that you started without a terminal, in `~/.local/state/deferred-apps`
 - empty lock files in `~/.local/share/deferred-apps/locks`, but only if the session has no `XDG_RUNTIME_DIR`
+- only with `updates = "background"` (v0.4.0), the versions an app was started in before, and since when an update is missing, in `~/.local/state/deferred-apps/updates`
+- only with `keepFor` (v0.4.0), the names of the apps that its timer looks after, in `~/.local/share/deferred-apps/keep-for` or, with Home Manager, `keep-for-home`
 - with `home-manager.useUserPackages`, a link to the list of your deferred apps, `~/.local/share/deferred-apps/apps.d`. Home Manager makes it and removes it again.
 
 The app runs with your full user rights, like any app installed with Nix. **Deferring adds no sandbox.** An experimental option of v0.4.0 starts the apps in the sandbox of [flatnix](flatnix.md).
@@ -129,7 +136,7 @@ Please report security problems privately, as described in [SECURITY.md](../SECU
 
 | What you see | Likely reason | What to do |
 |---|---|---|
-| You click and nothing seems to happen | The download is running, and you missed the low-priority notification. With v0.3.0, a failed launch looks the same | Wait, or run the command in a terminal. v0.4.0 shows the progress there and sends a notification if the launch fails |
+| You click and nothing seems to happen | The download is running, and you missed the notification. With v0.3.0, GNOME should only put it in the notification list, and a failed launch looks the same | Wait, or run the command in a terminal. v0.4.0 shows the progress there and sends a notification if the launch fails |
 | The app does not start without a network | It is not downloaded yet, was updated, or was garbage collected | [Download it ahead of time](../README.md#faq), add it to `preload` (v0.4.0), or install it normally |
 | The first launch takes very long | No cache has the package, so your machine is building it | Wait, or install it normally so that the build happens during the rebuild |
 | Spotify, Discord or a package you changed yourself fails to start | It has to be built, and its build recipe is gone | [Build it yourself](limits.md#unfree-and-custom-packages-can-lose-their-build-recipe). `keepDrv` (v0.4.0) [keeps the recipe](options.md#packages-that-no-cache-has) |
@@ -152,13 +159,13 @@ The full list is in [Limits](limits.md).
 **To remove everything:**
 
 1. Delete the `programs.deferredApps` settings, the module import and the flake input. Then rebuild. The menu entries and commands are gone.
-2. Each user who opened an app deletes this directory, if it exists. With `gcRoot = true` it holds the links that keep the apps on the disk:
+2. Each user who opened an app deletes this directory, if it exists. With `gcRoot = true` or `keepFor` it holds the links that keep the apps on the disk:
 
    ```bash
    rm -r "${XDG_DATA_HOME:-$HOME/.local/share}/deferred-apps"
    ```
 
-   v0.4.0 also keeps logs, in `~/.local/state/deferred-apps`. If you used its [download service](selinux.md#the-fetch-service), delete `/var/lib/deferred-apps-fetch` as root.
+   v0.4.0 also keeps logs, in `~/.local/state/deferred-apps`. If you used its [download service](selinux.md#the-fetch-service), delete `/var/lib/deferred-apps-fetch` as root. If you used [folders](deferred-folders.md#updates-and-changes), delete `/var/lib/deferred-apps-paths` and the empty directories in `/deferred` as root.
 
 3. Free the disk space:
 
@@ -176,7 +183,7 @@ What stays is not ours: settings and files the apps wrote to your home folder, i
 - **AI help.** Much of the v0.4.0 code, tests and documentation was written with AI agents. I decide what goes in.
 - **We do not know how many people use it.** It collects no data.
 - **Tested automatically:** the CI of v0.3.0 covers evaluation and the generated files on x86_64. The CI of the development branch, which becomes v0.4.0, covers them on x86_64 and aarch64, each with nixos-unstable and with the stable NixOS release. On x86_64 it also boots virtual machines in which wrappers download and start small test programs. A separate workflow tests the flatnix option. The [Actions tab](https://github.com/WitteShadovv/deferred-apps/actions) shows the current results.
-- **Recorded for real with one app:** the first launch of Pinta 3.1.2 from cache.nixos.org, with [the code that becomes v0.4.0](media/README.md#about-the-current-recording), in a virtual machine with Xfce. The fastest of seven recordings took 12 seconds for 40 MB, the slowest 44.
+- **Recorded for real with one app:** the first launch of Pinta 3.1.2 from cache.nixos.org, with [the code that becomes v0.4.0](media/README.md#about-the-current-recording), in a virtual machine with Xfce. On a connection limited to 50 Mbit/s, three recordings took 10.0 to 11.6 seconds for 40 MB. Seven earlier ones without a limit took 12 to 44 seconds.
 - **Not tested by us:** GNOME and KDE Plasma, distributions other than NixOS, a launch on aarch64, and the first launch of an app as large as Blender, including how long it takes.
 - **A serious bug stayed unnoticed for eight months.** From 2026-04-20 on, the default branch produced scripts that systemd refuses to start, so menus that use systemd could not open the apps. The tests checked that the script was executable, but never executed it directly. The fix of 2026-12-23 (`071e17a`) comes with a test for exactly this. No release has the bug: v0.3.0 is older, and v0.4.0 will contain the fix.
 

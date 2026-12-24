@@ -268,11 +268,22 @@ in
             cliApps = [ "tree" ];
             preload = [ "hello" ];
             extraApps.cowsay.desktopName = "Cow";
+            keepFor = "60d";
           };
         };
       };
+      timer = eval.config.systemd.user.timers.deferred-apps-keep-for-home;
+      service = eval.config.systemd.user.services.deferred-apps-keep-for-home;
     in
+    assert timer.Install.WantedBy == [ "timers.target" ];
+    # The NixOS module has units of this name, which would never run for this user
+    assert !(eval.config.systemd.user.services ? deferred-apps-keep-for);
     pkgs.runCommand "check-hm-real-profile" { } ''
+      grep -q -- "-name hello -mmin +86400 " ${toString service.Service.ExecStart} ||
+        { echo "FAIL: no rule for hello"; exit 1; }
+      # Nor may the two overwrite their lists of apps
+      grep -q -- "> ../keep-for-home$" ${toString service.Service.ExecStart} ||
+        { echo "FAIL: writes the list of the NixOS module"; exit 1; }
       cd ${eval.config.home.path}
       fail() { echo "FAIL: $1"; exit 1; }
       grep -qx 'Name=Cow' share/applications/cowsay.desktop || fail "desktop file not linked"
@@ -284,6 +295,29 @@ in
       test "$(basename "$(readlink -f bin/tree)")" = deferred-tree || fail "tree is not deferred"
       touch $out
     '';
+
+  # Test: warnings reach a real Home Manager
+  hm-updates-warning =
+    let
+      eval = import "${homeManagerSource}/modules" {
+        inherit pkgs;
+        configuration = {
+          imports = [ ../modules/home-manager.nix ];
+          home = {
+            username = "testuser";
+            homeDirectory = "/home/testuser";
+            stateVersion = "25.11";
+          };
+          programs.deferredApps = {
+            enable = true;
+            packages = [ pkgs.hello ];
+            updates = "background";
+            showNotification = false;
+          };
+        };
+      };
+    in
+    mkCheck "hm-updates-warning" (lib.any (lib.hasInfix "off for: hello") eval.config.warnings);
 
   # Test: with useUserPackages, NixOS builds the profile and does not link the
   # manifests, so they have to be somewhere else

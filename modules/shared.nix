@@ -44,7 +44,12 @@ let
     iconThemePackage = cfg.iconTheme.package;
     iconThemeName = cfg.iconTheme.name;
     resolveIcons = cfg.iconTheme.resolve;
+    inherit unfreeAdvice;
   };
+
+  unfreeAdvice = ''
+    Recommended: list it in `packages` (or `cliPackages`) and set nixpkgs.config.allowUnfree = true.
+    To keep it by name, set programs.deferredApps.allowUnfree = true (uses --impure at every launch).'';
 
   # With flatnix's recipe mode, see ./flatnix.nix, launchers start apps in a sandbox
   deferredAppsLib = baseLib // {
@@ -52,6 +57,8 @@ let
   };
 
   cli = pkgs.callPackage ../cli { };
+
+  inherit (import ../lib/keep-for.nix { inherit pkgs lib; }) mkExpireScript;
 
   # ===========================================================================
   # Shared Options (identical for NixOS and Home Manager)
@@ -71,7 +78,21 @@ let
       "generic"
     ];
     keepDrv = lib.types.bool;
+    keepFor = duration;
+    updates = lib.types.enum [
+      "wait"
+      "background"
+    ];
+    updatesMaxAge = duration;
+    openAfterDownload = lib.types.enum [
+      "always"
+      "ask"
+    ];
+    openAfterDownloadThreshold = lib.types.ints.unsigned;
   };
+
+  # A number of days, or "12h", "60d", "8w"
+  duration = lib.types.either lib.types.ints.positive (lib.types.strMatching baseLib.durationPattern);
 
   # The option of an app for a global setting
   mkOverride =
@@ -124,7 +145,7 @@ let
         desktopName = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = null;
-          description = "Display name in launcher (overrides auto-generation).";
+          description = "Display name in the launcher and in notifications (overrides auto-generation).";
         };
 
         description = lib.mkOption {
@@ -328,8 +349,8 @@ let
 
             If null (default), uses the global `notificationTitle` option.
 
-            Use `{app}` as a placeholder for the application name.
-            Example: "Loading {app}" will show "Loading spotify" for Spotify.
+            Use `{app}` as a placeholder for the name of the app in the menu.
+            Example: "Loading {app}" will show "Loading Obs Studio" for obs-studio.
           '';
         };
 
@@ -342,8 +363,8 @@ let
 
             If null (default), uses the global `notificationBody` option.
 
-            Use `{app}` as a placeholder for the application name.
-            Example: "Downloading {app}" will show "Downloading spotify" for Spotify.
+            Use `{app}` as a placeholder for the name of the app in the menu.
+            Example: "Downloading {app}" will show "Downloading Obs Studio" for obs-studio.
           '';
         };
 
@@ -379,6 +400,11 @@ let
         minFreeSpaceMb = mkOverride "minFreeSpaceMb" "";
         notificationDetail = mkOverride "notificationDetail" "";
         keepDrv = mkOverride "keepDrv" "\n\nNote: This has no effect on apps that are configured by name only.";
+        keepFor = mkOverride "keepFor" "\n\nThis or `gcRoot` for the same app wins over both global settings: `gcRoot = true` keeps the app forever, `gcRoot = false` does not protect it.";
+        updates = mkOverride "updates" "\n\nNote: This has no effect on apps that are configured by name only.";
+        updatesMaxAge = mkOverride "updatesMaxAge" "";
+        openAfterDownload = mkOverride "openAfterDownload" "";
+        openAfterDownloadThreshold = mkOverride "openAfterDownloadThreshold" "";
       };
     }
   );
@@ -430,10 +456,19 @@ let
       # A setting that exists globally and for each app
       setting = name: if opts == null then cfg.${name} else firstNonNull opts.${name} cfg.${name};
       package = if opts == null then app.package else firstNonNull opts.package app.package;
+      # gcRoot and keepFor are two answers to the same question, so an app that sets
+      # one of them does not take the other from the global settings
+      own = {
+        gcRoot = if opts == null then null else opts.gcRoot;
+        keepFor = if opts == null then null else opts.keepFor;
+      };
     in
+    assert lib.assertMsg (own.gcRoot == null || own.keepFor == null)
+      "deferred-apps: extraApps.${app.name} sets both gcRoot and keepFor. Set only one: gcRoot = true keeps the app forever, keepFor until it was not used for that time.";
     {
       cliOnly = if opts == null then app.cliOnly else firstNonNull opts.cliOnly app.cliOnly;
-      gcRoot = setting "gcRoot";
+      gcRoot = own.keepFor == null && setting "gcRoot";
+      keepFor = if own.gcRoot != null then null else setting "keepFor";
       showNotification = setting "showNotification";
       notificationTitle = setting "notificationTitle";
       notificationBody = setting "notificationBody";
@@ -442,6 +477,8 @@ let
       confirmDownload = setting "confirmDownload";
       minFreeSpaceMb = setting "minFreeSpaceMb";
       notificationDetail = setting "notificationDetail";
+      openAfterDownload = setting "openAfterDownload";
+      openAfterDownloadThreshold = setting "openAfterDownloadThreshold";
     }
     // (
       if package != null then
@@ -451,6 +488,8 @@ let
           # package can be used under several names (spotify-unstable)
           pnameOverride = app.name;
           keepDrv = setting "keepDrv";
+          updates = setting "updates";
+          updatesMaxAge = setting "updatesMaxAge";
         }
       else
         {
@@ -496,13 +535,42 @@ let
       ]
   ) [ ] (listedApps ++ standaloneApps);
 
+  # Entries of extraApps that add an app of their own, although their name fits a
+  # listed app: extraApps.pinta, but the pname of pkgs.pinta is "Pinta". With
+  # `package` or `flakeRef` they are meant to be separate.
+  misnamedApps = lib.concatMap (
+    { name, ... }:
+    let
+      opts = cfg.extraApps.${name};
+      fits =
+        app:
+        lib.elem (lib.toLower name) [
+          (lib.toLower app.name)
+          (deferredAppsLib.getAppNames (resolveApp app)).terminalCommand
+        ];
+      listed = lib.findFirst fits null listedApps;
+      key = lib.strings.escapeNixIdentifier;
+    in
+    lib.optional (opts.package == null && opts.flakeRef == null && listed != null) {
+      isFound = opts.exe != null || deferredAppsLib.getPackage name != null;
+      text = ''
+        extraApps.${key name} is not the name of a listed app, so it is an app of its own.
+        '${listed.name}' from ${listed.source} looks like the same app. Did you mean extraApps.${key listed.name}?
+        If you want both, set `package` or `flakeRef` in extraApps.${key name}.'';
+    }
+  ) standaloneApps;
+  misnamedText = lib.concatMapStringsSep "\n" (app: app.text) misnamedApps;
+
   collision = deferredAppsLib.detectCollisions (
     map (app: app.args // { inherit (app) source; }) resolvedApps
   );
 
   # name -> arguments of mkDeferredApp
   finalApps =
-    assert lib.assertMsg (collision == null) collision;
+    assert lib.assertMsg (lib.all (app: app.isFound) misnamedApps) "deferred-apps: ${misnamedText}";
+    assert lib.assertMsg (collision == null) (
+      lib.optionalString (misnamedApps != [ ]) "deferred-apps: ${misnamedText}\n\n" + collision
+    );
     lib.listToAttrs (map (app: lib.nameValuePair app.name app.args) resolvedApps);
 
   # Packages of the apps in `preload`. The wrappers have no reference to their
@@ -558,6 +626,137 @@ let
     ++ [
       pkgs.libnotify # Required for notifications
     ];
+
+  # ===========================================================================
+  # keepFor
+  # ===========================================================================
+
+  # Links that launchers with keepFor can make. The first has the name of the app.
+  # More exist for an update that was downloaded in the background, and for the
+  # outputs of apps by name. Never a link that belongs to another app.
+  expiringLinks = lib.concatLists (
+    lib.mapAttrsToList (
+      name: app:
+      map
+        (link: {
+          name = link;
+          hours = baseLib.durationToHours "keepFor" app.keepFor;
+        })
+        (
+          [
+            name
+            ".update-${name}"
+          ]
+          ++ lib.filter (link: !(finalApps ? ${link})) (map (n: "${name}-${toString n}") (lib.range 2 20))
+        )
+    ) (lib.filterAttrs (_: app: app.keepFor != null) finalApps)
+  );
+
+  # A user can have both modules, and the units of Home Manager would hide those of NixOS
+  expireSuffix = if target == "home-manager" then "-home" else "";
+  expireUnit = "deferred-apps-keep-for${expireSuffix}";
+  expireScript = mkExpireScript {
+    record = "keep-for${expireSuffix}";
+    links = expiringLinks;
+    dataHome =
+      if target == "home-manager" && options ? xdg.dataHome && config.xdg.enable then
+        config.xdg.dataHome
+      else
+        null;
+  };
+  expireDescription = "Remove the protection of deferred apps that were not used for a while";
+  # Like systemd-tmpfiles-clean.timer
+  expireTimes = {
+    OnStartupSec = "5min";
+    OnUnitActiveSec = "1d";
+  };
+
+  # ===========================================================================
+  # Warnings
+  # ===========================================================================
+
+  # Apps with updates = "background" that can never use it, or only in a terminal
+  backgroundApps =
+    test:
+    lib.attrNames (
+      lib.filterAttrs (_: app: (app.updates or "wait") == "background" && test app) finalApps
+    );
+  silentApps = backgroundApps (app: !app.showNotification);
+  askingApps = backgroundApps (app: app.confirmDownload == "ask");
+  updateWarnings =
+    lib.optional (silentApps != [ ]) ''
+      programs.deferredApps: updates = "background" needs notifications, but they are off for: ${lib.concatStringsSep ", " silentApps}
+      An old version only starts if the user can be told about it. So outside of a
+      terminal these apps wait for the download of an update, as with updates = "wait".
+      Set showNotification = true, or updates = "wait".''
+    ++ lib.optional (askingApps != [ ]) ''
+      programs.deferredApps: updates = "background" has no effect together with confirmDownload = "ask": ${lib.concatStringsSep ", " askingApps}
+      These apps ask first and then wait for the download, as with updates = "wait".'';
+
+  # Apps that are deferred and also installed normally: the real one wins
+  installedTwice =
+    let
+      program =
+        package:
+        let
+          name = baseLib.getMainProgramFromPackage package;
+        in
+        # Nothing else needs this value of an installed package, so it can be anything
+        if lib.isString name then lib.toLower (builtins.unsafeDiscardStringContext name) else "";
+      isLauncher =
+        package:
+        package ? deferred
+        || package.flatnixWrapped or false && package.unwrapped ? deferred
+        # Repackaged by the user, for example with symlinkJoin
+        || lib.hasPrefix "deferred-" package.name;
+      # Not something like pkgs.git.doc
+      hasProgram =
+        package:
+        !(package.outputSpecified or false)
+        || lib.elem package.outputName [
+          "out"
+          "bin"
+        ];
+      installed = builtins.groupBy program (
+        lib.filter (package: hasProgram package && !isLauncher package) (
+          import ../lib/installed-packages.nix { inherit lib target config; }
+        )
+      );
+      # Variants of an app, such as one with plugins, often have another name.
+      # Another app can have a program of the same name, but not the same version.
+      # Without a version it is probably a script of the user that starts the app.
+      isSame =
+        package: other:
+        !lib.elem (lib.getVersion other) [
+          null
+          ""
+        ]
+        && (lib.getName other == lib.getName package || lib.getVersion other == lib.getVersion package);
+      check =
+        name: app:
+        let
+          package = app.package or (baseLib.getPackage app.pname);
+          # A second one on purpose: with a name of its own, from another flake, or
+          # without the command that the installed one has
+          isSeparate =
+            app ? package && name != baseLib.getPnameFromPackage package
+            || (cfg.extraApps.${name}.flakeRef or null) != null
+            || !(app.createTerminalCommand or true);
+          inherit (baseLib.getAppNames app) terminalCommand;
+          found = lib.findFirst (isSame package) null (installed.${terminalCommand} or [ ]);
+        in
+        lib.optional (
+          package != null && !isSeparate && !lib.elem name cfg.preload && found != null
+        ) "  - ${name} (${found.name})";
+    in
+    lib.concatLists (lib.mapAttrsToList check finalApps);
+  installedTwiceWarnings = lib.optional (installedTwice != [ ]) ''
+    programs.deferredApps: these apps are also installed normally, so deferring them saves nothing:
+    ${lib.concatStringsSep "\n" installedTwice}
+    Remove them from one of the two. An option such as programs.firefox.enable installs
+    an app as well.'';
+
+  misnamedWarnings = lib.optional (misnamedApps != [ ]) "programs.deferredApps: ${misnamedText}";
 
 in
 {
@@ -645,6 +844,83 @@ in
 
         GC roots are stored in `~/.local/share/deferred-apps/gcroots/`.
         To clean up: `rm -rf ~/.local/share/deferred-apps/gcroots/`
+
+        To keep apps only as long as you use them, set `keepFor` instead.
+      '';
+    };
+
+    keepFor = lib.mkOption {
+      type = lib.types.nullOr downloadTypes.keepFor;
+      default = null;
+      example = "60d";
+      description = ''
+        EXPERIMENTAL: protect downloaded packages from garbage collection until the
+        app was not started for this long. A number of days, or a duration in hours,
+        days or weeks such as `"12h"`, `"60d"` or `"8w"`.
+
+        This uses the same GC roots as `gcRoot`, so set only one of the two. Every
+        launch renews the date of the root, and nothing else is recorded. A systemd
+        user timer removes roots that are older. The packages stay until the next
+        garbage collection.
+      '';
+    };
+
+    updates = lib.mkOption {
+      type = downloadTypes.updates;
+      default = "wait";
+      example = "background";
+      description = ''
+        EXPERIMENTAL: what to do when an app was updated and the new version is not
+        downloaded yet.
+
+        `"wait"` downloads it before the app starts. `"background"` starts the version
+        that ran last, if it is still there, and downloads the new one behind it. A
+        notification says so at every such launch, and when the new version is ready.
+        If it cannot be sent, the launch waits. "Do not disturb" hides it.
+
+        Leave this on `"wait"` for browsers and mail programs: an old version can
+        have known security holes. After a garbage collection, the old version is
+        only there if `keepFor` or `gcRoot` protects it.
+
+        This has no effect on apps that are configured by name only.
+      '';
+    };
+
+    updatesMaxAge = lib.mkOption {
+      type = downloadTypes.updatesMaxAge;
+      default = 7;
+      example = "12h";
+      description = ''
+        With `updates = "background"`: how long an old version may start instead of an
+        update that could not be downloaded, as a number of days or a duration such as
+        `"12h"`. The time counts from the first launch after the update. After that,
+        the launch waits for the download.
+      '';
+    };
+
+    openAfterDownload = lib.mkOption {
+      type = downloadTypes.openAfterDownload;
+      default = "always";
+      example = "ask";
+      description = ''
+        EXPERIMENTAL: what to do after a long download. `"always"` opens the app.
+        With `"ask"`, a notification with an Open button says that the app is ready,
+        so that no window takes the keyboard while you do something else. If you close
+        the notification, or after 30 minutes, the app does not start.
+
+        The app still opens by itself after a download of up to
+        `openAfterDownloadThreshold` seconds, if it was started in a terminal, and if
+        the desktop has no buttons in notifications. This has no effect on CLI-only
+        apps.
+      '';
+    };
+
+    openAfterDownloadThreshold = lib.mkOption {
+      type = downloadTypes.openAfterDownloadThreshold;
+      default = 45;
+      description = ''
+        With `openAfterDownload = "ask"`: ask if more than this many seconds have
+        passed since the app was started, or since the question of `confirmDownload`.
       '';
     };
 
@@ -664,7 +940,7 @@ in
       example = "Loading {app}";
       description = ''
         Title of the download notification for all apps. `{app}` stands for the
-        name of the app. If null (default), a built-in text is used.
+        name of the app in the menu. If null (default), a built-in text is used.
       '';
     };
 
@@ -674,7 +950,7 @@ in
       example = "Please wait while {app} downloads...";
       description = ''
         Text of the download notification for all apps. `{app}` stands for the
-        name of the app. If null (default), a built-in text is used.
+        name of the app in the menu. If null (default), a built-in text is used.
       '';
     };
 
@@ -992,6 +1268,10 @@ in
           cli = app.cliOnly;
         }) finalApps;
       }
+      # The tests evaluate the Home Manager module without all of Home Manager
+      (lib.optionalAttrs (options ? warnings) {
+        warnings = misnamedWarnings ++ installedTwiceWarnings ++ updateWarnings;
+      })
       (
         if target == "nixos" then
           # -------------------------------------------------------------------------
@@ -1007,6 +1287,21 @@ in
                 "/share/icons"
                 "/share/deferred-apps"
               ];
+            };
+
+            systemd.user = lib.mkIf (expiringLinks != [ ]) {
+              services.${expireUnit} = {
+                description = expireDescription;
+                serviceConfig = {
+                  Type = "oneshot";
+                  ExecStart = expireScript;
+                };
+              };
+              timers.${expireUnit} = {
+                description = expireDescription;
+                wantedBy = [ "timers.target" ];
+                timerConfig = expireTimes;
+              };
             };
           }
         else
@@ -1031,6 +1326,22 @@ in
                   pathsToLink = [ "/share/deferred-apps/apps.d" ];
                 }
               }/share/deferred-apps/apps.d";
+            };
+          }
+          // lib.optionalAttrs (options ? systemd.user.timers) {
+            systemd.user = lib.mkIf (expiringLinks != [ ]) {
+              services.${expireUnit} = {
+                Unit.Description = expireDescription;
+                Service = {
+                  Type = "oneshot";
+                  ExecStart = "${expireScript}";
+                };
+              };
+              timers.${expireUnit} = {
+                Unit.Description = expireDescription;
+                Timer = expireTimes;
+                Install.WantedBy = [ "timers.target" ];
+              };
             };
           }
       )

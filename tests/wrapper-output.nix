@@ -132,6 +132,8 @@ in
         desktopId = "hello.desktop";
         cliOnly = false;
         gcRoot = true;
+        keepForHours = null;
+        updates = "wait";
       };
 
   # Other names than the package has, and characters that JSON has to escape
@@ -157,6 +159,8 @@ in
         desktopId = "org.example.Hello.desktop";
         cliOnly = false;
         gcRoot = false;
+        keepForHours = null;
+        updates = "wait";
       };
 
   output-manifest-pname =
@@ -179,6 +183,8 @@ in
         desktopId = null;
         cliOnly = true;
         gcRoot = false;
+        keepForHours = null;
+        updates = "wait";
       };
 
   # ===========================================================================

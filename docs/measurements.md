@@ -69,15 +69,15 @@ These paths are only needed while building. Afterwards garbage collection can re
 
 | Wrapper | v0.3.0 | v0.4.0 |
 |---|--:|--:|
-| Spotify | 6,392 B | 39,368 B |
-| Blender | 7,952 B | 40,904 B |
-| OBS Studio | 8,664 B | 41,632 B |
-| Discord | 9,696 B | 42,928 B |
-| GIMP | 14,896 B | 47,832 B |
-| Spotify through `apps` | 5,000 B | 41,504 B |
-| OBS Studio through `apps` | 7,304 B | 43,808 B |
-| ripgrep through `cliPackages` | | 36,792 B |
-| ripgrep through `cliApps` | | 38,984 B |
+| Spotify | 6,392 B | 48,816 B |
+| Blender | 7,952 B | 50,280 B |
+| OBS Studio | 8,664 B | 51,016 B |
+| Discord | 9,696 B | 52,320 B |
+| GIMP | 14,896 B | 57,200 B |
+| Spotify through `apps` | 5,000 B | 50,432 B |
+| OBS Studio through `apps` | 7,304 B | 52,744 B |
+| ripgrep through `cliPackages` | | 46,144 B |
+| ripgrep through `cliApps` | | 47,904 B |
 
 v0.4.0 is larger because each wrapper contains the code for progress, error messages and download rules. Two options add more: a `preDownloadCheck` that refers to packages, and [`keepDrv`](options.md#packages-that-no-cache-has).
 
@@ -116,7 +116,7 @@ We started the three in turn, 500 to 620 times each, in three series. The table 
 
 The two versions were measured at different times, so the difference between them may be due to the load. The `apps` test used a local copy of nixpkgs as `flakeRef`, so it does not include looking up a flake over the network.
 
-The [demo recording](media/README.md#about-the-current-recording) is the only first launch with a real download that we have timed: 12 to 44 seconds for 40 MB in seven recordings, in a virtual machine.
+The [demo recordings](media/README.md#about-the-current-recording) are the only first launches with a real download that we have timed, for 40 MB in a virtual machine: 10.0 to 11.6 seconds in three recordings limited to 50 Mbit/s, and 12 to 44 seconds in seven earlier ones without a limit.
 
 ## flatnix recipe mode
 

@@ -87,13 +87,40 @@ in
           gcRoot = true;
           extraApps.hello.gcRoot = false;
         }).programs.deferredApps.systemFetch.registry;
+      # keepFor of an app wins over the global gcRoot, but the service cannot offer it
+      expiring = eval {
+        packages = [
+          pkgs.hello
+          pkgs.jq
+        ];
+        gcRoot = true;
+        extraApps.hello.keepFor = "60d";
+        systemFetch.enable = true;
+      };
+      warnings = lib.filter (lib.hasInfix "keepFor does not work");
+      global = eval {
+        packages = [
+          pkgs.hello
+          pkgs.jq
+        ];
+        keepFor = "60d";
+        extraApps.jq.gcRoot = true;
+        systemFetch.enable = true;
+      };
     in
     mkCheck "system-fetch-registry" (
-      lib.attrNames registry == [
-        "hello"
-        "jq"
-        "my-tree"
-      ]
+      !expiring.programs.deferredApps.systemFetch.registry.hello.gcRoot
+      && expiring.programs.deferredApps.systemFetch.registry.jq.gcRoot
+      && lib.length (warnings expiring.warnings) == 1
+      && lib.hasInfix "at any time: hello\n" (lib.head (warnings expiring.warnings))
+      && lib.hasInfix "at any time: hello\n" (lib.head (warnings global.warnings))
+      && warnings basic.warnings == [ ]
+      &&
+        lib.attrNames registry == [
+          "hello"
+          "jq"
+          "my-tree"
+        ]
       && registry.hello.path == "${pkgs.hello}"
       && !(builtins.hasContext registry.hello.path)
       && registry.jq.path == (lib.getBin pkgs.jq).outPath

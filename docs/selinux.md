@@ -64,6 +64,8 @@ system-wide root in `/var/lib/deferred-apps-fetch/gcroots`. The root goes away a
 the next switch when the app is removed from the list, updated, or no longer has
 `gcRoot`, also if a download of it is still running then. After disabling the service, delete `/var/lib/deferred-apps-fetch` to let
 these apps be collected.
+[`keepFor`](options.md#keep-apps-as-long-as-you-use-them) (v0.4.0) has no effect here:
+the service does not know when an app is started. The rebuild warns about it.
 
 ### How it works, and why there is no polkit rule
 

@@ -67,18 +67,14 @@ let
 
   # What ends up installed, after flatnix has replaced packages by wrappers.
   # Only for warnings and assertions.
-  installed = lib.filter lib.isDerivation (
-    if target == "nixos" then
-      config.environment.systemPackages
-      ++ lib.concatMap (u: u.packages) (lib.attrValues config.users.users)
-    else
-      config.home.packages
-  );
+  installed = import ../lib/installed-packages.nix { inherit lib target config; };
 
   # ===========================================================================
   # Recipe mode off: say what will go wrong
   # ===========================================================================
-  isWrapped = l: lib.any (p: p.name == launcherName l.name && p.flatnixWrapped or false) installed;
+  isWrapped =
+    l:
+    lib.any (p: p.flatnixWrapped or false && (p.unwrapped.deferred.name or null) == l.name) installed;
   # flatnix wraps launchers with a desktop entry. Inside the sandbox they have
   # no access to Nix, so the download fails.
   broken = lib.filter (l: !l.cli && isWrapped l) considered;

@@ -3,10 +3,14 @@
 # Tests for internal helper functions like capitalize and isPackageUnfree.
 # These functions are tested indirectly through their effects on output.
 #
-{ helpers }:
+{
+  pkgs,
+  lib,
+  helpers,
+}:
 
 let
-  inherit (helpers) deferredAppsLib mkBuildCheck;
+  inherit (helpers) deferredAppsLib mkBuildCheck mkCheck;
 in
 {
   # ===========================================================================
@@ -149,4 +153,75 @@ in
 
         echo "OK: Description is '$comment' (not fallback)"
       '';
+
+  # ===========================================================================
+  # ERROR MESSAGES
+  # ===========================================================================
+
+  # tryEval cannot read an error, so these look at the texts
+  internal-not-found-message =
+    let
+      names = lib.flip lib.genAttrs (_: { });
+      inherit
+        (import ../package.nix {
+          inherit lib;
+          pkgs =
+            names [
+              "blender"
+              "gimp"
+              "gimp3"
+              "obs-cli"
+              "obs-studio"
+              "obscura"
+              "vlc"
+            ]
+            // {
+              # As in nixpkgs after a package was removed
+              gimp2 = throw "'gimp2' has been removed";
+              python313Packages = names [
+                "numpy"
+                "numba"
+              ];
+              tool = "not a set";
+            };
+        })
+        notFoundMessage
+        ;
+      says = name: text: lib.elem text (lib.splitString "\n" (notFoundMessage name));
+    in
+    mkCheck "internal-not-found-message" (
+      says "gimpp" "Similar names: gimp, gimp3"
+      && says "GIMP" "Similar names: gimp"
+      && says "obs" "Similar names: obs-cli, obscura, obs-studio"
+      && says "vlcc" "Similar names: vlc"
+      # Nested: only that set, or the name of the set
+      && says "python313Packages.numpyy" "Similar names: python313Packages.numpy"
+      && says "python313Package.numpy" "Similar names: python313Packages"
+      && says "python313Packages.gimp" "Check the spelling."
+      && says "tool.gimp" "Check the spelling."
+      && says "nothing-like-it" "Check the spelling."
+      && lib.hasPrefix "deferred-apps: Package 'gimpp' not found" (notFoundMessage "gimpp")
+    );
+
+  # The set of all packages, not a made-up one
+  internal-not-found-nixpkgs = mkCheck "internal-not-found-nixpkgs" (
+    lib.hasInfix "Similar names: blender\n" (deferredAppsLib.notFoundMessage "blendr")
+    && lib.hasInfix "obs-studio" (deferredAppsLib.notFoundMessage "obs")
+    && lib.hasInfix "kdePackages.kate" (deferredAppsLib.notFoundMessage "kdePackages.katee")
+  );
+
+  # The modules name their own options
+  internal-unfree-message =
+    let
+      module = import ../package.nix {
+        inherit pkgs lib;
+        unfreeAdvice = "Module advice";
+      };
+    in
+    mkCheck "internal-unfree-message" (
+      lib.hasInfix "'spotify' is unfree. Set 'allowUnfree = true'" (
+        deferredAppsLib.unfreeMessage "spotify"
+      )
+      && lib.hasSuffix "'spotify' is unfree. Module advice" (module.unfreeMessage "spotify")
+    );
 }

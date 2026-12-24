@@ -170,7 +170,13 @@ let
       sleep "$FAKE_SLEEP" >/dev/null 2>&1 & wait $!
     fi
     if [ "''${#missing[@]}" -gt 0 ] && [ -n "$json" ] && [ -n "''${FAKE_LOG:-}" ]; then
-      cat "$FAKE_LOG" >&2
+      # "pause <seconds>" stands for silence
+      while IFS= read -r line; do
+        case "$line" in
+          "pause "*) sleep "''${line#pause }" >/dev/null 2>&1 & wait $! ;;
+          *) printf '%s\n' "$line" >&2 ;;
+        esac
+      done < "$FAKE_LOG"
     fi
 
     link() { if [ -n "$root" ]; then ln -sfn "$1" "$root$2"; fi; }
@@ -251,6 +257,13 @@ let
     uninstall() {
       rm -rf "$STORE"/* && : > "$VALID"
     }
+    # In a terminal that nobody looks at, as under a desktop that was started from a
+    # text console: it is not the controlling terminal
+    launch_hidden_tty() {
+      status=0
+      : > "$CALLS"
+      ${lib.getExe pkgs.python3} ${./hidden-terminal.py} ./wrapper "$@" > stdout 2> stderr || status=$?
+    }
     # Notifications that are new, not updates of one that is on the screen
     count_new() { grep -F notify-send "$CALLS" | grep -vcF -- --replace-id || true; }
     downloads() { grep -E -- '^nix build|^nix-store --realise' "$CALLS" | grep -vcF -- --dry-run || true; }
@@ -259,6 +272,130 @@ let
       [ "$(cat stdout)" = "launched: $1" ] || fail "stdout should only be the app's output"
     }
   '';
+
+  # updates = "background": version 1.0 of the app has run, and version 2.0 is wanted
+  mkUpdateCheck =
+    name: args: script:
+    let
+      app = package: packageApp ({ updates = "background"; } // args // { inherit package; });
+      build = mockPackage // {
+        outPath = "/@store@/fake-build";
+      };
+      new = mockPackage // {
+        name = "fake-2.0";
+        outPath = "/@store@/fake-new";
+      };
+      newer = mockPackage // {
+        name = "fake-3.0";
+        outPath = "/@store@/fake-newer";
+      };
+    in
+    mkRuntimeCheck name (app mockPackage) ''
+      UPDATES="$HOME/.local/state/deferred-apps/updates"
+      OLD="$STORE/fake-out" NEW="$STORE/fake-new"
+      # The app says which version it is
+      install_fake() {
+        mkdir -p "$1/bin"
+        printf '#!%s\necho "launched: %s $*"\n' "$BASH" "''${1##*/}" > "$1/bin/fake"
+        chmod +x "$1/bin/fake"
+        echo "$1" >> "$VALID"
+      }
+      export -f install_fake
+      # Wait for a download behind the app
+      settle() { flock "$XDG_RUNTIME_DIR/deferred-apps/fake.lock" true; }
+      started() { launched "$1 "; }
+      # Collect the garbage: the package is gone and not valid any more
+      forget() {
+        mv "$STORE/$1" "$PWD/collected-$((collected += 1))"
+        grep -vxF "$STORE/$1" "$VALID" > valid-left || true
+        cat valid-left > "$VALID"
+      }
+      collected=0
+      use_old() { useWrapper ${app mockPackage}/libexec/deferred-fake; }
+      use_build() { useWrapper ${app build}/libexec/deferred-fake; }
+      use_new() { useWrapper ${app new}/libexec/deferred-fake; }
+      use_newer() { useWrapper ${app newer}/libexec/deferred-fake; }
+
+      touch allowed
+      launch
+      started fake-out
+      use_new
+      ${script}
+    '';
+
+  # openAfterDownload = "ask", with the real notify-send and a stand-in for the
+  # notification server on a D-Bus of its own. Each download takes more than a second.
+  mkQuestionCheck =
+    name: args: script:
+    mkRuntimeCheck name
+      (packageApp (
+        {
+          openAfterDownload = "ask";
+          openAfterDownloadThreshold = 0;
+        }
+        // args
+      ))
+      ''
+        rm fakes/notify-send
+        export PATH="$PATH:${pkgs.libnotify}/bin:${pkgs.dbus}/bin" NOTIFICATIONS="$PWD/notifications"
+        PIPE="$XDG_RUNTIME_DIR/deferred-apps/fake.question"
+        LOCK="$XDG_RUNTIME_DIR/deferred-apps/fake.lock"
+        export FAKE_SLEEP=1.2
+        # Usage: start_server [<variable>=<value>...]
+        start_server() {
+          : > "$NOTIFICATIONS"
+          DBUS_SESSION_BUS_ADDRESS=$(dbus-daemon --config-file=${pkgs.dbus}/share/dbus-1/session.conf \
+            --fork --print-address)
+          export DBUS_SESSION_BUS_ADDRESS
+          env "$@" ${notificationServer} ${./notification-server.py} 2> server-errors &
+          server=$!
+          eventually grep -qx ready "$NOTIFICATIONS"
+        }
+        eventually() {
+          for ((try = 0; try < 200; try++)); do
+            "$@" && return
+            sleep 0.05
+          done
+          cat server-errors "$NOTIFICATIONS" || true
+          fail "waited too long for: $*"
+        }
+        # Usage: user Click|Dismiss <id> [<action>]
+        user() {
+          dbus-send --session --print-reply --dest=org.freedesktop.Notifications \
+            /org/freedesktop/Notifications "org.freedesktop.Notifications.$1" \
+            "uint32:$2" ''${3:+string:"$3"} > /dev/null
+        }
+        # Start in the background, as from the desktop
+        click() {
+          : > stdout
+          ./wrapper "$@" > stdout 2> stderr < /dev/null &
+          launcher=$!
+        }
+        # Result: the ID of the question in $id
+        question() {
+          eventually grep -q "actions=default" "$NOTIFICATIONS"
+          id=$(sed -n 's/^notify \([0-9]*\) .*actions=default.*/\1/p' "$NOTIFICATIONS" | tail -n 1)
+        }
+        questions() { grep -c "actions=default" "$NOTIFICATIONS" || true; }
+        # No question is left on the screen. notify-send can close one twice: after
+        # the click, and when the launcher stops it.
+        all_closed() {
+          local shown
+          for shown in $(sed -n 's/^notify \([0-9]*\) .*actions=default.*/\1/p' "$NOTIFICATIONS"); do
+            grep -qx "close $shown" "$NOTIFICATIONS" || return 1
+          done
+        }
+        ended() { status=0; wait "$launcher" || status=$?; }
+        nothing_left() {
+          [ ! -e "$PIPE" ] || fail "left the pipe behind"
+          eventually no_notify_send
+        }
+        no_notify_send() { ! grep -qz notify-send /proc/[0-9]*/cmdline 2>/dev/null; }
+
+        ${script}
+      '';
+
+  notificationServer = lib.getExe (pkgs.python3.withPackages (python: [ python.dbus-next ]));
 
   mkRuntimeCheck =
     name: drv: script:
@@ -392,7 +529,7 @@ in
       ''
         launch
         launched ""
-        called '"fake" costs $5 `touch pwned` \ $(touch pwned)' || fail "title was changed"
+        called '"Fake" costs $5 `touch pwned` \ $(touch pwned)' || fail "title was changed"
         called '/icons/$(touch pwned-icon).png' || fail "icon was changed"
         [ ! -e pwned ] && [ ! -e pwned-icon ] || fail "option value was executed"
       '';
@@ -409,6 +546,20 @@ in
     launch
     launched ""
     [ "$(count notify-send)" = 0 ] || fail "second launch should not notify"
+  '';
+
+  # GNOME shows no popup for low urgency. One is enough, the updates are quiet.
+  wrapper-notify-urgency = mkRuntimeCheck "wrapper-notify-urgency" (packageApp { }) ''
+    launch
+    launched ""
+    [ "$(count "--urgency=normal")" = 1 ] || fail "should show one popup"
+    grep -F notify-send "$CALLS" | head -n 1 | grep -q -- "--urgency=normal .*Starting" || fail "the first one should be the popup"
+    [ "$(count "--urgency=low")" = 2 ] || fail "size and end should be quiet"
+
+    uninstall
+    launch_tty ""
+    [ "$(count "--urgency=low")" = 3 ] || fail "should notify"
+    ! called "--urgency=normal" || fail "the terminal shows it already"
   '';
 
   wrapper-notify-pname = mkRuntimeCheck "wrapper-notify-pname" (pnameApp { }) ''
@@ -433,6 +584,87 @@ in
         ! called notify-send || fail "notifications are disabled"
       '';
 
+  # The name in the menu, with everything that notify-send, the desktop, a dialog or
+  # the shell could misread. The server gets the text as the real notify-send sends it.
+  wrapper-display-name =
+    mkQuestionCheck "wrapper-display-name"
+      {
+        desktopName = "Größe &amp; <b>\"Fake\"</b>\n\\n\\t $HOME `id`";
+        notificationBody = "<i>{app}</i>\\n2nd line";
+        confirmDownload = "ask";
+      }
+      ''
+        cat > name <<'NAME'
+        Größe &amp; <b>"Fake"</b> \n\t $HOME `id`
+        NAME
+        cat > name-in-text <<'NAME'
+        Größe &amp;amp; &lt;b&gt;"Fake"&lt;/b&gt; \n\t $HOME `id`
+        NAME
+        # The dialogs replace the backslashes themselves
+        sed 's|\\|&&|g' name-in-text > name-in-dialog
+        dialog() {
+          { echo "#!$BASH"; echo 'printf "%s\n" "$@" > dialog'; } > "fakes/$1"
+          chmod +x "fakes/$1"
+        }
+        start_server
+        dialog zenity
+        click
+        question
+        user Click "$id" open
+        ended
+        launched ""
+        grep -qxF -- "--text=Download $(cat name-in-dialog) (8.1 MiB)?" dialog || fail "zenity: $(cat dialog)"
+        ! grep -qx -- --no-markup dialog || fail "zenity would show the markup"
+        grep -qF " Starting $(cat name)... | <i>$(cat name-in-text)</i> 2nd line" "$NOTIFICATIONS" || fail "wrong name: $(cat "$NOTIFICATIONS")"
+        grep -qF " $(cat name) is ready |" "$NOTIFICATIONS" || fail "wrong question: $(cat "$NOTIFICATIONS")"
+        # What the user has to type or to look for
+        grep -q "Downloading fake: 8.1 MiB" stderr && [ -s "$LOGS/fake.log" ] || fail "should keep the technical name"
+        ! grep -q "Fake" stderr || fail "should keep the technical name"
+
+        uninstall
+        rm fakes/zenity
+        dialog kdialog
+        FAKE_FAIL=1 launch
+        grep -qxF -- "<qt>Download $(cat name-in-dialog) (8.1 MiB)?</qt>" dialog || fail "kdialog: $(cat dialog)"
+        grep -qF " Failed to start $(cat name) | Could not download $(cat name-in-text): Nix reported an error. Details: $LOGS/fake.log" "$NOTIFICATIONS" ||
+          fail "wrong failure: $(cat "$NOTIFICATIONS")"
+        grep -q "Could not download fake: Nix reported an error" stderr || fail "should keep the technical name"
+
+        uninstall
+        launch_tty $'n\n'
+        grep -q "Download fake (8.1 MiB)?" stdout || fail "should keep the technical name"
+      '';
+
+  wrapper-display-name-generic =
+    mkRuntimeCheck "wrapper-display-name-generic"
+      (packageApp {
+        desktopName = "Secret";
+        notificationDetail = "generic";
+        notificationBody = "{app}";
+        confirmDownload = "ask";
+      })
+      ''
+        { echo "#!$BASH"; echo 'echo "zenity $*" >> "$CALLS"'; } > fakes/zenity
+        chmod +x fakes/zenity
+        FAKE_FAIL=1 launch
+        called "Download an application (8.1 MiB)?" || fail "wrong question"
+        called "Failed to start an application" || fail "wrong failure"
+        ! grep -E "notify-send|zenity" "$CALLS" | grep -i "secret\|fake" || fail "names the app"
+      '';
+
+  wrapper-display-name-update =
+    mkUpdateCheck "wrapper-display-name-update" { desktopName = "R&D <1>"; }
+      ''
+        FAKE_FAIL=1 launch
+        started fake-out
+        settle
+        called "Old version opened: R&D <1> 1.0 The update to 2.0 is downloading." || fail "wrong name"
+        called "The update of R&D <1> could not be downloaded You are still using 1.0. Could not download R&amp;D &lt;1&gt;:" || fail "wrong name"
+        launch_tty ""
+        grep -q "deferred-apps: Old version opened: fake 1.0" stdout || fail "should keep the technical name"
+        settle
+      '';
+
   # ===========================================================================
   # FAILURES
   # ===========================================================================
@@ -444,7 +676,7 @@ in
     [ ! -s stdout ] || fail "stdout should stay clean"
     [ "$(count_new)" = 1 ] || fail "the failure should replace the start notification"
     ! grep -q "notify-send noise" stderr || fail "notify-send should be silent"
-    called "Failed to start fake" || fail "no failure notification"
+    called "Failed to start Fake" || fail "no failure notification"
   '';
 
   wrapper-failure-pname = mkRuntimeCheck "wrapper-failure-pname" (pnameApp { }) ''
@@ -452,7 +684,7 @@ in
     [ "$status" = 1 ] || fail "should exit with 1, got $status"
     grep -q "fake download failure" stderr || fail "error of nix build is hidden"
     [ ! -s stdout ] || fail "stdout should stay clean"
-    called "Failed to start hello" || fail "no failure notification"
+    called "Failed to start Hello" || fail "no failure notification"
   '';
 
   # The package has no executable with the configured name
@@ -462,7 +694,7 @@ in
         launch
         [ "$status" = 1 ] || fail "should exit with 1, got $status"
         grep -q "bin/other" stderr || fail "message should name the executable"
-        called "Failed to start fake" || fail "no failure notification"
+        called "Failed to start Fake" || fail "no failure notification"
       '';
 
   # ===========================================================================
@@ -642,6 +874,855 @@ in
   '';
 
   # ===========================================================================
+  # UPDATES IN THE BACKGROUND
+  # ===========================================================================
+
+  wrapper-shellcheck-update = mkShellcheck "wrapper-shellcheck-update" (packageApp {
+    updates = "background";
+  });
+
+  # Off by default: an update is downloaded before the app starts
+  wrapper-update-wait = mkUpdateCheck "wrapper-update-wait" { updates = "wait"; } ''
+    launch
+    started fake-new
+    [ ! -e "$UPDATES" ] || fail "should record nothing"
+    ! grep -qF "start_old_version()" wrapper || fail "the code should not be there"
+  '';
+
+  wrapper-update-background = mkUpdateCheck "wrapper-update-background" { } ''
+    launch
+    started fake-out
+    settle
+    # Told before anything is downloaded, with a popup and both versions
+    told=$(grep -n "notify-send --urgency=normal .*-- Old version opened: Fake 1.0 The update to 2.0 is downloading. It opens next time.$" "$CALLS" | cut -d: -f1)
+    download=$(grep -n -- "--realise" "$CALLS" | cut -d: -f1)
+    [ -n "$told" ] && [ "$told" -lt "$download" ] || fail "the user was not told first"
+    # The notification with the size replaces the first one, and still says it
+    called "--replace-id=7 -- Old version opened: Fake 1.0 The update to 2.0 is downloading. It opens next time. | Download size: 8.1 MiB" || fail "no size"
+    grep -F notify-send "$CALLS" | tail -n 1 | grep -q -- "--urgency=normal .*Fake 2.0 is ready Close and open it again to use it." ||
+      fail "the user does not know that it is ready"
+    # New, because Plasma shows no popup for a replaced one
+    [ "$(count_new)" = 2 ] || fail "the end needs a notification of its own"
+    called "--replace-id=7 -- The update of Fake is downloaded" || fail "the first one stays"
+    [ ! -s stderr ] || fail "nothing belongs on stderr without a terminal"
+    [ ! -e "$ROOTS" ] || fail "should not create GC roots"
+
+    launch
+    started fake-new
+    [ "$(downloads)" = 0 ] || fail "should not download again"
+    ! called notify-send || fail "nothing to say"
+    [ ! -e "$UPDATES/fake.waiting" ] || fail "nothing is waiting any more"
+    [ "$(head -n 1 "$UPDATES/fake")" = "$NEW|2.0" ] || fail "should remember the new version"
+  '';
+
+  # The version number is the same, only the package was built again
+  wrapper-update-same-version = mkUpdateCheck "wrapper-update-same-version" { } ''
+    use_build
+    launch
+    started fake-out
+    settle
+    called "Old version opened: Fake 1.0 An update with the same version number is downloading. It opens next time." || fail "wrong text"
+    called "The update of Fake is ready" || fail "should say when it is ready"
+    launch
+    started fake-build
+  '';
+
+  # Nobody runs an old version without being told
+  wrapper-update-cannot-tell = mkUpdateCheck "wrapper-update-cannot-tell" { } ''
+    # The desktop does not answer or refuses
+    cp fakes/notify-send tool
+    printf '#!%s\nexit 1\n' "$BASH" > fakes/notify-send
+    launch
+    started fake-new
+    [ "$(downloads)" = 1 ] || fail "should wait for the download"
+
+    # No such command
+    forget fake-new
+    rm "$UPDATES/fake"
+    use_old && launch && use_new
+    rm fakes/notify-send
+    launch
+    started fake-new
+
+    # But a terminal is enough
+    forget fake-new
+    rm "$UPDATES/fake"
+    use_old && launch && use_new
+    launch_tty ""
+    grep -q "launched: fake-out" stdout || fail "should start the old version"
+    grep -B 1 "launched: fake-out" stdout | grep -q "deferred-apps: Old version opened: fake 1.0. The update to 2.0 is downloading. It opens next time." ||
+      fail "should say so before the app starts"
+    settle
+
+    # Unless nobody sees it
+    forget fake-new
+    launch_hidden_tty
+    started fake-new
+    # Also if it is the console behind the desktop
+    forget fake-new
+    rm "$UPDATES/fake"
+    use_old && launch && use_new
+    sed 's|/proc/$$/stat|'"$PWD"'/console|' wrapper > on-console
+    cat on-console > wrapper
+    echo "1 (a) b) S 1 1 1 1025 1" > console
+    WAYLAND_DISPLAY=wayland-1 launch_tty ""
+    grep -q "launched: fake-new" stdout || fail "counted a console that the desktop covers"
+    forget fake-new
+    rm "$UPDATES/fake"
+    use_old && launch && use_new
+    sed 's|/proc/$$/stat|'"$PWD"'/console|' wrapper > on-console
+    cat on-console > wrapper
+    launch_tty ""
+    grep -q "launched: fake-out" stdout || fail "a console without a desktop is enough"
+    settle
+    launch
+    started fake-new
+  '';
+
+  wrapper-update-notifications-off =
+    mkUpdateCheck "wrapper-update-notifications-off" { showNotification = false; }
+      ''
+        launch
+        started fake-new
+        ! called notify-send || fail "notifications are off"
+      '';
+
+  wrapper-update-generic =
+    mkUpdateCheck "wrapper-update-generic" { notificationDetail = "generic"; }
+      ''
+        FAKE_FAIL=1 launch
+        started fake-out
+        settle
+        called "Old version opened: an application An update is downloading. It opens next time." || fail "should tell"
+        called "The update of an application could not be downloaded You are still using the old version." || fail "should report the failure"
+        ! grep notify-send "$CALLS" | grep -i "fake\|--icon\|1\.0\|2\.0" || fail "notification names the app"
+        launch
+        started fake-out
+        settle
+        called "The update of an application is ready" || fail "should say when it is ready"
+        ! grep notify-send "$CALLS" | grep -i "fake\|--icon\|1\.0\|2\.0" || fail "notification names the app"
+      '';
+
+  wrapper-update-failure = mkUpdateCheck "wrapper-update-failure" { } ''
+    export FAKE_FAIL=1 FAKE_ERROR="error: unable to download 'http://x': Could not resolve hostname (6)"
+    expected="is downloading. It opens next time."
+    for _ in 1 2 3; do
+      launch
+      started fake-out
+      settle
+      called "Old version opened: Fake 1.0 The update to 2.0 $expected" || fail "should say so every time"
+      expected="is downloading again. The last attempt failed: Could not download Fake: no network connection to the server."
+      [ "$(count_new)" = 2 ] || fail "the failure needs a notification of its own"
+      called "The update of Fake could not be downloaded You are still using 1.0. Could not download Fake: no network connection to the server." ||
+        fail "should report the failure with its reason"
+      grep -q "Could not resolve hostname" "$LOGS/fake.log" || fail "log lacks the error of Nix"
+    done
+
+    # After a week without success, it waits
+    since=$(head -n 1 "$UPDATES/fake.waiting" | cut -d "|" -f 3)
+    echo "$NEW|2.0|$((since - 8 * 86400))" > "$UPDATES/fake.waiting"
+    launch
+    [ "$status" = 1 ] || fail "should exit with 1, got $status"
+    day=$(date -d "@$((since - 8 * 86400))" +%F)
+    why="The old version is still there, but does not start: its update has been missing since $day, which is too long."
+    grep -qF "deferred-apps: The update of fake is downloaded first. $why" stderr || fail "should say why it waits"
+    called "Updating Fake before it opens $why" || fail "the notification should say why it waits"
+    ! called "first run" || fail "this is not the first run"
+    called "Failed to start Fake Could not download Fake: no network connection to the server. $why" || fail "should say why the old one does not start"
+    DEFERRED_APPS_OFFLINE=1 launch
+    called "offline mode is on. $why" || fail "offline: should say why the old one does not start"
+    # A newer update does not start the time again
+    use_newer
+    launch
+    [ "$status" = 1 ] || fail "should exit with 1, got $status"
+    echo "$NEW|2.0|$((since - 6 * 86400))" > "$UPDATES/fake.waiting"
+    launch
+    started fake-out
+    settle
+    [ "$(head -n 1 "$UPDATES/fake.waiting")" = "$STORE/fake-newer|3.0|$((since - 6 * 86400))" ] || fail "should keep the time"
+    unset FAKE_FAIL FAKE_ERROR
+    launch
+    started fake-out
+    settle
+    launch
+    started fake-newer
+  '';
+
+  wrapper-update-max-age = mkUpdateCheck "wrapper-update-max-age" { updatesMaxAge = "2h"; } ''
+    export FAKE_FAIL=1
+    launch
+    started fake-out
+    settle
+    since=$(head -n 1 "$UPDATES/fake.waiting" | cut -d "|" -f 3)
+    echo "$NEW|2.0|$((since - 7000))" > "$UPDATES/fake.waiting"
+    launch
+    started fake-out
+    settle
+    echo "$NEW|2.0|$((since - 7300))" > "$UPDATES/fake.waiting"
+    launch
+    [ "$status" = 1 ] || fail "should wait after two hours"
+    # The clock was wrong
+    echo "$NEW|2.0|$((since + 90000))" > "$UPDATES/fake.waiting"
+    launch
+    [ "$status" = 1 ] || fail "should not trust a time in the future"
+    called "does not start: the clock was changed" || fail "should say why"
+  '';
+
+  # Only versions that this launcher has started and that Nix calls valid
+  wrapper-update-old-version-gone = mkUpdateCheck "wrapper-update-old-version-gone" { } ''
+    cp "$UPDATES/fake" record
+    # Its directory is there, but Nix does not know it
+    : > "$VALID"
+    rm "$XDG_RUNTIME_DIR/deferred-apps/fake.valid"
+    launch
+    started fake-new
+    echo "$OLD" >> "$VALID"
+
+    for line in "" "garbage" "/etc|1.0" "$STORE/../store/fake-out|1.0" "$STORE/..|1.0" "$STORE/gone|1.0"; do
+      forget fake-new
+      echo "$line" > "$UPDATES/fake"
+      launch
+      started fake-new
+    done
+
+    # Nothing recorded, for example because the option is new
+    forget fake-new
+    rm "$UPDATES/fake"
+    launch
+    started fake-new
+
+    # Nowhere to note how long the update waits
+    forget fake-new
+    cp record "$UPDATES/fake"
+    mkdir "$UPDATES/fake.waiting"
+    launch
+    started fake-new
+    rmdir "$UPDATES/fake.waiting"
+
+    # The old version has no program with this name
+    forget fake-new
+    cp record "$UPDATES/fake"
+    mv "$OLD/bin/fake" "$OLD/bin/other"
+    launch
+    started fake-new
+  '';
+
+  # The user goes back because the newer version is broken
+  wrapper-update-rollback = mkUpdateCheck "wrapper-update-rollback" { } ''
+    launch
+    settle
+    launch
+    started fake-new
+
+    # Usually the older version is still there
+    use_old
+    launch
+    started fake-out
+    use_new
+    launch
+    started fake-new
+
+    # And if it is not, the newer one must not start
+    forget fake-out
+    use_old
+    launch
+    started fake-out
+    [ "$(downloads)" = 1 ] || fail "should wait for the download"
+
+    # An older version that never ran
+    use_new && launch
+    started fake-new
+    rm "$UPDATES/fake"
+    launch
+    forget fake-out
+    use_old
+    launch
+    started fake-out
+
+    # The same version number: known from the record
+    use_build && launch && settle && launch
+    started fake-build
+    forget fake-out
+    use_old
+    launch
+    started fake-out
+  '';
+
+  wrapper-update-offline = mkUpdateCheck "wrapper-update-offline" { } ''
+    export DEFERRED_APPS_OFFLINE=1
+    launch
+    started fake-out
+    settle
+    [ "$(downloads)" = 0 ] || fail "should not download"
+    called "Old version opened: Fake 1.0 The update to 2.0 is not downloaded: offline mode is on." || fail "should say why"
+    ! called "is ready" || fail "nothing is ready"
+  '';
+
+  wrapper-update-pre-download-check =
+    mkUpdateCheck "wrapper-update-pre-download-check"
+      {
+        preDownloadCheck = ''echo "check $DEFERRED_APP_PATH" >> "$CALLS"; [ -e allowed ]'';
+      }
+      ''
+        rm allowed
+        launch
+        started fake-out
+        settle
+        [ "$(downloads)" = 0 ] || fail "should not download"
+        called "The update to 2.0 is not downloaded: the preDownloadCheck does not allow it now." || fail "should say why"
+        touch allowed
+        launch
+        started fake-out
+        settle
+        [ "$(count "check $NEW")" = 1 ] || fail "should check once"
+        launch
+        started fake-new
+      '';
+
+  # Asked first, so there is nothing to do in the background
+  wrapper-update-confirm = mkUpdateCheck "wrapper-update-confirm" { } ''
+    sed 's|CONFIRM_DOWNLOAD="never"|CONFIRM_DOWNLOAD="ask"|' wrapper > asking
+    cat asking > wrapper
+    launch
+    [ "$status" = 1 ] || fail "should exit with 1, got $status"
+    [ "$(downloads)" = 0 ] || fail "downloaded without consent"
+    launch_tty $'y\n'
+    grep -q "launched: fake-new" stdout || fail "should wait for the download"
+  '';
+
+  wrapper-update-free-space = mkUpdateCheck "wrapper-update-free-space" { } ''
+    sed 's|MIN_FREE_SPACE_MB="0"|MIN_FREE_SPACE_MB="1"|' wrapper > small
+    cat small > wrapper
+    { echo "#!$BASH"; echo "echo Filesystem; echo fs 9 9 1024 1% /"; } > fakes/df
+    chmod +x fakes/df
+    launch
+    started fake-out
+    settle
+    [ "$(downloads)" = 0 ] || fail "should not download"
+    called "You are still using 1.0. Fake was not downloaded: not enough free disk space." || fail "should say why"
+  '';
+
+  # A second click finds the download running
+  wrapper-update-parallel = mkUpdateCheck "wrapper-update-parallel" { gcRoot = true; } ''
+    export FAKE_SLEEP=3
+    launch
+    started fake-out
+    for _ in $(seq 50); do called "--realise" && break; sleep 0.1; done
+    cp "$CALLS" first
+    before=$SECONDS
+    launch
+    started fake-out
+    [ $((SECONDS - before)) -lt 2 ] || fail "should not wait"
+    called "The update to 2.0 is downloading. It opens next time." || fail "should say it again"
+    cat "$CALLS" >> first
+
+    # A newer version is wanted in the meantime
+    use_newer
+    launch
+    started fake-out
+    called "Old version opened: Fake 1.0 The update to 3.0 follows at a later start, because another version is still downloading." ||
+      fail "names the wrong download"
+    settle
+    # Opening the app again would not start 2.0
+    ! called "is ready" || fail "announces a version that does not open"
+    called "An update of Fake is downloaded, but outdated The newer one downloads the next time you open Fake." || fail "should say what comes next"
+    use_new
+    cat first >> "$CALLS"
+    [ "$(downloads)" = 1 ] || fail "should download once"
+    ! grep -qxF "$STORE/fake-newer" "$VALID" || fail "this should test a missing version"
+
+    # Both versions are protected until the new one starts
+    [ "$(readlink "$ROOTS/fake")" = "$OLD" ] || fail "the running version lost its root"
+    [ "$(readlink "$ROOTS/.update-fake")" = "$NEW" ] || fail "the new version has no root"
+    launch
+    started fake-new
+    [ "$(readlink "$ROOTS/fake")" = "$NEW" ] || fail "root was not updated"
+    [ "$(ls -A "$ROOTS")" = fake ] || fail "left something behind: $(ls -A "$ROOTS")"
+  '';
+
+  wrapper-update-roots = mkUpdateCheck "wrapper-update-roots" { gcRoot = true; } ''
+    # Built from a derivation
+    touch "$STORE/fake.drv"
+    sed -i 's|STORE/fake-out|STORE/fake-new|g' fakes/nix-store
+    FAKE_UNCACHED=1 launch
+    started fake-out
+    settle
+    [ "$(readlink "$ROOTS/.update-fake")" = "$NEW" ] || fail "the new version has no root"
+    [ "$(ls -A "$ROOTS" | wc -l)" = 2 ] || fail "left something behind: $(ls -A "$ROOTS")"
+
+    # Back to the old version: the update needs no protection any more
+    use_old && launch
+    started fake-out
+    [ "$(ls -A "$ROOTS")" = fake ] || fail "left something behind: $(ls -A "$ROOTS")"
+
+    # Another app is called fake-2
+    forget fake-new
+    ln -s "$STORE/other" "$ROOTS/fake-2"
+    use_new && launch
+    settle
+    [ "$(readlink "$ROOTS/fake-2")" = "$STORE/other" ] || fail "took the root of another app"
+    launch
+    started fake-new
+    [ "$(readlink "$ROOTS/fake-2")" = "$STORE/other" ] || fail "removed the root of another app"
+  '';
+
+  # Notifications are off, so the next launch in a terminal reports the failure
+  wrapper-update-failure-terminal =
+    mkUpdateCheck "wrapper-update-failure-terminal" { showNotification = false; }
+      ''
+        FAKE_FAIL=1 launch_tty ""
+        grep -q "The update to 2.0 is downloading. It opens next time." stdout || fail "should say what it does"
+        settle
+        launch_tty ""
+        grep -q "The update to 2.0 is downloading again. The last attempt failed: Could not download fake: " stdout ||
+          fail "should report the last failure"
+        settle
+        [ "$(wc -l < "$UPDATES/fake.waiting")" -le 2 ] && [ -z "$(sed -n 2p "$UPDATES/fake.waiting")" ] ||
+          fail "should forget the failure after a success"
+      '';
+
+  # The status command looks at the lock, which is not a download
+  wrapper-update-lock-check = mkUpdateCheck "wrapper-update-lock-check" { } ''
+    flock --shared "$XDG_RUNTIME_DIR/deferred-apps/fake.lock" sleep 0.1 &
+    sleep 0.05
+    launch
+    started fake-out
+    settle
+    [ "$(downloads)" = 1 ] || fail "should download"
+    called "The update to 2.0 is downloading. It opens next time." || fail "wrong text"
+  '';
+
+  # Damaged files never stop the app
+  wrapper-update-damaged-files = mkUpdateCheck "wrapper-update-damaged-files" { } ''
+    for time in 0999999999 -5 99999999999999999999 "1 2"; do
+      echo "$NEW|2.0|$time" > "$UPDATES/fake.waiting"
+      launch
+      started fake-out
+      settle
+      launch
+      started fake-new
+      forget fake-new
+      use_old && launch && started fake-out
+      rm "$UPDATES/fake"
+      launch
+      use_new
+    done
+    launch
+    settle
+    chmod 000 "$UPDATES/fake"
+    launch
+    started fake-new
+    echo "$NEW|2.0|0999999999" > "$UPDATES/fake.waiting"
+    chmod 000 "$UPDATES/fake.waiting"
+    launch
+    started fake-new
+  '';
+
+  # The download outlives the app and its terminal
+  wrapper-update-detached = mkUpdateCheck "wrapper-update-detached" { } ''
+    export FAKE_SLEEP=3
+    # The terminal closes when the app ends
+    launch_tty ""
+    ! grep -qxF "$NEW" "$VALID" || fail "should not wait"
+    settle
+    grep -qxF "$NEW" "$VALID" || fail "the download ended with the terminal"
+
+    # Ctrl+C is for the app
+    forget fake-new
+    printf '#!%s\necho started; exec sleep 30\n' "$BASH" > "$OLD/bin/fake"
+    before=$SECONDS
+    (sleep 1.5; printf '\003'; sleep 0.5) | TERM=xterm script -qec ./wrapper /dev/null > stdout 2>&1 || true
+    grep -q started stdout || fail "app was not started"
+    [ $((SECONDS - before)) -lt 10 ] || fail "Ctrl+C did not stop the app"
+    settle
+    grep -qxF "$NEW" "$VALID" || fail "Ctrl+C stopped the download"
+
+    # Whoever reads the output of the app or another open file does not have to
+    # wait. The app has no child that nobody waits for.
+    forget fake-new
+    printf '%s\n' "#!$BASH" 'ls -l /proc/$$/fd >&2' 'read -r children < /proc/$$/task/$$/children; echo "children: $children"' > "$OLD/bin/fake"
+    before=$SECONDS
+    ( ./wrapper 3>&1 2> stderr ) | cat > stdout
+    [ $((SECONDS - before)) -lt 2 ] || fail "the download keeps files of the launcher open"
+    [ "$(cat stdout)" = "children: " ] || fail "the app has a child of the launcher"
+    ! grep -q "fake.lock" stderr || fail "the app inherited the lock"
+    settle
+  '';
+
+  # Stopped halfway: the next launch starts again
+  wrapper-update-stopped = mkUpdateCheck "wrapper-update-stopped" { gcRoot = true; } ''
+    FAKE_SLEEP=30 launch
+    started fake-out
+    for _ in $(seq 100); do called "--realise $NEW" && break; sleep 0.1; done
+    sleep 0.5
+    # The download is the only copy of the wrapper that is still running
+    stopped=0
+    for dir in /proc/[0-9]*; do
+      if tr '\0' ' ' 2>/dev/null < "$dir/cmdline" | grep -q "/wrapper $"; then
+        kill -TERM "''${dir#/proc/}" && stopped=$((stopped + 1))
+      fi
+    done
+    [ "$stopped" -gt 0 ] || fail "found no download"
+    settle
+    called "nix-store stopped" || fail "download goes on"
+    called "The update of Fake could not be downloaded You are still using 1.0. The download was stopped." || fail "should say so"
+    launch
+    started fake-out
+    settle
+    launch
+    started fake-new
+  '';
+
+  # ===========================================================================
+  # QUESTION AFTER A LONG DOWNLOAD
+  # ===========================================================================
+
+  wrapper-shellcheck-question = mkShellcheck "wrapper-shellcheck-question" (packageApp {
+    openAfterDownload = "ask";
+    updates = "background";
+  });
+  wrapper-shellcheck-question-pname = mkShellcheck "wrapper-shellcheck-question-pname" (pnameApp {
+    openAfterDownload = "ask";
+  });
+
+  wrapper-question-open = mkQuestionCheck "wrapper-question-open" { } ''
+    # Shows the arguments one by one, and the token
+    install_fake() {
+      mkdir -p "$1/bin"
+      {
+        echo "#!$BASH"
+        echo 'printf "<%s>" "$@"; echo " $XDG_ACTIVATION_TOKEN $DESKTOP_STARTUP_ID"'
+        echo 'read -r children < /proc/$$/task/$$/children; echo "children: $children"'
+        echo 'for fd in /proc/$$/fd/*; do readlink "$fd"; done > app-files; exit 0'
+      } > "$1/bin/fake"
+      chmod +x "$1/bin/fake"
+      echo "$1" >> "$VALID"
+    }
+    export -f install_fake
+    start_server TOKEN="token of/the_click"
+
+    click "two words" "it's \"quoted\"" '$HOME `id` *' "" $'two\nlines'
+    question
+    line=$(grep "actions=default" "$NOTIFICATIONS")
+    [ "$line" = "notify $id replaces=0 urgency=1 timeout=0 transient=False actions=default,Open,open,Open Fake is ready | Open it when it suits you." ] ||
+      fail "wrong question: $line"
+    # Nothing starts by itself, others can use the lock, and the garbage collector
+    # sees the package in the environment of a process
+    [ ! -s stdout ] || fail "started before the answer"
+    eventually flock --nonblock "$LOCK" true
+    # Processes may end while cat reads the list
+    { cat /proc/[0-9]*/environ 2>/dev/null || true; } | tr '\0' '\n' > environments
+    grep -qx "_deferred_IN_USE=$STORE/fake-out" environments || fail "package is not protected"
+
+    user Click "$id" open
+    ended
+    [ "$status" = 0 ] || fail "exit status $status"
+    expected=$(printf '%s\n' "<two words><it's \"quoted\"><\$HOME \`id\` *><><two" \
+      "lines> token of/the_click token of/the_click" "children: ")
+    [ "$(cat stdout)" = "$expected" ] || fail "wrong arguments, token or children"
+    ! grep -E "fake\.(question|lock)" app-files || fail "the app has files of the launcher"
+    nothing_left
+
+    # Now that it is there, it starts at once
+    click again
+    ended
+    [ "$(questions)" = 1 ] && grep -q "<again>" stdout || fail "asked again"
+
+    # A click on the text, on a desktop without tokens
+    uninstall
+    kill "$server"
+    start_server
+    XDG_ACTIVATION_TOKEN=old click
+    question
+    user Click "$id" default
+    ended
+    grep -q "<> old " stdout || fail "wrong token without a new one"
+  '';
+
+  wrapper-question-closed = mkQuestionCheck "wrapper-question-closed" { } ''
+    start_server
+    click file
+    question
+    user Dismiss "$id"
+    ended
+    [ "$status" = 1 ] && [ ! -s stdout ] || fail "started, or exit status $status"
+    grep -q "fake is downloaded, but was not opened" "$LOGS/fake.log" || fail "log does not say so"
+    nothing_left
+    # The next click starts it without a question
+    launch file
+    launched file
+    [ "$(downloads)" = 0 ] && [ "$(questions)" = 1 ] || fail "should start at once"
+
+    # Nobody answers
+    uninstall
+    sed -i 's/^_deferred_QUESTION_TIMEOUT=.*/_deferred_QUESTION_TIMEOUT=1/' wrapper
+    click file
+    ended
+    [ "$status" = 1 ] && [ ! -s stdout ] || fail "timeout: started, or exit status $status"
+    question
+    eventually grep -qx "close $id" "$NOTIFICATIONS"
+    nothing_left
+    # Who comes back later still learns the result
+    tail -n 2 "$NOTIFICATIONS" | grep -q "^notify .* replaces=0 urgency=1 .* actions= Download finished: Fake | Start it again when you need it.$" ||
+      fail "the question left nothing behind"
+
+    # Stopping the launcher takes the question away
+    uninstall
+    sed -i 's/^_deferred_QUESTION_TIMEOUT=.*/_deferred_QUESTION_TIMEOUT=1800/' wrapper
+    : > "$NOTIFICATIONS"
+    click file
+    question
+    eventually flock --nonblock "$LOCK" true
+    kill -TERM "$launcher"
+    ended
+    [ "$status" = 143 ] && [ ! -s stdout ] || fail "stopped: exit status $status"
+    eventually grep -qx "close $id" "$NOTIFICATIONS"
+    # A pipe of a launch that was killed does no harm
+    [ -p "$PIPE" ] || fail "this should test an old pipe"
+    launch file
+    launched file
+    nothing_left
+  '';
+
+  wrapper-question-second-click = mkQuestionCheck "wrapper-question-second-click" { } ''
+    start_server
+    click first
+    question
+    launch second
+    launched second
+    [ "$(downloads)" = 0 ] || fail "downloaded again"
+    ended
+    [ "$status" = 0 ] || fail "exit status $status"
+    [ ! -s stderr ] || fail "says something"
+    eventually grep -qx "close $id" "$NOTIFICATIONS"
+    nothing_left
+
+    # A click in the moment before the question is on the screen, or before the
+    # launcher has even started to show it
+    for slow in --action "is downloaded"; do
+      uninstall
+      : > "$NOTIFICATIONS"
+      {
+        echo "#!$BASH"
+        echo "[[ \$* != *'$slow'* ]] || sleep 0.5"
+        echo 'exec ${pkgs.libnotify}/bin/notify-send "$@"'
+      } > fakes/notify-send
+      chmod +x fakes/notify-send
+      click first
+      eventually test -p "$PIPE"
+      launch second
+      launched second
+      ended
+      [ "$status" = 0 ] && [ "$(cat stdout)" = "launched: second" ] || fail "early click ($slow): exit status $status"
+      question
+      eventually grep -qx "close $id" "$NOTIFICATIONS"
+      nothing_left
+    done
+    rm fakes/notify-send
+
+    # A click during the download: in the end there is one question, that of the
+    # newest click
+    for ((round = 1; round <= 5; round++)); do
+      uninstall
+      : > "$NOTIFICATIONS"
+      : > "$CALLS"
+      ./wrapper first > stdout-first 2> stderr-first < /dev/null &
+      first=$!
+      sleep 0.1
+      # Bash counts whole seconds. This one waits for more than one of them.
+      click second
+      status=0
+      wait "$first" || status=$?
+      [ "$status" = 0 ] && [ ! -s stdout-first ] || fail "first launch: $status"
+      eventually flock --nonblock "$LOCK" true
+      question
+      [ "$(questions)" = 2 ] || fail "$(questions) questions"
+      user Click "$id" open
+      ended
+      launched second
+      [ "$(downloads)" = 1 ] || fail "should download once"
+      eventually all_closed
+      nothing_left
+    done
+  '';
+
+  # In all these cases the app opens as without the option
+  wrapper-question-not-asked = mkQuestionCheck "wrapper-question-not-asked" { } ''
+    opens() {
+      launch "a b"
+      launched "a b"
+      [ ! -e "$PIPE" ] || fail "left the pipe behind"
+    }
+    start_server NO_ACTIONS=1
+    opens
+    # A question without buttons does not stay on the screen
+    tail -n 1 "$NOTIFICATIONS" | grep -q "^notify 2 replaces=2 urgency=0 timeout=2000 .* Fake is ready | $" ||
+      fail "no buttons: wrong last notification"
+    kill "$server"
+
+    start_server
+    uninstall
+    launch_tty ""
+    grep -q "launched:" stdout || fail "did not start in a terminal"
+    [ "$(questions)" = 0 ] || fail "asked in a terminal"
+    # Nobody looks at this terminal, so the notification is right
+    uninstall
+    launch_hidden_tty &
+    hidden=$!
+    question
+    user Click "$id" open
+    wait "$hidden" || fail "exit status $?"
+    : > "$NOTIFICATIONS"
+    uninstall
+    sed -i 's/THRESHOLD="0"/THRESHOLD="45"/' wrapper
+    opens
+    [ "$(questions)" = 0 ] || fail "asked in a terminal, or after a short download"
+    sed -i 's/THRESHOLD="45"/THRESHOLD="0"/' wrapper
+
+    # An old notify-send
+    uninstall
+    {
+      echo "#!$BASH"
+      echo 'case "$*" in *--action*) exit 1 ;; *) echo 1 ;; esac'
+    } > fakes/notify-send
+    chmod +x fakes/notify-send
+    opens
+    rm fakes/notify-send
+
+    # Nobody listens
+    uninstall
+    DBUS_SESSION_BUS_ADDRESS="unix:path=$PWD/none" opens
+    uninstall
+    sed -i 's/SHOW_NOTIFICATION="1"/SHOW_NOTIFICATION="0"/' wrapper
+    opens
+    [ "$(questions)" = 0 ] || fail "asked with notifications off"
+  '';
+
+  # The time that the user needs to agree to the download does not count
+  wrapper-question-confirm =
+    mkQuestionCheck "wrapper-question-confirm"
+      {
+        confirmDownload = "ask";
+        openAfterDownloadThreshold = 2;
+      }
+      ''
+        printf '#!%s\nsleep "$THINKING"\n' "$BASH" > fakes/zenity
+        chmod +x fakes/zenity
+        start_server
+        FAKE_SLEEP="" THINKING=4 launch
+        launched ""
+        [ "$(questions)" = 0 ] || fail "counted the time before the download"
+        uninstall
+        FAKE_SLEEP=4 THINKING=0 click
+        question
+        user Click "$id" open
+        ended
+        launched ""
+      '';
+
+  wrapper-question-generic =
+    mkQuestionCheck "wrapper-question-generic" { notificationDetail = "generic"; }
+      ''
+        start_server
+        click
+        question
+        # A transient notification would disappear before it is answered
+        grep -q "transient=False actions=default,Open,open,Open An application is ready |" "$NOTIFICATIONS" ||
+          fail "wrong question"
+        ! grep -qi fake "$NOTIFICATIONS" || fail "shows the name"
+        user Click "$id" open
+        ended
+        launched ""
+      '';
+
+  wrapper-question-pname =
+    mkRuntimeCheck "wrapper-question-pname"
+      (pnameApp {
+        openAfterDownload = "ask";
+        openAfterDownloadThreshold = 0;
+      })
+      ''
+        # The user presses the button at once
+        cat > fakes/notify-send <<'FAKE'
+        #!${pkgs.runtimeShell}
+        echo "notify-send $* for $_deferred_IN_USE" >> "$CALLS"
+        case "$*" in
+          *--action*) printf '%s\n' 9 open "" >&3 ;;
+          *) echo 7 ;;
+        esac
+        FAKE
+        cat > slow <<'SLOW'
+        [[ $* == *--dry-run* ]] || sleep 1.2
+        SLOW
+        { head -n 1 fakes/nix; cat slow; tail -n +2 fakes/nix; } > tmp-fake
+        cat tmp-fake > fakes/nix
+        launch "a b"
+        launched "a b"
+        called "Hello is ready Open it when it suits you. for $STORE/hello" || fail "did not ask"
+        called "$STORE/hello-man" || fail "does not protect all outputs"
+        # Looking it up is slow, but that is no download
+        sed -i 's/ || sleep/ \&\& sleep/' fakes/nix
+        launch "a b"
+        launched "a b"
+        ! called --action || fail "asked without a download"
+      '';
+
+  # An old version starts at once. The update behind it never opens a window.
+  wrapper-question-update =
+    mkUpdateCheck "wrapper-question-update"
+      {
+        openAfterDownload = "ask";
+        # Not for the first launch, which waits for its download
+        openAfterDownloadThreshold = 60;
+      }
+      ''
+        sed -i 's/THRESHOLD="60"/THRESHOLD="0"/' wrapper
+        FAKE_SLEEP=1.2 launch
+        started fake-out
+        settle
+        ! called --action || fail "asked for an app that is open"
+      '';
+
+  # ===========================================================================
+  # PROTECTION FOR A TIME
+  # ===========================================================================
+
+  wrapper-keep-for = mkRuntimeCheck "wrapper-keep-for" (packageApp { keepFor = "60d"; }) ''
+    launch
+    launched ""
+    [ "$(readlink "$ROOTS/fake")" = "$STORE/fake-out" ] || fail "no GC root"
+    touch -h -d "50 days ago" "$ROOTS/fake"
+    launch
+    launched ""
+    [ "$(stat -c %Y "$ROOTS/fake")" -gt "$(date -d "1 hour ago" +%s)" ] || fail "the date was not renewed"
+    ! called nix-store || fail "should not need Nix for that"
+
+    # The timer has removed it, but no garbage collection has run since
+    rm "$ROOTS/fake"
+    launch
+    launched ""
+    [ -L "$ROOTS/fake" ] || fail "the root was not created again"
+  '';
+
+  wrapper-keep-for-pname = mkRuntimeCheck "wrapper-keep-for-pname" (pnameApp { keepFor = 60; }) ''
+    launch
+    launched ""
+    touch -h -d "50 days ago" "$ROOTS/hello" "$ROOTS/hello-2"
+    launch
+    launched ""
+    [ -z "$(find "$ROOTS" -type l -mmin +60)" ] || fail "a date was not renewed"
+  '';
+
+  # With gcRoot = true, the date means nothing and stays
+  wrapper-keep-for-off = mkRuntimeCheck "wrapper-keep-for-off" (packageApp { gcRoot = true; }) ''
+    launch
+    touch -h -d "50 days ago" "$ROOTS/fake"
+    launch
+    launched ""
+    [ "$(find "$ROOTS" -type l -mmin +60)" = "$ROOTS/fake" ] || fail "should leave the link alone"
+  '';
+
+  # ===========================================================================
   # SIGNALS AND ENVIRONMENT
   # ===========================================================================
 
@@ -668,6 +1749,7 @@ in
   '';
 
   wrapper-environment-package = mkEnvironmentCheck "wrapper-environment-package" (packageApp {
+    openAfterDownload = "ask";
     gcRoot = true;
     minFreeSpaceMb = 1;
     preDownloadCheck = "env > seen-by-check";
@@ -677,6 +1759,25 @@ in
     minFreeSpaceMb = 1;
     preDownloadCheck = "env > seen-by-check";
   });
+
+  wrapper-environment-update =
+    mkUpdateCheck "wrapper-environment-update"
+      { preDownloadCheck = "[ ! -e log-check ] || env > seen-by-check"; }
+      ''
+        printf '#!%s\nenv > seen-by-app\n' "$BASH" > "$OLD/bin/fake"
+        touch log-check
+        grep -oE '[A-Za-z_][A-Za-z0-9_]*' wrapper | sort -u | grep -vxE \
+          '_|_deferred_.*|PATH|HOME|XDG_.*|TERM|LC_ALL|IFS|SECONDS|BASH.*|DEFERRED_APPS_OFFLINE|DEFERRED_APP_.*' |
+          sed 's/.*/&=of the user: &/' > expected
+        mapfile -t variables < expected
+        env "''${variables[@]}" ./wrapper 2> stderr || fail "launch"
+        settle
+        for file in seen-by-check seen-by-app; do
+          changed=$(sort "$file" | comm -23 <(sort expected) -)
+          [ -z "$changed" ] || fail "$file lacks: $changed"
+          ! grep -q _deferred_ "$file" || fail "$file has variables of the wrapper"
+        done
+      '';
 
   wrapper-no-home = mkRuntimeCheck "wrapper-no-home" (packageApp { gcRoot = true; }) ''
     unset HOME XDG_RUNTIME_DIR
@@ -699,7 +1800,7 @@ in
     expect() {
       [ "$status" = 1 ] || fail "should exit with 1, got $status"
       grep -q "Could not download fake: $1" stderr || fail "stderr should say: $1"
-      called "Could not download fake: $1" || fail "notification should say: $1"
+      called "Could not download Fake: $1" || fail "notification should say: $1"
       grep -q "$1" "$LOGS/fake.log" || fail "log should say: $1"
       called "$LOGS/fake.log" || fail "notification should name the log"
     }
@@ -735,6 +1836,9 @@ in
     FAKE_UNCACHED=1 FAKE_WARNING="$dead" launch
     expect "no binary cache that could be reached has it. No connection to: http://dead:9"
     grep -q keepDrv stderr || fail "should give advice"
+    # A notification must not contain the password of a cache
+    FAKE_UNCACHED=1 FAKE_WARNING="''${dead/dead:9/me:se%40cret@dead:9}" launch
+    expect "no binary cache that could be reached has it. No connection to: http://dead:9"
     export FAKE_FAIL=1
     export FAKE_ERROR="$failed\\n       > curl: (6) Could not resolve host: example.org"
     launch
@@ -764,7 +1868,7 @@ in
     expect() {
       [ "$status" = 1 ] || fail "should exit with 1, got $status"
       grep -q "Could not download fake: $1" stderr || fail "stderr should say: $1"
-      called "Could not download fake: $1" || fail "notification should say: $1"
+      called "Could not download Fake: $1" || fail "notification should say: $1"
       ! grep -q "keepDrv\|own binary cache" stderr || fail "wrong advice"
     }
     missing="error: path '/x' is required, but there is no substituter that can build it"
@@ -808,6 +1912,115 @@ in
     export FAKE_DRV_ERROR="error: failed to obtain derivation of '/x.drv'"
     FAKE_FAIL=1 FAKE_ERROR="error: $nar: HTTP error 500\\n$missing" launch
     expect "the download was interrupted"
+  '';
+
+  # Messages of the real Nix 2.35 and curl, shortened
+  wrapper-failure-answers = mkRuntimeCheck "wrapper-failure-answers" (packageApp { }) ''
+    # Usage: expect <messages, one per line> <cause> [<advice>]
+    expect() {
+      FAKE_ERROR="''${1//$'\n'/\\n}" launch
+      [ "$status" = 1 ] || fail "should exit with 1, got $status"
+      grep -q "Could not download fake: $2" stderr || fail "stderr should say: $2"
+      called "Could not download Fake: $2" || fail "notification should say: $2"
+      grep -q "''${3:-}" "$LOGS/fake.log" || fail "log should say: $3"
+      ! grep -q "keepDrv\|own binary cache" stderr || fail "wrong advice"
+    }
+    export FAKE_FAIL=1
+    missing="error: path '/x' is required, but there is no substituter that can build it"
+    failed="error: Cannot build '/x.drv'.
+           Reason: builder failed with exit code 1."
+    curl="       > curl: (22) The requested URL returned error:"
+    mirrors="       > error: cannot download app-1.3.deb from any mirror"
+    gone="a file that it needs is no longer on the server of its maker"
+    interrupted="the download was interrupted, or the server reported an error"
+
+    # The file of the maker is gone
+    for code in 404 410; do
+      expect "$failed
+    $curl $code
+    $mirrors" "$gone" "update"
+      expect "error:
+           … writing file '/x'
+
+           error: unable to download 'http://c/app-1.2.deb': HTTP error $code
+
+           response body:
+
+           x
+    $failed" "$gone"
+    done
+    # The first server never had it, and the second one has a problem
+    expect "$failed
+    $curl 404
+    $curl 503
+    $mirrors" "it could not be built"
+    # The second one delivered, and then something else went wrong
+    expect "$failed
+    $curl 404
+           > make: *** [all] Error 1" "it could not be built"
+    expect "$failed
+    $curl 404
+           > curl: (6) Could not resolve host: example.org
+    $mirrors" "no network connection to the server"
+    # A binary cache does not have a file that it offers
+    for file in nar/x.nar.xz nar/x.nar "nar/x.nar?hash=y" "nar/x.nar.zst?hash=y" x.narinfo; do
+      expect "error: unable to download 'http://c/$file': HTTP error 404
+    $failed" "$interrupted"
+    done
+
+    # The builder of Nix itself reports it in the log of the build
+    expect "$failed
+           > error: unable to download 'http://c/app-1.2.deb': HTTP error 404" "$gone"
+
+    # Any other build can fail with such words in its log
+    for words in "PASS: rejects a server whose certificate has expired" "SSL certificate problem" \
+      "PASS: returns HTTP error 404 for missing pages" "HTTP error 410" "HTTP error 401" \
+      "HTTP error 407" "HTTP error 429" "curl: (60) SSL certificate problem: certificate has expired"; do
+      expect "$failed
+           Last 2 log lines:
+           > $words
+           > FAIL: arithmetic" "it could not be built"
+    done
+    # The same from curl, if that is why the download failed
+    expect "$failed
+           > curl: (60) SSL certificate problem: certificate has expired
+    $mirrors" "the certificate of the server is not valid today"
+    expect "$failed
+           > curl: (60) SSL certificate problem: self-signed certificate
+    $mirrors" "something else seems to answer in place of the server"
+
+    # The file of the maker is another one
+    expect "error: hash mismatch in fixed-output derivation '/x.drv':
+             specified: sha256-A=
+                got:    sha256-B=" "a file that it needs is not the expected one. Usually its maker has replaced it" "log in first"
+
+    # A binary cache answers with an error
+    narinfo="unable to download 'https://c/x.narinfo': HTTP error"
+    expect "error: $narinfo 401" "the server wants a login" "netrc-file"
+    expect "error: unable to download 'https://api.github.com/repos/a/b/commits/HEAD': HTTP error 401" \
+      "the server wants a login" "access-tokens"
+    ! grep -q "netrc-file" stderr || fail "GitHub is no binary cache"
+    expect "error: unable to download 'https://example.org/x.deb': HTTP error 401" "the server wants a login"
+    ! grep -q "netrc-file\|access-tokens" stderr || fail "wrong advice"
+    expect "error: $narinfo 407" "the proxy of this network wants a login"
+    expect "error: $narinfo 429" "the server got too many requests" "Wait some minutes"
+    expect "error: $narinfo 503" "$interrupted"
+
+    # Something else answers. Nix only warns if it cannot use a cache.
+    page="something else seems to answer in place of the server"
+    expect "error: NAR info file 'x.narinfo' is corrupt: expecting ':' at line 1" "$page" "login page"
+    certificate="unable to download 'https://c/nix-cache-info': SSL peer certificate or SSH remote key was not OK (60) SSL certificate OpenSSL verify result:"
+    for kind in warning error; do
+      expect "$kind: $certificate self-signed certificate (18)
+    $missing" "$page" "login page"
+      expect "$kind: $certificate certificate has expired (10)
+    $missing" "the certificate of the server is not valid today" "It says $(date +%Y-%m-%d)"
+      expect "$kind: $certificate certificate is not yet valid (9)
+    $missing" "the certificate of the server is not valid today"
+    done
+    # A cache that does not matter for the build that failed
+    expect "warning: $certificate self-signed certificate (18)
+    $failed" "it could not be built"
   '';
 
   wrapper-failure-refused-exec = mkRuntimeCheck "wrapper-failure-refused-exec" (packageApp { }) ''
@@ -886,7 +2099,7 @@ in
 
     # Xfce replaces the text with the bar, so it only gets the text
     cp wrapper original
-    sed 's|_deferred_LAST_UPDATE)) -ge 2|_deferred_LAST_UPDATE)) -ge 0|' original > wrapper
+    sed 's|^_deferred_PROGRESS_PAUSE=2|_deferred_PROGRESS_PAUSE=0|' original > wrapper
     for desktop in GNOME XFCE; do
       uninstall
       XDG_CURRENT_DESKTOP=$desktop launch
@@ -910,6 +2123,123 @@ in
     uninstall
     FAKE_FAIL=1 launch
     grep -q "fake download failure" stderr || fail "error is hidden"
+  '';
+
+  # Every pause is longer than the limit, which is shortened to a second
+  wrapper-stall = mkRuntimeCheck "wrapper-stall" (packageApp { }) ''
+    sed 's|^_deferred_STALL_AFTER=30|_deferred_STALL_AFTER=1|; s|^_deferred_PROGRESS_PAUSE=2|_deferred_PROGRESS_PAUSE=9|' wrapper > impatient
+    cat impatient > wrapper
+    export FAKE_LOG="$PWD/log"
+    start='@nix {"action":"start","id":21,"type":100}'
+    # Usage: expected <bytes>, copied <bytes>
+    expected() { echo '@nix {"action":"result","fields":[100,'"$1"'],"id":1,"type":106}'; }
+    copied() { echo '@nix {"action":"result","fields":['"$1"',0,0,0],"id":21,"type":105}'; }
+    # The text of each notification after the size
+    texts() { sed -n 's/^notify-send .*(first run only)... | //p' "$CALLS" | grep -v "^Download size" || true; }
+    stall="No progress for 1 seconds, still trying. If this goes on, check your network."
+
+    # Said once, however long it lasts, and gone with the next bytes
+    { echo "$start"; expected 1000; copied 420; echo "pause 3.5"; copied 430; copied 440; } > log
+    launch
+    launched ""
+    [ "$(texts)" = "42% done. $stall
+    43% done, download size: 8.1 MiB" ] || fail "wrong texts: $(texts)"
+    [ "$(grep -c "No progress" stderr)" = 1 ] || fail "should say it once on stderr"
+    grep -F "No progress" "$CALLS" | grep -q -- "--urgency=low .*int:value:42 .*--replace-id=7" || fail "should be quiet"
+
+    # Nothing has arrived at all
+    uninstall
+    echo "pause 1.5" > log
+    launch
+    launched ""
+    [ "$(texts)" = "$stall" ] || fail "wrong texts: $(texts)"
+
+    # Slow is not stalled: bytes arrive, but the percentage stays the same
+    uninstall
+    { echo "$start"; expected 1000000000; for n in 1 2 3 4 5; do copied $((n * 20000)); echo "pause 0.6"; done; } > log
+    launch
+    launched ""
+    [ -z "$(texts)" ] || fail "wrong texts: $(texts)"
+    ! grep -q "No progress" stderr || fail "something is moving"
+
+    # The same percentage after the pause
+    uninstall
+    { echo "$start"; expected 100000000; copied 42000000; echo "pause 1.5"; copied 42300000; } > log
+    launch
+    launched ""
+    [ "$(texts | tail -n 1)" = "42% done, download size: 8.1 MiB" ] || fail "wrong texts: $(texts)"
+
+    # A build is silent for a good reason
+    uninstall
+    { echo '@nix {"action":"start","id":31,"type":105,"text":"building x.drv"}'; echo "pause 2.5"; } > log
+    launch
+    launched ""
+    [ "$(texts)" = "Nix is building it on this computer or gets files for that. This can take long." ] || fail "wrong texts: $(texts)"
+
+    # After the last build, a download can stand still again
+    uninstall
+    {
+      for id in 31 32; do echo '@nix {"action":"start","id":'$id',"type":105,"text":"building x.drv"}'; done
+      echo '@nix {"action":"stop","id":31}'
+      echo "$start"; expected 1000; copied 420; echo "pause 1.5"
+      echo '@nix {"action":"stop","id":32}'
+      copied 430; echo "pause 1.5"
+    } > log
+    launch
+    launched ""
+    [ "$(texts)" = "Nix is building it on this computer or gets files for that. This can take long.
+    43% done, download size: 8.1 MiB
+    43% done. $stall" ] || fail "wrong texts: $(texts)"
+
+    # The beginning of a line that arrives before the pause is not lost
+    uninstall
+    : > log
+    sed 's|^link() {|printf "warning: first " >\&2; sleep 1.5; echo "and second half" >\&2; &|' fakes/nix-store > halves
+    cp fakes/nix-store whole
+    cat halves > fakes/nix-store
+    launch
+    launched ""
+    cat whole > fakes/nix-store
+    grep -qx "warning: first and second half" stderr || fail "lost a part of a line"
+
+    # In a terminal, and stopped during the pause
+    uninstall
+    { echo "$start"; expected 1000; copied 420; echo "pause 1.5"; copied 430; } > log
+    launch_tty ""
+    tr '\r' '\n' < stdout | sed -n '/42% done. No progress/,$p' | grep -q "fake: 43%" || fail "the progress should go on"
+    uninstall
+    sed -i 's/^pause.*/pause 30/' log
+    : > "$CALLS"
+    ./wrapper > stdout 2> stderr &
+    wrapper=$!
+    for _ in $(seq 100); do called "No progress" && break; sleep 0.1; done
+    kill -TERM "$wrapper"
+    status=0
+    wait "$wrapper" || status=$?
+    [ "$status" = 143 ] && [ ! -s stdout ] || fail "stopped: exit status $status"
+
+    # Without awk nobody sees the progress, so nothing can be said about it
+    uninstall
+    echo "pause 1.5" > log
+    sed 's|command -v awk|false|' wrapper > wrapper2 && cat wrapper2 > wrapper
+    launch
+    launched ""
+    ! grep -q "No progress" stderr || fail "guessed"
+  '';
+
+  wrapper-stall-pname = mkRuntimeCheck "wrapper-stall-pname" (pnameApp { }) ''
+    sed 's|^_deferred_STALL_AFTER=30|_deferred_STALL_AFTER=1|' wrapper > impatient
+    cat impatient > wrapper
+    { head -n 1 fakes/nix; echo '[[ $* == *--dry-run* ]] || sleep 1.5'; tail -n +2 fakes/nix; } > tmp-fake
+    cat tmp-fake > fakes/nix
+    launch
+    launched ""
+    called "No progress for 1 seconds" || fail "should say so"
+    # Looking it up is no download
+    sed -i 's/ || sleep/ \&\& sleep/' fakes/nix
+    launch
+    launched ""
+    ! grep -q "No progress" stderr || fail "there is no download"
   '';
 
   # Launches in a terminal write no log
@@ -1013,7 +2343,7 @@ in
     [ "$(downloads)" = 0 ] || fail "downloaded without consent"
     launch
     launched ""
-    called "Download fake (8.1 MiB)?" || fail "should ask with the size"
+    called "Download Fake (8.1 MiB)?" || fail "should ask with the size"
   '';
 
   wrapper-confirm-pname =
@@ -1097,6 +2427,36 @@ in
       fails { confirmDownload = "maybe"; }
       && fails { notificationDetail = "none"; }
       && fails { minFreeSpaceMb = -1; }
+      && fails { updates = "later"; }
+      && fails { updatesMaxAge = 0; }
+      && fails { openAfterDownload = "never"; }
+      && fails { openAfterDownloadThreshold = -1; }
+      && fails { updatesMaxAge = "7 days"; }
+      && fails { keepFor = 0; }
+      && fails { keepFor = "60"; }
+      && fails { keepFor = "-1d"; }
+      && fails {
+        keepFor = "60d";
+        gcRoot = true;
+      }
+      && !fails {
+        keepFor = "8w";
+        updates = "background";
+        updatesMaxAge = "12h";
+      }
+      && deferredAppsLib.durationToHours "x" "8w" == 8 * 7 * 24
+      && deferredAppsLib.durationToHours "x" "12h" == 12
+      && deferredAppsLib.durationToHours "x" 60 == 60 * 24
+      && (packageApp { keepFor = "60d"; }).deferred.gcRoot
+      # By name, there is no version to wait for
+      && (pnameApp { updates = "background"; }).drvPath == (pnameApp { }).drvPath
+      && !fails { openAfterDownload = "ask"; }
+      # A terminal program has no window
+      &&
+        (packageApp {
+          cliOnly = true;
+          openAfterDownload = "ask";
+        }).drvPath == (packageApp { cliOnly = true; }).drvPath
       && !fails {
         confirmDownload = "ask";
         notificationDetail = "generic";

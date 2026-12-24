@@ -1,8 +1,8 @@
 # Options
 
-The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. The experimental ones are on their own pages: [`flatnix.*`](flatnix.md), and [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md), which only the NixOS module has.
+The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. Some experimental ones are on their own pages: [`flatnix.*`](flatnix.md), and, only for NixOS, [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md) and [`paths` and `pathSettings.*`](deferred-folders.md) (v0.4.0).
 
-The latest release is v0.3.0. Options marked **v0.4.0** need the next release, which is not out yet; until then they are in the [development branch](../README.md#v030-and-v040).
+The latest release is v0.3.0. Options marked **v0.4.0** need the next release, which is not out yet; until then they are in the [development branch](../README.md#v030-and-v040). Those described as **experimental** can still change.
 
 - [All options](#all-options)
 - [`packages` or `apps`](#packages-or-apps)
@@ -14,6 +14,9 @@ The latest release is v0.3.0. Options marked **v0.4.0** need the next release, w
 - [Icons](#icons)
 - [Notifications](#notifications)
 - [Garbage collection](#garbage-collection)
+- [Keep apps as long as you use them](#keep-apps-as-long-as-you-use-them)
+- [Updates in the background](#updates-in-the-background)
+- [A question before the app opens](#a-question-before-the-app-opens)
 - [Terminal commands](#terminal-commands)
 - [What the modules change](#what-the-modules-change)
 
@@ -31,6 +34,11 @@ The latest release is v0.3.0. Options marked **v0.4.0** need the next release, w
 | `flakeRef` | str | `"nixpkgs"` | | Flake that `apps` and `cliApps` are taken from at launch |
 | `allowUnfree` | bool | `false` | | Allow unfree packages in `apps` and `cliApps`; they then run with `--impure` |
 | `gcRoot` | bool | `false` | | Protect downloaded packages from [garbage collection](#garbage-collection) |
+| `keepFor` | null, int or str | `null` | v0.4.0 | Experimental: [protect apps until you have not used them](#keep-apps-as-long-as-you-use-them) for this long: a number of days, or `"12h"`, `"60d"`, `"8w"` |
+| `updates` | `"wait"` or `"background"` | `"wait"` | v0.4.0 | Experimental: wait for an update, or [start the old version and download it behind](#updates-in-the-background) |
+| `updatesMaxAge` | int or str | `7` | v0.4.0 | Experimental: how long an old version may still start, written like `keepFor` |
+| `openAfterDownload` | `"always"` or `"ask"` | `"always"` | v0.4.0 | Experimental: after a long download, open the app or [ask first](#a-question-before-the-app-opens) |
+| `openAfterDownloadThreshold` | int, 0 or more | `45` | v0.4.0 | Experimental: seconds after which a download is long |
 | `keepDrv` | bool | `false` | v0.4.0 | Keep what is needed to [build packages that no cache has](#packages-that-no-cache-has) |
 | `offline` | bool | `false` | v0.4.0 | [Never download](#when-an-app-may-be-downloaded) on launch |
 | `confirmDownload` | `"never"` or `"ask"` | `"never"` | v0.4.0 | [Ask](#when-an-app-may-be-downloaded) before each download |
@@ -52,7 +60,7 @@ For each `extraApps.<name>`:
 |--------|------|---------|-------|-------------|
 | `package` | null or package | `null` | | Package to defer; if `null`, the one from the list the app is in, or else `<name>` is looked up as in `apps` |
 | `exe` | null or str | `null` | | File name of the program in the package's `bin` directory; if `null`, the package's `meta.mainProgram`, or else [the package name](#terminal-commands) |
-| `desktopName` | null or str | `null` | | Name in the launcher; by default from the package's [desktop entry](#desktop-entries), or made from the package name, such as "Obs Studio" or "Gimp" |
+| `desktopName` | null or str | `null` | | Name in the launcher and, with v0.4.0, in notifications; by default from the package's [desktop entry](#desktop-entries), or made from the package name, such as "Obs Studio" or "Gimp" |
 | `description` | null or str | `null` | | Description in the launcher |
 | `icon` | null, str or path | `null` | | Icon name, or path of an image; v0.3.0 takes absolute paths as strings only |
 | `categories` | list of str | `[ "Utility" ]`; v0.3.0: `[ "Application" ]` | | Menu categories; if not set, those of the package's [desktop entry](#desktop-entries) if known |
@@ -67,7 +75,7 @@ For each `extraApps.<name>`:
 | `allowUnfree` | null or bool | `null` | | Overrides the global `allowUnfree`; ignored with `package` |
 | `gcRoot` | null or bool | `null` | | Overrides the global `gcRoot` |
 
-These override the global option of the same name for one app, and `null` (default) means no override. All need v0.4.0: `keepDrv`, `offline`, `confirmDownload`, `preDownloadCheck` (`""` for no check), `minFreeSpaceMb`, `showNotification`, `notificationTitle`, `notificationBody`, `notificationDetail`.
+These override the global option of the same name for one app, and `null` (default) means no override. All need v0.4.0: `keepDrv`, `offline`, `confirmDownload`, `preDownloadCheck` (`""` for no check), `minFreeSpaceMb`, `showNotification`, `notificationTitle`, `notificationBody`, `notificationDetail`. Also v0.4.0, and experimental: `keepFor`, `updates`, `updatesMaxAge`, `openAfterDownload`, `openAfterDownloadThreshold`.
 
 ## `packages` or `apps`
 
@@ -83,7 +91,9 @@ Use `packages` unless you have a reason not to.
 | Unfree packages | `nixpkgs.config.allowUnfree`, checked at evaluation | `programs.deferredApps.allowUnfree`, uses `--impure` |
 | Needs `nix-command` and `flakes` enabled at launch | no | with v0.3.0 |
 | Download notification | only when it downloads | only when it downloads or the lookup is slow; v0.3.0: every launch, unless `gcRoot` is on and the root exists |
-| Works with `keepDrv`, `preload` | yes | no |
+| Works with `keepDrv`, `preload`, `updates` | yes | no |
+
+Either defer an app or install it normally, not both: the installed one is used. With v0.4.0, the rebuild warns about that, also if an option such as `programs.firefox.enable` installs it. The Home Manager module only looks at `home.packages`, not at what NixOS installs. Left out are apps in `preload`, and `extraApps` entries that are a second app on purpose: with `flakeRef`, with `createTerminalCommand = false`, or with a `package` under another name.
 
 Basic use of `apps`:
 
@@ -142,7 +152,7 @@ programs.deferredApps = {
 };
 ```
 
-If an app is also in `apps`, `packages`, `cliApps` or `cliPackages`, the `extraApps` entry of the same name changes only what it sets. For packages, that is the package's `pname`. With v0.3.0 this works for `apps` only: there, list a package either in `packages` or in `extraApps`, otherwise both create the same command and evaluation stops.
+If an app is also in `apps`, `packages`, `cliApps` or `cliPackages`, the `extraApps` entry of the same name changes only what it sets. For packages, that is the package's `pname`, which can differ from the attribute: for `pkgs.pinta` it is `Pinta`. If an entry only looks like a listed app, the rebuild warns, or stops if it does not work. With v0.3.0 this works for `apps` only: there, list a package either in `packages` or in `extraApps`, otherwise both create the same command and evaluation stops.
 
 `exe` is always looked up in the `bin` directory of the package. With v0.4.0 that is the output called `bin` if the package has one, with v0.3.0 the default output. An absolute path does not work. For a program in another output, pass that output as the package: `dig = { package = pkgs.bind.dnsutils; exe = "dig"; };`.
 
@@ -267,9 +277,9 @@ Wrappers from `cliPackages` and `cliApps` do not need the theme.
 
 ## Notifications
 
-When a download starts, a notification says "Starting {app}..." and "Downloading application (first run only)...". `{app}` becomes the app's name. With v0.4.0:
+When a download starts, a notification says "Starting {app}..." and "Downloading application (first run only)...". `{app}` becomes the app's name. With v0.3.0 this is the name in your configuration, for example `obs-studio`. With v0.4.0 it is the name in the menu, `Obs Studio`, which you can change with [`desktopName`](#desktop-entries); terminal, logs and commands keep `obs-studio`. Also with v0.4.0:
 
-- The same notification then shows the size and the progress, and says when the app is ready.
+- The same notification then shows the size and the progress, and says when the app is ready. After 30 seconds without progress it says that, too, or that Nix is building the app on your computer.
 - If a launch fails, a notification names the reason and the log file.
 - `notificationTitle` and `notificationBody` change the text, and `showNotification = false` turns all notifications off, also those about failures.
 - `notificationDetail = "generic"` leaves out the name and icon of the app, for example because others can see your screen. Logs, the Nix store and network traffic still show it.
@@ -278,7 +288,7 @@ With v0.3.0 there is only the first notification. With `apps` it appears on ever
 
 The modules always add `libnotify`, which provides `notify-send`. If the command is missing, the wrapper skips the notification.
 
-Download notifications have low urgency, and no option changes that. GNOME Shell shows no popup for these, only an entry in the notification list. KDE Plasma shows a popup unless you turned that off for low-priority notifications. Notifications about failures have normal urgency. We read this in the source of GNOME Shell 51.1 and Plasma and have not tested it on either desktop.
+GNOME Shell shows no popup for notifications with low urgency, only an entry in the notification list. KDE Plasma shows a popup unless you turned that off for low-priority notifications. So the first notification of a download has normal urgency, like those about failures. The updates with the size and the progress have low urgency, and so has everything about a download that you start in a terminal. The notification of v0.3.0 has low urgency. We read this in the source of GNOME Shell 51.1 and Plasma and have not tested it on either desktop, also not if the popup stays on the screen when its text changes.
 
 ## Garbage collection
 
@@ -297,6 +307,110 @@ nix-collect-garbage
 ```
 
 The next launch creates a new link.
+
+## Keep apps as long as you use them
+
+Needs v0.4.0, experimental. `gcRoot` keeps an app forever, and without it every garbage collection removes the app. `keepFor` is in between: it protects a downloaded app until you have not started it for the given time.
+
+```nix
+programs.deferredApps = {
+  enable = true;
+  packages = with pkgs; [ blender gimp krita ];
+  keepFor = "60d";                  # hours, days or weeks: "12h", "60d", "8w"; or a number of days
+  extraApps.gimp.gcRoot = true;     # keep this one forever
+  extraApps.krita.gcRoot = false;   # do not protect this one
+};
+```
+
+- It uses the same link as [`gcRoot`](#garbage-collection). Every launch sets the date of that link to now. There is no other record of when you use an app. `deferred-apps fetch` renews it too, and `deferred-apps status` shows how long an app is still protected.
+- A systemd user timer, `deferred-apps-keep-for` (with Home Manager `deferred-apps-keep-for-home`), looks once a day, and a few minutes after you log in. It removes links that are older than the limit. It only touches links into the Nix store with the names of your apps with `keepFor`, in that one directory.
+- When you turn `keepFor` on, the time starts at the first run of the timer, not at the date of an older link.
+- That does not free space by itself. The next garbage collection does, for example the one from `nix.gc.automatic`.
+- The time counts from the last *start*. An app that has been open for longer than that keeps running, but Nix may remove parts of it that it has not loaded yet.
+- `gcRoot = true` and `keepFor` contradict each other, so setting both globally, or both for the same app, stops the evaluation. If an app sets one of them, that wins over both global settings.
+- When you remove an app from your configuration, the timer no longer looks after its link. `deferred-apps clean --stale` removes it.
+- It has no effect for users who download with [`systemFetch`](selinux.md): their apps are only protected with `gcRoot = true`. The rebuild warns about it.
+- On NixOS, the timer looks below `$XDG_DATA_HOME` only if the systemd user session knows that variable, and otherwise in `~/.local/share`. If it looks in the wrong place, apps stay protected.
+
+## Updates in the background
+
+Needs v0.4.0, experimental, and only for `packages`, `cliPackages` and `extraApps.<name>.package`; for apps given by name it has no effect. After an update of your system, the next launch of an app normally waits until the new version is downloaded. With `updates = "background"` the version that you used last starts at once, and the new one is downloaded behind it:
+
+```nix
+programs.deferredApps = {
+  enable = true;
+  packages = with pkgs; [ libreoffice blender firefox ];
+  updates = "background";
+  keepFor = "60d";                      # or the old version is gone after a garbage collection
+  extraApps.firefox.updates = "wait";   # see below
+};
+```
+
+**A notification says so** before the old version starts, and names both versions:
+
+> **Old version opened: Libreoffice 26.8.2**<br>
+> The update to 26.8.3 is downloading. It opens next time.
+
+The size and the progress are added to this text. At the end comes a new notification, one of these:
+
+> **Libreoffice 26.8.3 is ready**<br>
+> Close and open it again to use it.
+
+> **The update of Libreoffice could not be downloaded**<br>
+> You are still using 26.8.2. Could not download Libreoffice: no network connection to the server.
+
+After a failure, the next launch says "The update to 26.8.3 is downloading again. The last attempt failed:" and the reason. In a terminal, the first message is also printed before the app starts. If only something else in the package changed, it says "An update with the same version number is downloading". If the download of another version is still running, the wanted one follows at a later start, and the notification says that. With `notificationDetail = "generic"` the name and the versions are left out.
+
+These notifications have normal urgency, so that GNOME shows them as a popup; only the progress is quiet. If there is no terminal and a notification cannot be sent, because `notify-send` is missing, nobody answers it or `showNotification` is off, the old version does **not** start and the launch waits. This includes a desktop that was started from a text console without a notification service.
+
+**The launcher cannot know whether you see the notification.** "Do not disturb" hides it, and then nothing on the screen says that the version is old. If you work like that, leave `updates` on `"wait"`, or look at `deferred-apps status`.
+
+**Leave browsers and mail programs on `"wait"`.** They open content from strangers, and the update may close a security hole.
+
+When the launch waits for the download as with `"wait"`:
+
+- The old version is gone, for example after a garbage collection, or you have not started the app since you turned the option on.
+- The update has been missing for longer than `updatesMaxAge`, 7 days by default, counted from the first launch after the update. A newer update does not start this time again. **From then on, the app does not start without a network**, although the old version is still there: the notification says "Updating Libreoffice before it opens" and since when the update has been missing. For a longer time offline, set `updatesMaxAge` higher, for example `"8w"`.
+- You went back to an older system generation. The newer version does not start in its place. (One case is not recognised: the older build has the same version number, and you have never started it.)
+- `confirmDownload = "ask"`: you are asked first, then it waits.
+
+If offline mode is on or `preDownloadCheck` fails, nothing is downloaded, and the old version starts with a message that says so. If `minFreeSpaceMb` forbids the download, a notification follows.
+
+Closing the app or the terminal does not stop the download; logging out can. Then the next launch starts it again. `deferred-apps status` shows which version is in use, for how long the update has been missing, and if the last download failed. For all this, the launcher keeps the last versions and the time of the first launch after an update in `~/.local/state/deferred-apps/updates/`. With `keepFor` or `gcRoot`, both versions are protected until the new one has started, so they take up space together.
+
+Not supported in [flatnix's recipe mode](flatnix.md), which stops with an error. We have tested this with small programs in a virtual machine, not yet on a real desktop.
+
+## A question before the app opens
+
+Needs v0.4.0, experimental. A large app can take minutes to download, and you do something else meanwhile. Then its window opens and can take your keyboard in the middle of a sentence. With `openAfterDownload = "ask"`, a notification tells you instead:
+
+```nix
+programs.deferredApps = {
+  enable = true;
+  packages = with pkgs; [ libreoffice blender ];
+  openAfterDownload = "ask";
+  openAfterDownloadThreshold = 45;                  # seconds, this is the default
+  extraApps.blender.openAfterDownload = "always";   # open this one right away
+};
+```
+
+> **Libreoffice is ready**<br>
+> Open it when it suits you.<br>
+> [Open]
+
+**Open**, or a click on the text, starts the app with the files you opened it with. If the desktop supports it, the window comes to the front.
+
+If you close the notification, or do nothing for 30 minutes, the app does not start. After the 30 minutes, a notification without a button takes the place of the question. The app is downloaded, so your next click opens it at once. A new click while the notification is there does the same and removes the notification. Then only what you clicked last is opened.
+
+The app still opens by itself:
+
+- if no more than `openAfterDownloadThreshold` seconds have passed since your click, or since you agreed to the download with `confirmDownload = "ask"`
+- if it was started in a terminal, and always if it is in `cliPackages` or `cliApps`
+- if the desktop has no buttons in notifications, or `showNotification` is off
+
+The launcher only asks after a download that it had to wait for. While the question is open, garbage collection does not remove the app, also without `gcRoot`.
+
+The notification has normal urgency. In GNOME it moves to the notification list after some seconds, and the button still works there. "Do not disturb" hides it. We read this in the source of GNOME Shell and Plasma, and tested the launcher with the real `notify-send` and a simulated desktop, not on a real one. [flatnix's recipe mode](flatnix.md) does not support this option and stops with an error.
 
 ## Terminal commands
 
@@ -319,4 +433,5 @@ These also get launcher entries. With v0.4.0, `cliOnly = true` leaves those out.
 |---|---|---|
 | Wrappers, `libnotify`, `preload` apps, the optional theme and command go to | `environment.systemPackages` | `home.packages` |
 | Also sets | `environment.pathsToLink` for applications, icons and `/share/deferred-apps` | links to the [manifests](cli.md#how-it-finds-apps) below `xdg.dataFile`, only with `home-manager.useUserPackages` |
+| With `keepFor` (v0.4.0) | the systemd user timer and service `deferred-apps-keep-for`, for all users | `deferred-apps-keep-for-home`, for you |
 | `GTK_ICON_THEME` (v0.3.0 only, with `iconTheme.enable`) | in `environment.variables` | in `home.sessionVariables` |

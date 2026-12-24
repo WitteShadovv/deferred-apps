@@ -13,9 +13,9 @@ Next to a GNOME-like set of packages, installing Blender adds a 709 MB download.
 
 **The first launch waits for the whole download and needs a network.** v0.3.0 shows no progress meanwhile, v0.4.0 does. After an update to the app or a garbage collection, you wait again. Install the apps you use every week the normal way.
 
-<img src="docs/media/demo.webp" width="880" alt="Screen recording of an Xfce desktop. A terminal shows that the store path of Pinta does not exist. Pinta is started from the application menu, a notification shows the download size of 38.1 MiB and the progress in percent, and its window opens after 12 seconds. Pinta is closed and started again, and the window opens after 1 second.">
+<img src="docs/media/demo.webp" width="880" alt="Screen recording of an Xfce desktop on NixOS. Eight apps are added to a list and the system is rebuilt. All eight are in the application menu, and none is downloaded. Pinta is opened from the menu, a notification shows the download size of 38.1 MiB and the progress in percent, and its window opens after 10.4 seconds. Closed and opened again, it takes 2.0 seconds. At the end, only Pinta is downloaded.">
 
-*Real speed, uncut, recorded in a virtual machine with the code that becomes v0.4.0. The first launch of Pinta took 12 seconds including the download, the second one 1 second without a download. Only 40 MB (38.1 MiB) had to be downloaded, because the desktop already had most of the libraries; from an empty Nix store it would be about 304 MB. This is the fastest of seven recordings, the slowest first launch took 44 seconds. v0.3.0 shows neither size nor progress. [About the recording](docs/media/README.md#about-the-current-recording)*
+*Recorded in a virtual machine with the code that becomes v0.4.0, and edited: the wait for the rebuild is cut out, and faster parts are labelled. The clock shows real seconds, on a connection limited to 50 Mbit/s. Only 40 MB (38.1 MiB) had to be downloaded, because the desktop already had most of the libraries; from an empty Nix store it would be about 304 MB. v0.3.0 shows neither size nor progress. [How it was made, and all timings](docs/media/README.md)*
 
 What a rebuild downloads, for three apps:
 
@@ -78,7 +78,7 @@ If your flake uses `outputs = inputs:` or `outputs = { ... }@inputs:`, skip step
 Run `sudo nixos-rebuild switch --flake .#myhost`, then open GIMP from your launcher or type `gimp` in a terminal. It is the smallest of the three: the window opens after a download of 107 to 306 MB.
 
 > [!IMPORTANT]
-> - **The first launch waits for the whole download.** v0.3.0 only sends one notification, without size or progress, and a terminal shows nothing; v0.4.0 shows both. The notification has low priority. According to their source code, KDE Plasma shows it as a popup by default, but GNOME only puts it in the notification list, so it can look as if nothing happens ([not tested on either](docs/options.md#notifications)).
+> - **The first launch waits for the whole download.** v0.3.0 only sends one notification, without size or progress, and a terminal shows nothing; v0.4.0 shows both. According to its source code, GNOME shows no popup for the notification of v0.3.0, only an entry in the notification list, so it can look as if nothing happens. With v0.4.0 it should be a popup ([not tested on GNOME](docs/options.md#notifications)).
 > - **If your caches do not have the package yet, Nix builds it on your machine instead**, which can take long for a large app.
 > - **Spotify, Discord, Steam and VS Code are unfree** and not in the public binary cache. They need extra settings and are built on your machine at first launch: read [Unfree apps](#unfree-apps) first.
 
@@ -137,13 +137,15 @@ To look at a launcher script first, [build one for a small package](docs/faq-and
 - **The app needs system integration.** Man pages, shell completions, D-Bus services, udev rules and systemd units are not installed. Apps with their own NixOS module, such as `programs.steam`, are not replaced by this.
 - **You want a rebuild to prove that everything works.** A package that fails to download or build now fails when you open it. With v0.3.0, you see no error message when you start it from a launcher.
 
+To see what deferring would free on your computer, run `nix run github:WitteShadovv/deferred-apps/development#savings`. It changes nothing. Experimental, and not released yet; see [What would I save?](docs/cli.md#what-would-i-save)
+
 This is a small project with one maintainer. The automated tests check evaluation and the generated files on x86_64 and aarch64. On x86_64, a virtual machine also downloads and launches small test programs. No test launches a real desktop app. The full list is in [Limits](docs/limits.md). [FAQ and trust](docs/faq-and-trust.md) says what runs on your machine, what is verified and how to remove everything.
 
 ## How it works
 
 <img src="docs/images/flow.svg" width="880" alt="Diagram. 1. Rebuild: installs a small wrapper with launcher entry, icon and terminal command; the app is not downloaded. 2. First launch: Nix downloads or builds the app, then it starts; this needs a network. 3. Later launches: the app starts from the Nix store without a download. After garbage collection or an update, the next launch downloads again.">
 
-1. **Rebuild.** Nix evaluates your packages as usual, but only builds a small wrapper for each: 41 to 48 KB for the three apps above with v0.4.0, 8 to 15 KB with v0.3.0. The wrapper stores the package's exact store path as plain text, so the package does not become a dependency of your system. Evaluation takes as much work as installing the apps normally.
+1. **Rebuild.** Nix evaluates your packages as usual, but only builds a small wrapper for each: 50 to 57 KB for the three apps above with v0.4.0, 8 to 15 KB with v0.3.0. The wrapper stores the package's exact store path as plain text, so the package does not become a dependency of your system. Evaluation takes as much work as installing the apps normally.
 2. **First launch.** The wrapper runs `nix-store -r` on that path, which fetches it from your binary caches. If no cache has it, Nix builds it locally.
 3. **Later launches.** The wrapper checks that the path exists and starts the app. This added roughly 10 to 20 ms per launch on a busy machine, with v0.3.0 5 to 10 ms.
 
@@ -166,7 +168,7 @@ Deferred Apps takes a list of packages from your own nixpkgs and generates the m
 
 ### Home Manager
 
-Import `deferred-apps.homeManagerModules.default` instead of the NixOS module; the options are the same, except [two for restricted users](docs/selinux.md) that only NixOS has. Complete flakes: [standalone](docs/home-manager.md#standalone), [as a NixOS module](docs/home-manager.md#as-a-nixos-module).
+Import `deferred-apps.homeManagerModules.default` instead of the NixOS module; the options are the same, except those for [restricted users](docs/selinux.md) and [folders](docs/deferred-folders.md), which only NixOS has. Complete flakes: [standalone](docs/home-manager.md#standalone), [as a NixOS module](docs/home-manager.md#as-a-nixos-module).
 
 ### Unfree apps
 
@@ -185,7 +187,7 @@ Allow them in nixpkgs, as you would for a normal install. Without this, evaluati
 }
 ```
 
-With standalone Home Manager, pass `pkgs = import nixpkgs { system = "x86_64-linux"; config.allowUnfree = true; };` instead. With Home Manager as a NixOS module, put `nixpkgs.config.allowUnfree = true;` and `home-manager.useGlobalPkgs = true;` in the NixOS configuration, not in `home-manager.users.<name>`. Only `programs.deferredApps` goes there.
+This works in the NixOS module and in standalone Home Manager. With Home Manager as a NixOS module, put `nixpkgs.config.allowUnfree = true;` and `home-manager.useGlobalPkgs = true;` in the NixOS configuration, not in `home-manager.users.<name>`. Only `programs.deferredApps` goes there.
 
 cache.nixos.org has no builds of Spotify, Discord, Steam or VS Code. Unless you use another cache that does, the first launch downloads the vendor's files and builds the package on your machine. That needs the package's build recipe (its `.drv` file), which **garbage collection may delete and which is missing on a machine that got its system from another one**. The launch then fails. With v0.4.0, `keepDrv = true` [keeps the recipe](docs/options.md#packages-that-no-cache-has). [How to recover](docs/limits.md#unfree-and-custom-packages-can-lose-their-build-recipe).
 
@@ -272,9 +274,19 @@ in {
 
 </details>
 
+### Experimental in v0.4.0
+
+**Not released yet, and new:** these have been tested in virtual machines and with stand-ins, not in daily use, and can still change. The options are off by default.
+
+- [`updates = "background"`](docs/options.md#updates-in-the-background): after an update, the version you have starts at once and the new one downloads behind it. A notification says so; if it cannot be sent, the launch waits.
+- [`keepFor = "60d"`](docs/options.md#keep-apps-as-long-as-you-use-them): garbage collection spares an app until you have not opened it for that long.
+- [`openAfterDownload = "ask"`](docs/options.md#a-question-before-the-app-opens): after a long download, a notification with an Open button instead of a window that opens by itself.
+- [`paths`](docs/deferred-folders.md), NixOS only: folders that download themselves when a program reads them, for LaTeX, JDKs or SDKs. Downloads and updates of folders are silent.
+- [`deferred-apps rescue`](docs/cli.md#one-app-stops-the-rebuild) builds your system once without the one app that fails. For `savings`, see [Is it for you?](#is-it-for-you)
+
 ## Reference
 
-- [Options](docs/options.md): all options except the experimental ones, `packages` or `apps`, per-app settings, file associations, rules for downloads, another nixpkgs, icons, notifications, garbage collection
+- [Options](docs/options.md): all options except those for flatnix, restricted users and folders, `packages` or `apps`, per-app settings, file associations, rules for downloads, another nixpkgs, icons, notifications, garbage collection
 - [Home Manager](docs/home-manager.md): complete flakes
 - [The `deferred-apps` command](docs/cli.md) (v0.4.0): see, fetch and clean up deferred apps
 - [Library and flake outputs](docs/library.md): build wrappers without the module
@@ -283,6 +295,7 @@ in {
 - [FAQ and trust](docs/faq-and-trust.md): what runs, what is downloaded and verified, how to remove it
 - [Templates](templates/README.md) and [examples](examples/README.md): files to start from
 - Experimental, v0.4.0: [flatnix sandbox](docs/flatnix.md), [users who may not use Nix](docs/selinux.md)
+- Experimental, v0.4.0: [background updates, `keepFor`, folders that download themselves and more](#experimental-in-v040)
 - [Measurements](docs/measurements.md): the numbers on this page and how to repeat them
 
 ## FAQ
@@ -300,7 +313,7 @@ nix-store -r "$(sed -n 's/^ *\(_deferred_\)\{0,1\}OUT_PATH="\(.*\)"$/\2/p' "$(co
 The app stays in the store until the next garbage collection. For apps no cache has, [build them instead](docs/limits.md#unfree-and-custom-packages-can-lose-their-build-recipe).
 
 **NixOS module or Home Manager module?**
-The NixOS module adds the apps for all users, the Home Manager module for one user and without root access. The wrappers are the same, and so are the options, except those for [restricted users](docs/selinux.md).
+The NixOS module adds the apps for all users, the Home Manager module for one user and without root access. The wrappers are the same, and so are the options, except those for [restricted users](docs/selinux.md) and [folders](docs/deferred-folders.md).
 
 **A clicked entry does nothing. What now?**
 It may still be downloading, which is easy to miss, above all with v0.3.0. Otherwise see [When a launch fails](docs/limits.md#when-a-launch-fails).

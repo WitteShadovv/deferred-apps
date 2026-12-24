@@ -61,6 +61,174 @@ in
     };
 
   # ===========================================================================
+  # EXPERIMENTAL: KEEPFOR AND UPDATES
+  # ===========================================================================
+
+  # The timer is only there if an app needs it, and its script removes nothing but
+  # old links of the apps with keepFor
+  module-keep-for =
+    let
+      units = apps: (evalNixos apps).config.systemd.user;
+      on = units {
+        keepFor = "60d";
+        packages = [ pkgs.hello ];
+        apps = [ "tree" ];
+        extraApps = {
+          cowsay.keepFor = "12h";
+          jq.gcRoot = true;
+          # Has the name of a second output of tree
+          tree-2 = {
+            package = pkgs.tree;
+            exe = "tree-2";
+            gcRoot = false;
+          };
+        };
+      };
+      name = "deferred-apps-keep-for";
+    in
+    assert
+      !(units {
+        packages = [ pkgs.hello ];
+        gcRoot = true;
+      }).services
+        ? ${name};
+    assert on.timers.${name}.wantedBy == [ "timers.target" ];
+    assert on.timers.${name}.timerConfig ? OnUnitActiveSec;
+    pkgs.runCommand "check-module-keep-for" { } ''
+      fail() { echo "FAIL: $1"; ls -l --time-style=+%F "$roots"; exit 1; }
+      export HOME="$PWD/home"
+      unset XDG_DATA_HOME
+      roots="$HOME/.local/share/deferred-apps/gcroots"
+      script=${on.services.${name}.serviceConfig.ExecStart}
+      "$script" || fail "should not mind that there is no directory"
+
+      mkdir -p "$roots/.download-hello-abcdef" outside
+      make() {
+        ln -sfn "/nix/store/00000000000000000000000000000000-$1" "$roots/$1"
+        touch -h -d "$2 ago" "$roots/$1"
+      }
+      make hello "61 days"
+      make hello-2 "61 days"
+      make tree "59 days"
+      make tree-2 "61 days"
+      make tree-3 "61 days"
+      make cowsay "13 hours"
+      make cowsay-2 "11 hours"
+      # gcRoot = true, and an app that is not in the configuration
+      make jq "900 days"
+      make other "900 days"
+      # An update that was downloaded behind the app
+      make tree-update "61 days"
+      mv "$roots/tree-update" "$roots/.update-tree"
+
+      # The links can be from the time before keepFor, when no launch renewed their
+      # date. So the time starts now.
+      cp -a "$roots" before
+      "$script" > log
+      [ ! -s log ] || fail "removed links that it sees for the first time"
+      [ -z "$(find "$roots" -name "hello*" -mmin +60)" ] || fail "should start the time"
+      [ -n "$(find "$roots" -name jq -mmin +60)" ] || fail "changed the date of another app"
+      # Only an app that is new in the list
+      cp -a before/. "$roots"
+      sed -i '/^hello-2$/d' "$roots/../keep-for"
+      "$script" > log
+      [ -L "$roots/hello-2" ] && [ ! -L "$roots/hello" ] || fail "should look at each name"
+      cp -a before/. "$roots"
+      "$script" > log
+      [ ! -L "$roots/.update-tree" ] || fail "keeps an old update"
+      left=$(cd "$roots" && echo *)
+      [ "$left" = "cowsay-2 jq other tree tree-2" ] || fail "left: $left"
+      grep -q hello log || fail "should say what it removed"
+
+      # Something else with the name of an app
+      ln -sfn "$PWD/outside" "$roots/hello"
+      touch -h -d "900 days ago" "$roots/hello"
+      echo text > "$roots/cowsay"
+      touch -d "900 days ago" "$roots/cowsay"
+      "$script" > log
+      [ -L "$roots/hello" ] && [ -f "$roots/cowsay" ] && [ -d outside ] || fail "removed a foreign file"
+
+      # Another data directory
+      mkdir -p data/deferred-apps
+      mv "$roots" data/deferred-apps/gcroots
+      roots="$PWD/data/deferred-apps/gcroots"
+      cp "$HOME/.local/share/deferred-apps/keep-for" data/deferred-apps/
+      make hello "61 days"
+      XDG_DATA_HOME="$PWD/data" "$script" > log
+      [ ! -L "$roots/hello" ] || fail "does not follow XDG_DATA_HOME"
+      touch $out
+    '';
+
+  # An option that cannot work as expected says so at the rebuild
+  module-updates-warnings =
+    let
+      warnings =
+        apps:
+        lib.filter (lib.hasInfix ''updates = "background"'')
+          (evalNixos ({ packages = [ pkgs.hello ]; } // apps)).config.warnings;
+      background = {
+        updates = "background";
+      };
+      mentions = text: list: lib.length list == 1 && lib.hasInfix text (lib.head list);
+    in
+    mkCheck "module-updates-warnings" (
+      warnings { } == [ ]
+      && warnings background == [ ]
+      && warnings { showNotification = false; } == [ ]
+      && mentions "off for: hello" (warnings (background // { showNotification = false; }))
+      && mentions "off for: hello" (
+        warnings (background // { extraApps.hello.showNotification = false; })
+      )
+      && mentions ''confirmDownload = "ask": hello'' (
+        warnings (background // { confirmDownload = "ask"; })
+      )
+      # The option means nothing for an app by name
+      &&
+        warnings (
+          background
+          // {
+            packages = [ ];
+            apps = [ "hello" ];
+            showNotification = false;
+          }
+        ) == [ ]
+    );
+
+  # On NixOS, an app can also be installed for a user or by an option
+  module-installed-twice =
+    let
+      warnings =
+        installed:
+        lib.filter (lib.hasInfix "also installed normally")
+          (evalModule {
+            imports = [ installed ];
+            programs.deferredApps = {
+              enable = true;
+              packages = [
+                pkgs.hello
+                pkgs.git
+              ];
+            };
+          }).config.warnings;
+      mentions = text: list: lib.length list == 1 && lib.hasInfix "\n  - ${text}\n" (lib.head list);
+    in
+    mkCheck "module-installed-twice" (
+      warnings { } == [ ]
+      && mentions "hello (${pkgs.hello.name})" (warnings {
+        environment.systemPackages = [ pkgs.hello ];
+      })
+      && mentions "hello (${pkgs.hello.name})" (warnings {
+        users.users.alice = {
+          isNormalUser = true;
+          packages = [ pkgs.hello ];
+        };
+      })
+      && mentions "git (${pkgs.git.name})" (warnings {
+        programs.git.enable = true;
+      })
+    );
+
+  # ===========================================================================
   # EXTRA APPS TESTS
   # ===========================================================================
 
