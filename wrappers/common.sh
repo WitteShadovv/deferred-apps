@@ -346,6 +346,9 @@ close_files() {
 #
 # Numbers in the JSON: activity 100 copies a store path and 105 builds one.
 # Result 105 is the progress of an activity, result 106 the expected total.
+#
+# Text from a server must not control the terminal, so `clean` removes control characters,
+# also U+0080 to U+009F in UTF-8.
 # shellcheck disable=SC2016
 _deferred_NIX_LOG_FILTER='
   function number(key,    rest) {
@@ -372,8 +375,6 @@ _deferred_NIX_LOG_FILTER='
     }
     return result
   }
-  # Text from a server must not control the terminal. The second kind are the characters
-  # U+0080 to U+009F in UTF-8.
   function clean(line) {
     gsub(/[\001-\010\013-\037\177]/, "", line)
     gsub(/\302[\200-\237]/, "", line)
