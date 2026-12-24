@@ -476,6 +476,13 @@ class Nix:
         return missing
 
     def closure(self, paths):
+    def pending_builds(self, drv_path):
+        """The recipes that a build of this one would still run."""
+        result = self.run("nix", "build", "--no-link", "--dry-run", f"{drv_path}^out")
+        if result.returncode != 0:
+            raise CliError(f"nix failed: {error_summary(result.stderr)}")
+        return {match[0] for match in DRV_RE.finditer(result.stderr)}
+
         return set(self.query("-qR", *paths))
 
     def sizes(self, paths):
@@ -1923,7 +1930,7 @@ class Configuration:
             f'{self.flake}#{KINDS[kind]}."{self.name}"',
             "--apply",
             f'machine: let result = ({function}) {{ kind = "{kind}"; {arguments} }} machine; '
-            "in { inherit (result) build; packages = result.packages or [ ]; }",
+            "in { inherit (result) build original; packages = result.packages or [ ]; }",
         )
         if result.returncode != 0:
             return None, result.stderr or ""
@@ -1957,7 +1964,7 @@ class Configuration:
             f"{self.flake} has no NixOS or Home Manager configuration '{self.name}'"
         )
 
-    def without(self, drv_path):
+    def without(self, drv_path, build_drv):
         """The recipe of the same configuration with a launcher for a package."""
         source = f"{RESCUE_DIR}/source"
         result = self.nix.run("nix", "hash", "path", source)
@@ -2009,17 +2016,19 @@ def find_failures(nix, messages):
 def failure_reason(failure):
     """At most the reason and the last lines of the log."""
     reasons = [line for line in failure.details if line.startswith("Reason:")]
+        # The build before can have taken hours
+        if value["original"] != build_drv:
+            raise CliError(
+                "the configuration has changed in the meantime. Start rescue again."
+            )
     log = [line for line in failure.details if line.startswith(">") and line != ">"]
     return [*(reasons or failure.details)[:1], *log[-3:]]
 
 
-def needed_directly_by(nix, drv_path, build_drv):
-    """Names of what uses a recipe within a build."""
+def needed_directly_by(nix, drv_path, pending):
+    """Names of the recipes in `pending` that use this one."""
     users = set(nix.query("-q", "--referrers", drv_path)) - {drv_path}
-    names = {
-        path_name(path).removesuffix(".drv")
-        for path in users & nix.closure([build_drv])
-    }
+    names = {path_name(path).removesuffix(".drv") for path in users & pending}
     return ", ".join(sorted(names)[:3]) or "the configuration itself"
 
 
@@ -2031,10 +2040,10 @@ def find_replaceable(nix, failures, value):
         found = {
             item["drvPath"]: item
             for item in value["packages"]
-            if item["drvPath"] in affected
+            if item["drvPath"] in affected & pending
         }
         if not found:
-            user = needed_directly_by(nix, failure.drv_path, value["build"])
+            user = needed_directly_by(nix, failure.drv_path, pending)
             raise CliError(
                 f"{failure.name} is not part of an installed app, it is needed by {user}. "
                 "A launcher cannot replace that."
@@ -2062,6 +2071,9 @@ def cmd_rescue(args):
     nix = Nix()
     configuration = Configuration(nix, args.flake, args.impure)
     say(f"Evaluating {configuration.name}")
+    # Not everything that refers to a recipe needs it: with keepDrv, a launcher is
+    # built and only contains the recipe of its app
+    pending = nix.pending_builds(value["build"])
     sys.stdout.flush()
     value = configuration.describe()
     say("Building it, to find what fails")
@@ -2082,14 +2094,15 @@ def cmd_rescue(args):
             say(f"  {line}")
     sys.stdout.flush()
     app = find_replaceable(nix, failures, value)
-    rescued = configuration.without(app["drvPath"])
-    remaining = nix.closure([rescued]) & {failure.drv_path for failure in failures}
+    rescued = configuration.without(app["drvPath"], value["build"])
+    pending = nix.pending_builds(rescued)
+    remaining = pending & {failure.drv_path for failure in failures}
     if remaining:
         needed = app["drvPath"]
-        if needed not in nix.closure([rescued]):
+        if needed not in pending:
             needed = min(remaining)
         raise CliError(
-            f"{app['name']} is also needed by {needed_directly_by(nix, needed, rescued)}, "
+            f"{app['name']} is also needed by {needed_directly_by(nix, needed, pending)}, "
             "so the build would still fail with a launcher."
         )
 
