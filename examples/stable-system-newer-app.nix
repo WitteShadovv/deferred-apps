@@ -26,7 +26,6 @@ in
 {
   programs.deferredApps = {
     enable = true;
-    iconTheme.enable = false;
     packages = [
       unstable.blender # exactly the version in your flake.lock
       pkgs.gimp # from the stable release

@@ -1,10 +1,8 @@
 # Options
 
-The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. Some experimental ones are on their own pages: [`flatnix.*`](flatnix.md), and, only for NixOS, [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md) and [`paths` and `pathSettings.*`](deferred-folders.md) (v0.4.0).
+The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. Some experimental ones are on their own pages: [`flatnix.*`](flatnix.md), and, only for NixOS, [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md), [`paths` and `pathSettings.*`](deferred-folders.md) (v0.4.0) and [`keepCompressed`](#compressed-copies) (v0.4.0).
 
-The latest release is v0.3.0. Options marked **v0.4.0** need the next release, which is not out yet; until then they are in the [development branch](../README.md#v030-and-v040). Those described as **experimental** can still change.
-
-With v0.3.0, also set `iconTheme.enable = false` unless you want [the full icon theme](#icons), which adds about 1 GB. The examples on this page leave it out, because it is the default in v0.4.0.
+The latest release is v0.4.0. Options marked **v0.4.0** do not exist in [v0.3.0](../README.md#v030-and-v040). Those described as **experimental** can still change.
 
 - [All options](#all-options)
 - [`packages` or `apps`](#packages-or-apps)
@@ -17,6 +15,7 @@ With v0.3.0, also set `iconTheme.enable = false` unless you want [the full icon 
 - [Notifications](#notifications)
 - [Garbage collection](#garbage-collection)
 - [Keep apps as long as you use them](#keep-apps-as-long-as-you-use-them)
+- [Compressed copies](#compressed-copies)
 - [Updates in the background](#updates-in-the-background)
 - [A question before the app opens](#a-question-before-the-app-opens)
 - [Terminal commands](#terminal-commands)
@@ -38,11 +37,12 @@ With v0.3.0, also set `iconTheme.enable = false` unless you want [the full icon 
 | `allowUnfree` | bool | `false` | | Allow unfree packages in `apps` and `cliApps`; they then run with `--impure` |
 | `gcRoot` | bool | `false` | | Protect downloaded packages from [garbage collection](#garbage-collection) |
 | `keepFor` | null, int or str | `null` | v0.4.0 | Experimental: [protect apps until you have not used them](#keep-apps-as-long-as-you-use-them) for this long: a number of days, or `"12h"`, `"60d"`, `"8w"` |
+| `keepCompressed` | list of str | `[ ]` | v0.4.0, NixOS | Experimental: names of apps to keep on disk as [compressed copies](#compressed-copies), so that they start without a network; not for apps given by name only |
 | `updates` | `"wait"` or `"background"` | `"wait"` | v0.4.0 | Experimental: wait for an update, or [start the old version and download it behind](#updates-in-the-background) |
 | `updatesMaxAge` | int or str | `7` | v0.4.0 | Experimental: how long an old version may still start, written like `keepFor` |
 | `openAfterDownload` | `"always"` or `"ask"` | `"always"` | v0.4.0 | Experimental: after a long download, open the app or [ask first](#a-question-before-the-app-opens) |
 | `keepDrv` | bool | `false` | v0.4.0 | Keep what is needed to [build packages that no cache has](#packages-that-no-cache-has) |
-| `confirmDownload` | `"never"` or `"ask"` | `"never"` | v0.4.0 | [Ask](#when-an-app-may-be-downloaded) before each download |
+| `confirmDownload` | `"never"`, `"ask"` or `"metered"` | `"never"` | v0.4.0 | [Ask](#when-an-app-may-be-downloaded) before each download, or (experimental) only on a metered connection |
 | `minFreeSpaceMb` | int, 0 or more | `0` | v0.4.0 | MiB that must [stay free](#when-an-app-may-be-downloaded) after a download; `0` turns this off |
 | `showNotification` | bool | `true` | v0.4.0 | Show [notifications](#notifications) about downloads and failures |
 | `notificationDetail` | `"full"` or `"generic"` | `"full"` | v0.4.0 | `"generic"` leaves the app's name and icon out of notifications and dialogs |
@@ -92,7 +92,7 @@ Use `packages` unless you have a reason not to.
 | Download notification | only when it downloads | only when it downloads or the lookup is slow; v0.3.0: every launch, unless `gcRoot` is on and the root exists |
 | Works with `keepDrv`, `updates` | yes | no |
 
-Either defer an app or install it normally, not both: the installed one is used. With v0.4.0, the rebuild warns about that, also if an option such as `programs.firefox.enable` installs it. The Home Manager module only looks at `home.packages`, not at what NixOS installs. Left out are `extraApps` entries that are a second app on purpose: with `flakeRef`, with `createTerminalCommand = false`, or with a `package` under another name.
+Either defer an app or install it normally, not both: the installed one is used. The rebuild warns about that, also if an option such as `programs.firefox.enable` installs it. The Home Manager module only looks at `home.packages`, not at what NixOS installs. Left out are `extraApps` entries that are a second app on purpose: with `flakeRef`, with `createTerminalCommand = false`, or with a `package` under another name.
 
 Basic use of `apps`:
 
@@ -123,7 +123,7 @@ programs.deferredApps = {
 };
 ```
 
-Without a network, v0.4.0 uses the version of the flake that Nix has cached. The automated tests only check this with a simulated Nix; we have not tried it on a real system.
+Without a network, it uses the version of the flake that Nix has cached. The automated tests only check this with a simulated Nix; we have not tried it on a real system.
 
 ## Per-app settings
 
@@ -151,7 +151,7 @@ programs.deferredApps = {
 };
 ```
 
-If an app is also in `apps`, `packages`, `cliApps` or `cliPackages`, the `extraApps` entry of the same name changes only what it sets. For packages, that is the package's `pname`, which can differ from the attribute: for `pkgs.pinta` it is `Pinta`. If an entry only looks like a listed app, the rebuild warns, or stops if it does not work. With v0.3.0 this works for `apps` only: there, list a package either in `packages` or in `extraApps`, otherwise both create the same command and evaluation stops.
+If an app is also in `apps`, `packages`, `cliApps` or `cliPackages`, the `extraApps` entry of the same name changes only what it sets. For packages, that is the package's `pname`, which can differ from the attribute: for `pkgs.pinta` it is `Pinta`. If an entry only looks like a listed app, the rebuild warns, or stops if it does not work. With v0.3.0 this works for `apps` only: there, list a package either in `packages` or in `extraApps`. Otherwise it gets two launchers, and evaluation stops if both create the same command.
 
 `exe` is always looked up in the `bin` directory of the package. With v0.4.0 that is the output called `bin` if the package has one, with v0.3.0 the default output. An absolute path does not work. For a program in another output, pass that output as the package: `dig = { package = pkgs.bind.dnsutils; exe = "dig"; };`.
 
@@ -197,18 +197,31 @@ programs.deferredApps = {
   enable = true;
   packages = with pkgs; [ blender obs-studio gimp ];
 
-  confirmDownload = "ask";
+  confirmDownload = "metered";
   minFreeSpaceMb = 2048;
   extraApps.gimp.confirmDownload = "never";  # download this one without a question
 };
 ```
 
 - **`confirmDownload = "ask"`** asks first and names the size: in the terminal, or in a dialog if you started the app from the desktop. The dialog needs `zenity` or `kdialog`, which you have to install yourself. Without them the app is not downloaded.
+- **`confirmDownload = "metered"`** (experimental) asks the same question only if the connection is metered, such as a phone hotspot, and otherwise downloads without a question. See [below](#ask-only-on-a-metered-connection).
 - **`minFreeSpaceMb`** refuses a download that would leave less free space, in MiB, where the Nix store is. How much a build needs is not known, so for apps that are built on your machine, such as Spotify and Discord, only the space that is free before the build counts.
 
-To find out the size, `confirmDownload` and `minFreeSpaceMb` contact your binary caches before you agree.
+To find out the size, `confirmDownload` and `minFreeSpaceMb` contact your binary caches before you agree. An app given by name is looked up before the question, too, which can download its flake.
 
 To forbid downloads for a single launch or session, set the environment variable `DEFERRED_APPS_OFFLINE=1`. If an app must work offline, install it normally, or download it ahead of time with [`deferred-apps fetch`](cli.md).
+
+### Ask only on a metered connection
+
+Needs v0.4.0, experimental. With `confirmDownload = "metered"`, the launcher asks NetworkManager, through `busctl` from systemd, if the connection is metered. "Yes" and "yes, guessed" count.
+
+- **It often guesses, and can be wrong.** If it does not notice your hotspot, the app is downloaded without a question. You can tell it, for example with `nmcli connection modify "My phone" connection.metered yes`.
+- Without NetworkManager, without `busctl`, or if there is no answer within 2 seconds, the connection counts as not metered.
+- The launcher looks once, before the download. It does not notice if you change to a hotspot meanwhile.
+- With [`updates = "background"`](#updates-in-the-background), an update is not downloaded over a metered connection. The old version starts, and its notification says why. When the update has been missing for longer than `updatesMaxAge`, the launch asks you.
+- `deferred-apps fetch` does not ask.
+
+We have tested this with a stand-in for `busctl`, not on a real hotspot.
 
 ## Packages that no cache has
 
@@ -273,18 +286,36 @@ Wrappers from `cliPackages` and `cliApps` do not need the theme.
 
 ## Notifications
 
-When a download starts, a notification says "Starting {app}..." and "Downloading application (first run only)...". `{app}` becomes the app's name. With v0.3.0 this is the name in your configuration, for example `obs-studio`. With v0.4.0 it is the name in the menu, `Obs Studio`, which you can change with [`desktopName`](#desktop-entries); terminal, logs and commands keep `obs-studio`. Also with v0.4.0:
+When a download starts, a notification says "Starting {app}..." and "Downloading application (first run only)...". `{app}` becomes the app's name. That is the name in the menu, such as `Obs Studio`, which you can change with [`desktopName`](#desktop-entries); terminal, logs and commands keep `obs-studio`. Then:
 
 - The same notification then shows the size and the progress, and says when the app is ready. After 30 seconds without progress it says that, too, or that Nix is building the app on your computer.
 - If a launch fails, a notification names the reason and the log file.
 - `showNotification = false` turns all notifications off, also those about failures.
 - `notificationDetail = "generic"` leaves out the name and icon of the app, for example because others can see your screen. Logs, the Nix store and network traffic still show it.
 
-With v0.3.0 there is only the first notification. With `apps` it appears on every launch, so its text is not accurate there.
+v0.3.0 only has the first notification, and for `apps` it appears on every launch.
+
+### A second click, and stopping a download
+
+Needs v0.4.0. If you click the entry in the menu again while the app is downloading, no second copy starts. You get a notification instead:
+
+> **Still downloading: Obs Studio**<br>
+> 42% done. It opens by itself when it is ready.<br>
+> [Stop]
+
+With [`openAfterDownload = "ask"`](#a-question-before-the-app-opens), it says that the app opens or a notification asks you. If the launcher still waits for your answer to `confirmDownload`, it says that. If only [an update in the background](#updates-in-the-background) is downloading and the old version is gone, your click waits and opens the app. It does the same if the download was started with arguments that may not open a window, such as `blender --version`.
+
+**Stop** ends the download. No window opens, and starts that were waiting for this download end too. What Nix had finished stays until the next garbage collection. The next click starts the download again. Without the button, for example because your desktop does not show it, use [`deferred-apps stop NAME`](cli.md#stop-a-download).
+
+This is only for a click without a file or a link. If you open a file, use a command, or start the app in a terminal, the start waits for the download, and then opens a window of its own. The same is true if the download is for another version, from before a rebuild. [flatnix's recipe mode](flatnix.md) does not have any of this.
+
+We have tested this with the real `notify-send` and a simulated desktop, not on a real one.
+
+### Details
 
 The modules always add `libnotify`, which provides `notify-send`. If the command is missing, the wrapper skips the notification.
 
-GNOME Shell shows no popup for notifications with low urgency, only an entry in the notification list. KDE Plasma shows a popup unless you turned that off for low-priority notifications. So the first notification of a download has normal urgency, like those about failures. The updates with the size and the progress have low urgency, and so has everything about a download that you start in a terminal. The notification of v0.3.0 has low urgency. We read this in the source of GNOME Shell 51.1 and Plasma and have not tested it on either desktop, also not if the popup stays on the screen when its text changes.
+GNOME Shell shows no popup for notifications with low urgency, only an entry in the notification list. KDE Plasma shows a popup unless you turned that off for low-priority notifications. So the first notification of a download has normal urgency, like those about failures. The updates with the size and the progress have low urgency, and so has everything about a download that you start in a terminal. We read this in the source of GNOME Shell 51.1 and Plasma and have not tested it on either desktop, also not if the popup stays on the screen when its text changes.
 
 ## Garbage collection
 
@@ -293,9 +324,9 @@ By default nothing protects a downloaded app from `nix-collect-garbage`. The nex
 With `gcRoot = true`, the first launch creates a link in `~/.local/share/deferred-apps/gcroots/` (or below `$XDG_DATA_HOME` if you set it) that protects the package. Two things to know:
 
 - **Nothing removes the links for you** when you remove an app from your configuration.
-- **With v0.3.0, `packages` do not update the link.** After an update it still points to the old version: the old version keeps using disk space, and the new one is not protected. The download notification for the new version is skipped too. v0.4.0 replaces the link at the next launch of the app.
+- **With v0.3.0, `packages` do not update the link.** After an update it still points to the old version: the old version keeps using disk space, and the new one is not protected. The download notification for the new version is skipped too. Since v0.4.0, the next launch of the app replaces the link.
 
-With v0.4.0, `deferred-apps clean --stale` removes the links that have no use any more; see [the command](cli.md#free-space). To clear all of them with any version:
+`deferred-apps clean --stale` removes the links that have no use any more; see [the command](cli.md#free-space). To clear all of them with any version:
 
 ```bash
 rm -rf ~/.local/share/deferred-apps/gcroots/
@@ -327,6 +358,57 @@ programs.deferredApps = {
 - When you remove an app from your configuration, the timer no longer looks after its link. `deferred-apps clean --stale` removes it.
 - It has no effect for users who download with [`systemFetch`](selinux.md): their apps are only protected with `gcRoot = true`. The rebuild warns about it.
 - On NixOS, the timer looks below `$XDG_DATA_HOME` only if the systemd user session knows that variable, and otherwise in `~/.local/share`. If it looks in the wrong place, apps stay protected.
+
+## Compressed copies
+
+Needs v0.4.0 and NixOS. Experimental: automated tests run it in a virtual machine with small test programs, and nobody has used it on a real desktop yet. **Only useful for an app that you rarely open but may need without a network.** Otherwise, defer it as usual or install it normally: once you open the app, you have both copies until the next garbage collection.
+
+```nix
+programs.deferredApps = {
+  enable = true;
+  packages = with pkgs; [ gimp blender ];
+  keepCompressed = [ "gimp" ];
+};
+```
+
+After the rebuild, a service downloads the archives of the app, as your binary cache has them, and does not unpack them. The first launch unpacks them, without a network. After a garbage collection, the next launch unpacks them again.
+
+On a system that already had a desktop and many apps, this took:
+
+| | Compressed copy | Installed normally | First launch: unpacking |
+|---|--:|--:|--:|
+| GIMP 3.2.8 | 99 MB | 438 MB | 3 s |
+| LibreOffice 26.8.3.1 | 350 MB | 1,804 MB | 16 to 22 s |
+
+See [how we measured](measurements.md#compressed-copies).
+
+**When it does not save space:**
+
+- **While the app is unpacked**, you have the normal size and the copy. So this only helps if you collect garbage regularly, for example with `nix.gc.automatic`, and rarely open the app. With `gcRoot = true` or `keepFor`, the app stays unpacked and the copy is mostly wasted.
+- **On a file system that compresses**, such as btrfs or ZFS, a normal installation is smaller too. We estimate 174 MB instead of 438 MB for GIMP with zstd on btrfs.
+- An app that you open often should be installed normally.
+
+**What it does not work for:**
+
+- apps by name only (`apps`, `cliApps`): the rebuild stops with an error
+- packages that no binary cache has, such as most unfree ones and those you changed, and packages without a signature that your system trusts. The service says so, and the app is downloaded or built at the first launch as usual.
+- binary caches with other addresses than `https://`, `http://` and `file://`, for example `s3://`
+- Home Manager. The service needs its own system user, so the option only exists in the NixOS module and for the apps listed there.
+- [flatnix's recipe mode](flatnix.md): the rebuild stops with an error
+- users who download with [`systemFetch`](selinux.md): that service does not use the copies
+
+**Good to know:**
+
+- The rebuild does not wait for the download. `systemctl status deferred-apps-compressed` shows how far it is, and `deferred-apps status` which copies are ready. Without a network, the service tries again after 15 seconds and then less often, at least every 15 minutes. It continues interrupted downloads. If a file arrives damaged three times, it gives up on that app. It tries again after the next rebuild or start of the computer, at the weekly check, and after a launch that could not unpack a copy. Until it is done, a launch downloads as usual.
+- It downloads as soon as there is a network, also over a metered connection. `confirmDownload` and `DEFERRED_APPS_OFFLINE` are about downloads by launches, so they stop neither the service nor the unpacking. `minFreeSpaceMb` counts for both.
+- Paths that your system contains anyway are not stored again. A GC root keeps them until the service has adapted the copies to a new system, so an old library can stay a little longer after an update.
+- An update of the app is downloaded after the rebuild, also if you never open it. The copy of the old version is deleted when the new one is complete, or when the service gives up on the new one, because no binary cache has it undamaged and with a trusted signature. After a rollback, the copy of the older version is downloaded again.
+- The service runs as the system user `deferred-apps-compressed`, not as root. This user is added to those that may connect to the Nix daemon. It also gets a copy of the netrc file with the passwords for private binary caches (`nix.settings.netrc-file`, by default `/etc/nix/netrc`), if there is one.
+- The service reads all copies about once a week, and soon after a launch could not unpack one, but at most every ten minutes. Damaged ones are downloaded again. For this, every user can write to the FIFO `/run/deferred-apps-compressed-check`. It stores nothing, and what is written is not used.
+- The copies are in `/var/lib/deferred-apps-compressed`. Only root and that system user can change them, and Nix checks the signatures when it unpacks. Launchers and the Nix daemon use a read-only view of them, `/run/deferred-apps-compressed`, so that the daemon, which runs as root, cannot be made to write there or to follow links. This needs Linux 5.14 or later. `nix.settings.trusted-substituters` gets this view, so that every user may unpack from it. Nix does not use it by itself.
+- Removing a name deletes its copy at the next switch. Remove all names before you remove the module or set `enable = false`. Otherwise delete `/var/lib/deferred-apps-compressed` yourself.
+
+If you only need an app for one trip, `deferred-apps fetch gimp` is simpler. It takes the normal space, and only until the next garbage collection unless you set `gcRoot = true` or `keepFor`.
 
 ## Updates in the background
 
@@ -368,11 +450,11 @@ When the launch waits for the download as with `"wait"`:
 - The old version is gone, for example after a garbage collection, or you have not started the app since you turned the option on.
 - The update has been missing for longer than `updatesMaxAge`, 7 days by default, counted from the first launch after the update. A newer update does not start this time again. **From then on, the app does not start without a network**, although the old version is still there: the notification says "Updating Libreoffice before it opens" and since when the update has been missing. For a longer time offline, set `updatesMaxAge` higher, for example `"8w"`.
 - You went back to an older system generation. The newer version does not start in its place. (One case is not recognised: the older build has the same version number, and you have never started it.)
-- `confirmDownload = "ask"`: you are asked first, then it waits.
+- `confirmDownload = "ask"`: you are asked first, then it waits. `"metered"` does not do that, see the next paragraph.
 
-With `DEFERRED_APPS_OFFLINE=1`, nothing is downloaded, and the old version starts with a message that says so. If `minFreeSpaceMb` forbids the download, a notification follows.
+With `DEFERRED_APPS_OFFLINE=1`, or if `confirmDownload` is `"metered"` and the connection is, nothing is downloaded, and the old version starts with a message that says so. If `minFreeSpaceMb` forbids the download, a notification follows.
 
-Closing the app or the terminal does not stop the download; logging out can. Then the next launch starts it again. `deferred-apps status` shows which version is in use, for how long the update has been missing, and if the last download failed. For all this, the launcher keeps the last versions and the time of the first launch after an update in `~/.local/state/deferred-apps/updates/`. With `keepFor` or `gcRoot`, both versions are protected until the new one has started, so they take up space together.
+Closing the app or the terminal does not stop the download; [`deferred-apps stop NAME`](cli.md#stop-a-download) does, and logging out can. Then the next launch starts it again. `deferred-apps status` shows which version is in use, for how long the update has been missing, and if the last download failed. For all this, the launcher keeps the last versions and the time of the first launch after an update in `~/.local/state/deferred-apps/updates/`. With `keepFor` or `gcRoot`, both versions are protected until the new one has started, so they take up space together.
 
 Not supported in [flatnix's recipe mode](flatnix.md), which stops with an error. We have tested this with small programs in a virtual machine, not yet on a real desktop.
 
@@ -399,7 +481,7 @@ If you close the notification, or do nothing for 30 minutes, the app does not st
 
 The app still opens by itself:
 
-- if no more than 45 seconds have passed since your click, or since you agreed to the download with `confirmDownload = "ask"`
+- if no more than 45 seconds have passed since your click, or since you agreed to the download (`confirmDownload`)
 - if it was started in a terminal, and always if it is in `cliPackages` or `cliApps`
 - if the desktop has no buttons in notifications, or `showNotification` is off
 
@@ -409,9 +491,9 @@ The notification has normal urgency. In GNOME it moves to the notification list 
 
 ## Terminal commands
 
-The command is the program's name in lower case: `obs-studio` gives `obs`. With v0.4.0, a name with capital letters also works as it is, such as `Telegram`. If two apps would create the same command, evaluation stops with an error that names them; set `createTerminalCommand = false` for one of them. If a package is also installed in the normal way, v0.4.0 lets that one win over its wrapper.
+The command is the program's name in lower case: `obs-studio` gives `obs`. A name with capital letters also works as it is, such as `Telegram`. If two apps would create the same command, evaluation stops with an error that names them; set `createTerminalCommand = false` for one of them. If a package is also installed in the normal way, that one wins over its wrapper.
 
-Each package gets one command. The name comes from the package's `meta.mainProgram`; if that is not set, the package name is used, which can be wrong. Nothing warns you during the rebuild, and the launch fails after the download. v0.4.0 then lists the programs that the package has; v0.3.0 only says "No such file or directory". `android-tools` is such a package: it contains `adb` and `fastboot`, but no program called `android-tools`. Name the programs you want instead of listing the package in `packages`:
+Each package gets one command. The name comes from the package's `meta.mainProgram`; if that is not set, the package name is used, which can be wrong. Nothing warns you during the rebuild, and the launch fails after the download. The error then lists the programs that the package has. `android-tools` is such a package: it contains `adb` and `fastboot`, but no program called `android-tools`. Name the programs you want instead of listing the package in `packages`:
 
 ```nix
 programs.deferredApps.extraApps = {
@@ -420,7 +502,7 @@ programs.deferredApps.extraApps = {
 };
 ```
 
-These also get launcher entries. With v0.4.0, `cliOnly = true` leaves those out.
+These also get launcher entries. `cliOnly = true` leaves those out.
 
 ## Use an app elsewhere in the configuration
 
@@ -572,4 +654,5 @@ Add `self` to the arguments of `outputs`, then run `nix build .#my-deferred-apps
 | Also sets | `environment.pathsToLink` for applications, icons and `/share/deferred-apps` | links to the [manifests](cli.md#how-it-finds-apps) below `xdg.dataFile`, only with `home-manager.useUserPackages` |
 | Can be built, but is not part of the system (v0.4.0) | [`system.build.deferredApps`](#build-all-apps-at-once) | |
 | With `keepFor` (v0.4.0) | the systemd user timer and service `deferred-apps-keep-for`, for all users | `deferred-apps-keep-for-home`, for you |
+| With `keepCompressed` (v0.4.0) | the systemd service, timer and socket `deferred-apps-compressed`, the mount `/run/deferred-apps-compressed`, a system user and group with the same name, which `extra-allowed-users` lets use the Nix daemon, and `nix.settings.trusted-substituters` | not available |
 | `GTK_ICON_THEME` (v0.3.0 only, with `iconTheme.enable`) | in `environment.variables` | in `home.sessionVariables` |

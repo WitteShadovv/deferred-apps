@@ -34,6 +34,6 @@ Note that `nix run nixpkgs#...` can start another version than your configuratio
 
 ## Versions
 
-The latest release is v0.3.0. v0.4.0 is [not released yet](README.md#v030-and-v040); its code is in the `development` branch. Please say which version you use.
+The latest release is v0.4.0. Please say which version you use.
 
 Older releases get no fixes, so please try the latest one before you report a bug. If you can, try the development branch too: the problem may be fixed there.

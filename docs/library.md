@@ -2,7 +2,7 @@
 
 You can build wrappers without the module, for example to put them in a package list of your own.
 
-This page describes v0.4.0, which is [not released yet](../README.md#v030-and-v040). Parts that v0.3.0 does not have are marked.
+This page describes v0.4.0. Parts that v0.3.0 does not have are marked.
 
 ## Flake outputs
 

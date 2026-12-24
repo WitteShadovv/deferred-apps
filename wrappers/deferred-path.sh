@@ -125,12 +125,17 @@ refresh() {
 # The kernel cannot freeze a program that waits for a folder, and without that the
 # computer does not sleep
 stop_downloads() {
-  local unit units try
+  local unit units try quiet=5
   # The next access can cancel the stop of a service. That one then ends by itself,
-  # because of SLEEPING.
+  # because of SLEEPING. A program that got an error may read the next file or folder
+  # right away, so wait until nothing has started for half a second.
   for ((try = 0; try < 50; try++)); do
     mapfile -t units < <(systemctl list-units --plain --no-legend --state=activating 'deferred-path-*.service')
-    [[ "${#units[@]}" -gt 0 ]] || return 0
+    if [[ "${#units[@]}" -gt 0 ]]; then
+      quiet=0
+    elif [[ "$((quiet++))" -ge 5 ]]; then
+      return 0
+    fi
     for unit in "${units[@]%% *}"; do
       echo "stopping $unit before the computer sleeps, waiting programs get an error" >&2
       systemctl stop "$unit" || true

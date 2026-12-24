@@ -23,6 +23,7 @@
 #   cli-savings  - "deferred-apps savings", on a small made-up profile
 #   cli-rescue   - "deferred-apps rescue", on made-up configurations and real NixOS ones
 #   deferred-paths - Folders that download themselves
+#   keep-compressed - Compressed copies of apps
 #   templates    - Files in ./templates and ./examples
 #
 # Not covered by `nix flake check`: launches on a running system, see the VM tests in
@@ -95,6 +96,7 @@ let
   };
   flatnixTests = import ./flatnix-recipe.nix { inherit pkgs lib helpers; };
   systemFetchTests = import ./system-fetch.nix { inherit pkgs lib helpers; };
+  keepCompressedTests = import ./keep-compressed.nix { inherit pkgs lib helpers; };
   deferredPathsTests = import ./deferred-paths.nix { inherit pkgs lib helpers; };
   templateTests = import ./templates.nix {
     inherit
@@ -132,4 +134,5 @@ in
 // flatnixTests
 // systemFetchTests
 // deferredPathsTests
+// keepCompressedTests
 // templateTests

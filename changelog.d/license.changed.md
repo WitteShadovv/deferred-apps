@@ -1,1 +1,0 @@
-- The license is now GPL-3.0-or-later instead of AGPL-3.0.

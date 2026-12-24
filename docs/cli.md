@@ -1,8 +1,7 @@
 # The `deferred-apps` command
 
 An optional command that shows which deferred apps are downloaded, downloads them
-ahead of time, and helps to free space again. It needs v0.4.0, which is
-[not released yet](../README.md#v030-and-v040).
+ahead of time, and helps to free space again. It needs v0.4.0.
 
 ```console
 $ deferred-apps status
@@ -17,13 +16,17 @@ Together 36.3 MiB. Sizes include dependencies, which can be shared.
 package. Everything else is removed by the next garbage collection, unless something
 else on your system uses it.
 
-The experimental options of v0.4.0 add these states:
+The experimental options add these states:
 
 | State | Meaning |
 |-------|---------|
 | `downloaded, protected for 43 more days` | [`keepFor`](options.md#keep-apps-as-long-as-you-use-them): the time that is left if you do not start the app |
 | `1.0 in use, update to 2.0 is downloading` | [`updates = "background"`](options.md#updates-in-the-background): the version you used last is still there, and starts until the update is |
 | `1.0 in use, update to 2.0 missing for 3 days, the last download failed` | The same, but nothing is downloading it now. The next launch tries again. |
+
+Apps in [`keepCompressed`](options.md#compressed-copies) also show `compressed copy
+ready` or `compressed copy missing`. The size in the table is that of the unpacked
+app, without the copy.
 
 [Folders that download themselves](deferred-folders.md) (v0.4.0, NixOS) have a table
 of their own, unless you give names of apps:
@@ -45,7 +48,7 @@ Set `programs.deferredApps.cli.enable = true`, in NixOS or Home Manager. To try 
 without changing your configuration:
 
 ```console
-$ nix run github:WitteShadovv/deferred-apps/development#deferred-apps -- status
+$ nix run github:WitteShadovv/deferred-apps#deferred-apps -- status
 ```
 
 ## Commands
@@ -56,7 +59,8 @@ $ nix run github:WitteShadovv/deferred-apps/development#deferred-apps -- status
 | `size [NAME...\|--all] [--json]` | Download size, asked from your binary caches. Downloads no package. | yes |
 | `savings [NAME...] [--json]` | What deferring your installed apps would free. Needs v0.4.0. | no, unless `--check-cache` |
 | `fetch NAME...\|--all` | Downloads apps now, for example before a trip. Creates the GC root of apps with `gcRoot = true` or `keepFor`. | yes |
-| `clean NAME...\|--stale\|--all` | Removes GC root links. | no |
+| `stop NAME...\|--all` | Stops downloads that were started by opening an app. Needs v0.4.0. | no |
+| `clean NAME...\|--stale\|--all` | Removes GC root links. Does not touch compressed copies. | no |
 | `rescue FLAKE#NAME` | Builds your system without the one app that fails to build. Needs v0.4.0. | yes |
 | `doctor [--json]` | Looks for problems with Nix, the manifests and the GC roots. | no, unless `--online` |
 | `doctor NAME... [--json]` | Says why an app is not in the menu, and why its last start from the menu failed. Needs v0.4.0. | no |
@@ -100,7 +104,7 @@ you use Deferred Apps. It does not need the module, root or a configuration. The
 output looks like this, with made-up numbers:
 
 ```console
-$ nix run github:WitteShadovv/deferred-apps/development#savings
+$ nix run github:WitteShadovv/deferred-apps#savings
 NAME        WOULD FREE  ADVICE
 blender     1.1 GiB     defer if you rarely open it
 obs-studio  350.0 MiB   defer if you rarely open it
@@ -134,6 +138,28 @@ the configuration for the large apps, to copy. For other apps, give their names:
   found there.
 - **Apps from a module** such as `programs.firefox`: turn that module off, too.
 - The first `nix run` downloads this flake's nixpkgs and a small Python.
+
+### Stop a download
+
+`stop` ends the download of an app that you have opened, like the Stop button that
+[a second click](options.md#a-second-click-and-stopping-a-download) shows:
+
+```console
+$ deferred-apps stop blender
+blender: stopped
+```
+
+The app does not open, and starts that were waiting for this download end too. An
+update that downloads [in the background](options.md#updates-in-the-background) is
+stopped as well, and the next start of the app tries it again. If nothing is
+downloading, `stop` says so and succeeds. `--all` stops all of these downloads.
+
+It only stops launchers of your own user, and only while they download. It does not
+stop `deferred-apps fetch` (press Ctrl+C there), the
+[fetch service](selinux.md#the-fetch-service),
+[folders](deferred-folders.md) or apps in [flatnix's recipe mode](flatnix.md).
+If a launcher was killed, its download can go on without it. `stop` says so, but does
+not end that download.
 
 ### Free space
 
@@ -199,8 +225,9 @@ Nix refuses the package because it is marked as broken, insecure or unfree.
   refreshes it.
 - Nix reports download sizes rounded. For an app that `must be built`, the build
   can download more than shown, such as an installer of the vendor.
-- `fetch` always downloads. The options `confirmDownload` and `minFreeSpaceMb`
-  are only about launches.
+- `fetch` unpacks the compressed copy of an app in `keepCompressed` if it is ready, and
+  downloads otherwise. The options `confirmDownload` and `minFreeSpaceMb` are only about
+  launches.
 - An app fetched without `gcRoot = true` or `keepFor` is only there until the next garbage
   collection.
 - Launchers from v0.3.0 and older have no manifest and are not seen: `status` then
@@ -231,7 +258,8 @@ without a new number. Sizes are in bytes, unknown values are `null`.
   `version`, `missingSince` in seconds since 1970, and `failure`, the reason if the
   last download failed),
   `protected`, `protectedUntil` (with `keepFor`, in seconds since 1970; v0.4.0),
-  `gcRoot`, `diskSize`, `storePaths`, `installable`, `exe`,
+  `gcRoot`, `compressedCopy` (`ready`, `missing`, or `null` without `keepCompressed`;
+  v0.4.0), `diskSize`, `storePaths`, `installable`, `exe`,
   `desktopId`, `cliOnly`, `manifest` and `reason` (why the state is unknown).
   Each folder has `name`, `path`, `state` (`downloaded`, `not-downloaded`),
   `download` (`downloading`, `failed` or `null`), `update` (`waiting` or `null`),

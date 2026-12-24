@@ -147,16 +147,20 @@ extend_path() {
 main() {
   local _deferred_program
 
+  remember_stopped
   find_package
   if ! is_present "${_deferred_OUT_PATHS[@]}"; then
-    take_lock
+    lock_download "$@"
     if ! is_present "${_deferred_OUT_PATHS[@]}"; then
+      note_launch "$@"
       open_log
       prepare_download
       fetch
       is_present "${_deferred_OUT_PATHS[@]}" ||
         die_download "$_deferred_NIX_ERRORS" "${_deferred_OUT_PATHS[0]}"
     fi
+  else
+    leave_to_first "$@"
   fi
   update_notification low "{app} is ready" "" --expire-time=2000
   ensure_gc_root "${_deferred_OUT_PATHS[@]}"

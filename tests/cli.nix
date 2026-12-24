@@ -152,6 +152,7 @@ let
       case "$1" in
         --version) echo "nix-store (Nix) 2.99"; exit ;;
         --add-root) root="$2"; shift ;;
+        --option) copy=1; shift 2 ;;
         --print-invalid|--indirect|-q) ;;
         --dry-run|--size|-qR|--check-validity) mode="$1" ;;
         -r|--realise) mode="''${mode:--r}" ;;
@@ -183,7 +184,7 @@ let
         n=1
         for p in "''${paths[@]}"; do
           if ! grep -qxF "$p" "$VALID"; then
-            grep -qxF "$p" "$CACHED" || { echo "error: not in a cache" >&2; exit 1; }
+            [ -n "''${copy:-}" ] || grep -qxF "$p" "$CACHED" || { echo "error: not in a cache" >&2; exit 1; }
             echo "$p" >> "$VALID"
           fi
           if [ -n "$root" ]; then
@@ -297,7 +298,7 @@ in
 
         run --help
         expect 0
-        for command in status size savings fetch clean rescue doctor; do
+        for command in status size savings fetch stop clean rescue doctor; do
           grep -q "$command" stdout || fail "$command is not in --help"
           deferred-apps "$command" --help > /dev/null
         done
@@ -316,6 +317,42 @@ in
       ".drv$"
     ];
   };
+
+  # keepCompressed: the marker of the service says if the app can be unpacked
+  cli-compressed =
+    mkCliCheck "cli-compressed"
+      {
+        profiles = [
+          (mkProfile [
+            { compressedCopy = "/tmp/deferred-apps-archives/ready/${baseNameOf paths.ALPHA}"; }
+            {
+              name = "beta";
+              outPath = paths.BETA;
+            }
+          ])
+        ];
+      }
+      ''
+        run status
+        expect 0
+        grep -Eq '^alpha +not downloaded, compressed copy missing +-$' stdout || fail "alpha"
+        grep -Eq '^beta +not downloaded +-$' stdout || fail "beta"
+        run doctor
+        grep -q "no compressed copy yet of alpha, see:" stdout || fail "doctor"
+
+        mkdir -p /tmp/deferred-apps-archives/ready
+        touch /tmp/deferred-apps-archives/ready/${baseNameOf paths.ALPHA}
+        run status --json
+        json '[.apps[].compressedCopy] == ["ready", null]'
+        run doctor
+        grep -q "compressed copies of 1 app(s) are ready" stdout || fail "doctor"
+        run fetch alpha
+        expect 0
+        called "-r $ALPHA --option substituters file:///tmp/deferred-apps-archives" || fail "should unpack"
+        ! grep -q "alpha: downloading" stdout || fail "it was unpacked"
+        run status alpha
+        grep -Eq '^alpha +downloaded, compressed copy ready' stdout || fail "alpha"
+      '';
 
   cli-status = mkCliCheck "cli-status" { } ''
     run status
@@ -341,7 +378,7 @@ in
     expect 0
     json '.schema == 1 and .totalDiskSize == 2097152 and .problems == []'
     json '.apps | length == 1'
-    json '.apps[0] | keys == ["cliOnly","desktopId","diskSize","displayName","exe","gcRoot",
+    json '.apps[0] | keys == ["cliOnly","compressedCopy","desktopId","diskSize","displayName","exe","gcRoot",
       "installable","manifest","mode","name","protected","protectedUntil","reason","state","storePaths","update"]'
     json '.apps[0] | .state == "downloaded" and .protected and .diskSize == 2097152'
     json '.apps[0].protectedUntil == null and .folders == []'
@@ -811,6 +848,104 @@ in
   '';
 
   # Launchers in flatnix's recipe mode need several outputs
+  # Real launchers are in wrapper.nix. This is about what else can be in the files.
+  cli-stop = mkCliCheck "cli-stop" { packages = [ pkgs.util-linux ]; } ''
+    export XDG_RUNTIME_DIR="$PWD/session"
+    base="$XDG_RUNTIME_DIR/deferred-apps/alpha"
+    run stop alpha
+    expect 0
+    grep -qx "alpha: no launcher is downloading it" stdout || fail "nothing runs"
+    run stop --all
+    expect 0
+    grep -qx "No launcher is downloading anything." stdout || fail "nothing runs"
+    run stop
+    expect 2
+    run stop --all alpha
+    expect 2
+    run stop alpha nope
+    expect 3
+
+    mkdir -p "$XDG_RUNTIME_DIR/deferred-apps"
+    sleep 300 &
+    victim=$!
+    start=$(sed 's/.*) //' "/proc/$victim/stat" | cut -d ' ' -f 20)
+    exec 8>> "$base.lock"
+    flock 8
+    # Nothing here is the state of a running download
+    refused() {
+      run stop alpha
+      expect 0
+      grep -q "^alpha: no launcher is downloading it" stdout || fail "$1: believed it"
+      kill -0 "$victim" || fail "$1: hit a process"
+      [ ! -e "$base.stopped" ] || fail "$1: told others that it was stopped"
+      rm -f "$base.download"
+    }
+    for line in "" "$victim" "$victim $start" "$victim $start others" "-$victim $start open" \
+      "$victim $((start + 1)) open" "0 0 open" "-1 $start open" "$victim $start open x" $'\xff'; do
+      printf '%s\n' "$line" > "$base.download"
+      refused "$line"
+    done
+    echo "$victim $start open" > elsewhere
+    ln -s "$PWD/elsewhere" "$base.download"
+    refused "a link"
+    mkfifo "$base.download"
+    refused "a pipe"
+    mkdir "$base.download"
+    run stop alpha
+    expect 0
+    rmdir "$base.download"
+    # Nobody has the lock of the app
+    exec 8>&-
+    echo "$victim $start open" > "$base.download"
+    refused "no lock"
+
+    # The launcher has this lock while it becomes the app
+    exec 8>> "$base.lock"
+    flock 8
+    echo "$victim $start open" > "$base.download"
+    exec 7< "$base.download"
+    flock 7
+    run stop alpha
+    expect 1
+    grep -q "another program is using the state" stderr || fail "should say why"
+    refused_quietly() {
+      kill -0 "$victim" || fail "stopped the app"
+      [ ! -e "$base.stopped" ] || fail "told others that it was stopped"
+    }
+    refused_quietly
+    # It gets the lock too late
+    deferred-apps stop alpha > stdout 2> stderr 7<&- 8>&- &
+    command=$!
+    has_opened() {
+      local file
+      for file in /proc/"$command"/fd/*; do
+        [ ! "$file" -ef "$base.download" ] || return 0
+      done
+      return 1
+    }
+    for _ in $(seq 600); do ! has_opened || break; sleep 0.05; done
+    has_opened || fail "should wait for the lock"
+    rm "$base.download"
+    exec 7<&-
+    wait "$command" || fail "exit status $?"
+    grep -qx "alpha: no launcher is downloading it" stdout || fail "believed an old file"
+    refused_quietly
+
+    # The real thing. The app does not have to be installed any more.
+    echo "$victim $start other" > "$base.download"
+    mv "$base.download" "''${base%alpha}removed.download"
+    exec 9>> "''${base%alpha}removed.lock"
+    flock 9
+    run stop removed
+    expect 0
+    grep -qx "removed: stopped" stdout || fail "should stop it"
+    status=0
+    wait "$victim" || status=$?
+    [ "$status" = 143 ] || fail "not stopped by SIGTERM: $status"
+    [ "$(cat "''${base%alpha}removed.stopped")" = "$victim $start" ] || fail "others do not know"
+    [ ! -s "$CALLS" ] || fail "should not need Nix"
+  '';
+
   cli-several-outputs =
     mkCliCheck "cli-several-outputs"
       {
@@ -1174,6 +1309,7 @@ in
         exec {lock}>&-
         start "Result: asking" warning asking "was stopped"
         start "Result: stopped" warning stopped
+        start "Result: update-stopped" ok update-stopped "you stopped the download of its update"
         start "Result: declined" ok declined
         start "Result: started" ok started "did not fail"
         # Logs of older launchers, and nonsense

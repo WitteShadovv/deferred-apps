@@ -2,7 +2,7 @@
 
 Measured on 2026-12-23 on x86_64-linux with nixpkgs revision `23bf3288d87fd6d46b0f2ef6e7050b770839f5d6`, a commit of 2026-12-16 and the head of `nixos-unstable` on the day we measured. MB is 10^6 bytes. Other revisions give other numbers.
 
-"v0.4.0" means the development branch on that day; that version is [not released yet](../README.md#v030-and-v040).
+"v0.4.0" means the development branch on that day, shortly before the release.
 
 ## Apps
 
@@ -69,15 +69,15 @@ These paths are only needed while building. Afterwards garbage collection can re
 
 | Wrapper | v0.3.0 | v0.4.0 |
 |---|--:|--:|
-| Spotify | 6,392 B | 38,168 B |
-| Blender | 7,952 B | 39,632 B |
-| OBS Studio | 8,664 B | 40,368 B |
-| Discord | 9,696 B | 41,672 B |
-| GIMP | 14,896 B | 46,560 B |
-| Spotify through `apps` | 5,000 B | 39,416 B |
-| OBS Studio through `apps` | 7,304 B | 41,728 B |
-| ripgrep through `cliPackages` | | 35,504 B |
-| ripgrep through `cliApps` | | 36,888 B |
+| Spotify | 6,392 B | 49,840 B |
+| Blender | 7,952 B | 51,312 B |
+| OBS Studio | 8,664 B | 52,048 B |
+| Discord | 9,696 B | 53,352 B |
+| GIMP | 14,896 B | 58,232 B |
+| Spotify through `apps` | 5,000 B | 50,896 B |
+| OBS Studio through `apps` | 7,304 B | 53,208 B |
+| ripgrep through `cliPackages` | | 47,176 B |
+| ripgrep through `cliApps` | | 48,368 B |
 
 v0.4.0 is larger because each wrapper contains the code for progress, error messages and download rules. The option [`keepDrv`](options.md#packages-that-no-cache-has) adds more.
 
@@ -117,6 +117,19 @@ We started the three in turn, 500 to 620 times each, in three series. The table 
 The two versions were measured at different times, so the difference between them may be due to the load. The `apps` test used a local copy of nixpkgs as `flakeRef`, so it does not include looking up a flake over the network.
 
 The [demo recordings](media/README.md#about-the-current-recording) are the only first launches with a real download that we have timed, for 40 MB in a virtual machine: 10.0 to 11.6 seconds in three recordings limited to 50 Mbit/s, and 12 to 44 seconds in seven earlier ones without a limit.
+
+## Compressed copies
+
+The archives that [`keepCompressed`](options.md#compressed-copies) (v0.4.0, experimental) keeps, measured on 2026-12-24 on a laptop with an NVMe disk, an Intel Core i7-9750H and ext4. The system already contained a desktop and many apps. What it contains is left out in all columns; on a smaller system, everything here is more.
+
+| App | Archives | Unpacked | Unpacking, 3 runs |
+|---|--:|--:|--:|
+| GIMP 3.2.8, 27 store paths | 99 MB | 438 MB | 2.8 to 2.9 s |
+| LibreOffice 26.8.3.1, 52 store paths | 350 MB | 1,804 MB | 16.0 to 21.8 s |
+
+The script of the service fetched the archives from cache.nixos.org. `nix-store --realise` then unpacked them into an empty store in another directory, with the signature check on, and with the archives dropped from the page cache before each run. Other programs were running (load average 7 to 8 on 12 threads). While more was running (load average 13 to 18), GIMP took 6 to 12 s and LibreOffice 39 s. We did not measure the launch of a real app.
+
+btrfs with zstd (level 3) would store the same unpacked files in about 174 MB for GIMP and 617 MB for LibreOffice. This is an estimate: we compressed the contents in pieces of 128 KiB, as btrfs does, and rounded up to 4 KiB.
 
 ## flatnix recipe mode
 

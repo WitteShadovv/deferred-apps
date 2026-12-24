@@ -29,7 +29,8 @@ _deferred_GC_ROOT_DIR="${_deferred_DATA_DIR:+$_deferred_DATA_DIR/gcroots}"
 
 _deferred_CHILD=""            # process to stop together with the wrapper
 _deferred_LOCK_FD=""          # open while this launch holds the lock of the app
-_deferred_LOCK_FILE=""        # with updates = "background", it names what is being downloaded
+_deferred_LOCK_FILE=""        # with updates = "background", it names what is being downloaded.
+                              # running.sh describes the files next to it
 _deferred_LOG_FILE=""         # set when messages are also written to a log
 _deferred_RESULT_FILE=""      # the log of an earlier launch, if this one changes its result
 _deferred_CODE=""             # one word for the reason of a failure, for record_result
@@ -42,6 +43,8 @@ _deferred_ROOT_NAME="$_deferred_PNAME" # name of the final GC root
 _deferred_STILL_USED=""       # set while an update is downloaded behind the app, see update.sh
 _deferred_OLD_STARTS=""       # the old version starts instead of an update, see update.sh
 _deferred_TOO_OLD=""          # why the version that is there does not start, see update.sh
+_deferred_UNPACKING=""        # the app comes from this computer, see archive.sh
+_deferred_NIX_OPTIONS=()      # settings for that
 
 # ----------------------------------------------------------------------------
 # Messages
@@ -54,7 +57,6 @@ has_terminal() {
 # Does somebody look at that terminal? A desktop that was started from a text console
 # can pass the console on to its apps, but it covers it. Such an app has no controlling
 # terminal, or a console (/dev/tty1 to 63) although there is a desktop.
-# shellcheck disable=SC2329 # only used by open.sh and update.sh
 has_visible_terminal() {
   local line device
   { read -r line <"/proc/$$/stat"; } 2>/dev/null || return 1
@@ -217,6 +219,9 @@ die() {
   record_result "${_deferred_STILL_USED:+update-}failed" "${_deferred_CODE:-other}"
 
   [ -z "$_deferred_STILL_USED" ] || note_failed_update "$1"
+  # Before the notification, which can take seconds: a click must not hear that the app
+  # is still being downloaded
+  end_download
   message+="${_deferred_TOO_OLD:+ $_deferred_TOO_OLD}"
   # The path of the log contains the name of the app
   if [ -n "$_deferred_LOG_FILE" ] && [ "$_deferred_NOTIFICATION_DETAIL" != "generic" ]; then
@@ -258,14 +263,29 @@ clean_temp_roots() {
   done
 }
 
+# A signal can come after a child has started, but before its process ID is in
+# _deferred_CHILD. So call this first: stop_child then sees if there is a new child.
+expect_child() {
+  _deferred_CHILD="after ${!:-}"
+}
+
+# shellcheck disable=SC2329 # called by traps
+stop_child() {
+  case "$_deferred_CHILD" in
+    "" | "after ${!:-}") return 0 ;;
+    after*) _deferred_CHILD=$! ;;
+  esac
+  kill -TERM "$_deferred_CHILD" 2>/dev/null || true
+  # Ctrl+Z suspends it, too, and then it only ends once it goes on
+  kill -CONT "$_deferred_CHILD" 2>/dev/null || true
+}
+
 # Whoever stops the launcher also stops the download
 # shellcheck disable=SC2329 # called by the traps at the end of this file
 stop_launch() {
   trap '' HUP INT TERM
-  if [ -n "$_deferred_CHILD" ]; then
-    kill -TERM "$_deferred_CHILD" 2>/dev/null || true
-  fi
-  remove_temp_roots
+  stop_child
+  clean_up
   say "deferred-apps: Stopped before $_deferred_PNAME was started"
   record_result "stopped"
   update_notification low "Stopped" "{app} was not started." --expire-time=2000
@@ -274,10 +294,17 @@ stop_launch() {
   kill -s "$1" "$$"
 }
 
+# shellcheck disable=SC2329 # called by the traps at the end of this file
+clean_up() {
+  remove_temp_roots
+  end_download
+}
+
 # Bash only handles a signal once a foreground command has ended. So everything
 # that can take long runs in the background while the wrapper waits for it.
 run_child() {
   local _deferred_status=0
+  expect_child
   "$@" <&0 &
   _deferred_CHILD=$!
   wait "$_deferred_CHILD" || _deferred_status=$?
@@ -291,6 +318,21 @@ run_child() {
 unlocked() {
   [ -z "$_deferred_LOCK_FD" ] || exec {_deferred_LOCK_FD}>&-
   exec "$@"
+}
+
+# Close the files that a process in the background got from the launcher, so that
+# nobody who reads from the app waits for it. Bash reads this script from 255.
+#
+# Usage: close_files <file descriptor to keep, or empty>
+close_files() {
+  local fd
+  for fd in /proc/self/fd/*; do
+    fd="${fd##*/}"
+    case "$fd" in
+      0 | 1 | 2 | 255 | "$1" | *[!0-9]*) ;;
+      *) exec {fd}>&- ;;
+    esac
+  done
 }
 
 # Turn the JSON log of Nix into lines that are easy to read for bash. They start
@@ -405,6 +447,7 @@ run_nix() {
   # Results never share a pipe with messages: an error page of a cache is part of a
   # message and could look like a result. They are short, so they fit into the pipe.
   exec {out_fd}<> <(:)
+  expect_child
   # LC_ALL=C: explain_failure looks for English messages
   if command -v awk >/dev/null 2>&1; then
     exec {log_fd}< <(LC_ALL=C exec "$@" --log-format internal-json 2>&1 >&"$out_fd" </dev/null)
@@ -476,6 +519,12 @@ run_nix() {
 _deferred_ON_SLOW="" # function that run_nix calls once if Nix is silent for 3 seconds
 
 show_size() {
+  if [ -n "$_deferred_UNPACKING" ]; then
+    say "Unpacking $_deferred_PNAME: $_deferred_UNPACKED_SIZE"
+    # Nothing is downloaded, so later messages must not mention a download
+    _deferred_DOWNLOAD_SIZE=""
+    return 0
+  fi
   say "Downloading $_deferred_PNAME: $_deferred_DOWNLOAD_SIZE ($_deferred_UNPACKED_SIZE unpacked)"
   update_notification "$_deferred_SIZE_URGENCY" "$_deferred_NOTIFICATION_TITLE" \
     "$_deferred_NOTIFICATION_BODY"$'\n'"Download size: $_deferred_DOWNLOAD_SIZE"
@@ -499,6 +548,7 @@ show_progress() {
     return 0
   fi
   _deferred_PERCENT="$1"
+  note_progress "$1"
   if has_terminal && [ "${TERM:-dumb}" != "dumb" ]; then
     printf '\r\033[K%s: %s%%' "$_deferred_PNAME" "$1" >&2
     _deferred_BAR_SHOWN=1
@@ -515,7 +565,9 @@ show_progress() {
 show_stall() {
   local text="No progress for $_deferred_STALL_AFTER seconds, still trying. If this goes on, check your network."
   # A build can also be the download of a file from the maker of the app
-  if [ -n "$_deferred_BUILDING" ]; then
+  if [ -n "$_deferred_UNPACKING" ]; then
+    text="No progress for $_deferred_STALL_AFTER seconds, still unpacking. The disk may be busy."
+  elif [ -n "$_deferred_BUILDING" ]; then
     text="Nix is building it on this computer or gets files for that. This can take long."
   elif [ "$_deferred_PERCENT" -gt 0 ]; then
     text="$_deferred_PERCENT% done. $text"
@@ -568,21 +620,24 @@ is_present() {
   _deferred_STORE_UNREACHABLE=1
 }
 
+# Result: _deferred_LOCK_FILE, which may not exist yet. Fails if there can be no lock.
+find_lock_file() {
+  local dir="${_deferred_SESSION_DIR:-${_deferred_DATA_DIR:+$_deferred_DATA_DIR/locks}}"
+  [ -n "$dir" ] && command -v flock >/dev/null 2>&1 || return 1
+  _deferred_LOCK_FILE="$dir/$_deferred_PNAME.lock"
+}
+
 # Only one launch of an app downloads at a time, the others wait for it. Without
 # flock they all ask Nix, which is correct but shows every message twice.
 #
 # Returns 1 if another launch holds the lock.
 try_lock() {
-  local dir="${_deferred_SESSION_DIR:-${_deferred_DATA_DIR:+$_deferred_DATA_DIR/locks}}" file
-  if [ -z "$dir" ] || ! command -v flock >/dev/null 2>&1; then
+  find_lock_file || return 0
+  if ! (umask 077 && mkdir -p "${_deferred_LOCK_FILE%/*}" && : >>"$_deferred_LOCK_FILE") 2>/dev/null; then
+    _deferred_LOCK_FILE=""
     return 0
   fi
-  file="$dir/$_deferred_PNAME.lock"
-  if ! (umask 077 && mkdir -p "$dir" && : >>"$file") 2>/dev/null; then
-    return 0
-  fi
-  _deferred_LOCK_FILE="$file"
-  exec {_deferred_LOCK_FD}>>"$file"
+  exec {_deferred_LOCK_FD}>>"$_deferred_LOCK_FILE"
   flock --nonblock "$_deferred_LOCK_FD"
 }
 
@@ -595,6 +650,7 @@ take_lock() {
 
 release_lock() {
   if [ -n "$_deferred_LOCK_FD" ]; then
+    end_download
     exec {_deferred_LOCK_FD}>&-
     _deferred_LOCK_FD=""
   fi
@@ -679,7 +735,8 @@ to_mib() {
 }
 
 check_free_space() {
-  local free
+  local free verb=downloaded
+  [ -z "$_deferred_UNPACKING" ] || verb=unpacked
   [ "$_deferred_MIN_FREE_SPACE_MB" -gt 0 ] || return 0
   free=$(df -Pk "${_deferred_OUT_PATHS[0]%/*}" 2>/dev/null | {
     read -r _
@@ -687,7 +744,7 @@ check_free_space() {
   }) || return 0
   if [ $((free - $(to_mib "${_deferred_UNPACKED_SIZE:-0}"))) -lt "$_deferred_MIN_FREE_SPACE_MB" ]; then
     _deferred_CODE="low-space"
-    die "{app} was not downloaded: not enough free disk space." \
+    die "{app} was not $verb: not enough free disk space." \
       "It needs ${_deferred_UNPACKED_SIZE:-an unknown amount}, and $free MiB are free.
 The option minFreeSpaceMb keeps $_deferred_MIN_FREE_SPACE_MB MiB free."
   fi
@@ -700,9 +757,9 @@ ask_user() {
   elif [ -n "$_deferred_DOWNLOAD_SIZE" ]; then
     details="$_deferred_DOWNLOAD_SIZE"
   fi
-  question="Download $(public_name_in_text) ($details)?"
+  question="Download $(public_name_in_text) ($details)$_deferred_OVER_METERED?"
   if [ -t 0 ] && has_terminal; then
-    printf 'Download %s (%s)? [y/N] ' "$_deferred_PNAME" "$details" >&2
+    printf 'Download %s (%s)%s? [y/N] ' "$_deferred_PNAME" "$details" "$_deferred_OVER_METERED" >&2
     read -r answer || answer=""
     case "$answer" in
       [yY] | [yY][eE][sS]) return 0 ;;
@@ -714,7 +771,7 @@ ask_user() {
     run_child unlocked kdialog --title "Download" --yesno "<qt>$question</qt>" >/dev/null 2>&1 && return 0
   else
     _deferred_CODE="cannot-ask"
-    die "{app} was not downloaded: there is no way to ask for confirmation." \
+    die "{app} was not downloaded: ${_deferred_OVER_METERED:+this connection is metered, and }there is no way to ask for confirmation." \
       "Start it from a terminal, or install zenity or kdialog."
   fi
   say "deferred-apps: $_deferred_PNAME was not downloaded, as you asked"
@@ -722,26 +779,52 @@ ask_user() {
   exit 1
 }
 
+# With confirmDownload = "metered": does NetworkManager say (1) or guess (3) that the
+# connection is metered? Without an answer, it is not. busctl is part of systemd. It
+# does not start NetworkManager if that is off.
+is_metered() {
+  local answer
+  if [ "$_deferred_CONFIRM_DOWNLOAD" != "metered" ] || ! command -v busctl >/dev/null 2>&1; then
+    return 1
+  fi
+  answer=$(unlocked timeout 3 busctl --system --auto-start=no --timeout=2 get-property \
+    org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+    org.freedesktop.NetworkManager Metered 2>/dev/null </dev/null) || return 1
+  [ "$answer" = "u 1" ] || [ "$answer" = "u 3" ]
+}
+
 # Everything that has to happen before Nix may download something
 #
 # The mode defines look_up_size. It sets _deferred_DOWNLOAD_SIZE,
 # _deferred_UNPACKED_SIZE and _deferred_WILL_BUILD.
 prepare_download() {
+  local _deferred_ask=""
   if [ "$_deferred_OFFLINE" = "1" ]; then
     _deferred_CODE="offline"
     die "{app} is not downloaded yet, and offline mode is on."
   fi
 
-  if [ "$_deferred_CONFIRM_DOWNLOAD" = "ask" ] || [ "$_deferred_MIN_FREE_SPACE_MB" -gt 0 ]; then
+  if [ "$_deferred_CONFIRM_DOWNLOAD" = "ask" ]; then
+    _deferred_ask=1
+  elif is_metered; then
+    _deferred_ask=1
+    _deferred_OVER_METERED=" over this metered connection"
+  fi
+  if [ -n "$_deferred_ask" ] || [ "$_deferred_MIN_FREE_SPACE_MB" -gt 0 ]; then
     look_up_size
     check_free_space
   fi
-  if [ "$_deferred_CONFIRM_DOWNLOAD" = "ask" ]; then
+  if [ -n "$_deferred_ask" ]; then
+    note_progress question
     record_result "asking"
     ask_user
     record_result "unfinished"
     SECONDS=0 # for ask_to_open: the time since the user did something
   fi
+  announce_download
+}
+
+announce_download() {
   # GNOME shows no popup for low urgency, and then a click seems to do nothing. A
   # terminal shows the download itself.
   if has_terminal; then
@@ -749,7 +832,9 @@ prepare_download() {
   else
     notify normal "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
   fi
+  note_progress download
 }
+_deferred_OVER_METERED="" # words for the question
 _deferred_DOWNLOAD_SIZE=""
 _deferred_UNPACKED_SIZE=""
 _deferred_WILL_BUILD=""
@@ -1019,6 +1104,7 @@ Available: $_deferred_programs"
 
   clear_progress
   [ "$_deferred_OPEN_AFTER_DOWNLOAD" != "ask" ] || ask_to_open
+  note_progress opens
   release_lock
   record_start
   trap - HUP INT TERM EXIT
@@ -1050,4 +1136,4 @@ $(selinux_hint)" "$_deferred_status"
 trap 'stop_launch HUP' HUP
 trap 'stop_launch INT' INT
 trap 'stop_launch TERM' TERM
-trap remove_temp_roots EXIT
+trap clean_up EXIT

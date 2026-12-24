@@ -190,8 +190,10 @@ announce_old_version() {
 # Start the old version if an update is missing. Returns if the launch has to wait
 # for the update.
 start_old_version() {
-  local _deferred_status="is downloading. It opens next time." _deferred_download=1
+  local _deferred_status="is downloading. It opens next time." _deferred_download=1 _deferred_metered=""
   may_start_old_version || return 0
+  # Can take seconds, so without the lock: another click would not know what goes on
+  ! is_metered || _deferred_metered=1
   if [ -n "$_deferred_LAST_FAILURE" ]; then
     _deferred_status="is downloading again. The last attempt failed: $_deferred_LAST_FAILURE"
   fi
@@ -208,10 +210,15 @@ start_old_version() {
   elif [ "$_deferred_OFFLINE" = "1" ]; then
     _deferred_download=""
     _deferred_status="is not downloaded: offline mode is on."
+  elif [ -n "$_deferred_metered" ]; then
+    # Asking would hold up the start, and nobody may pay for this without knowing
+    _deferred_download=""
+    _deferred_status="is not downloaded: this connection is metered."
   else
     name_download
   fi
 
+  [ -n "$_deferred_download" ] || release_lock
   if ! announce_old_version "$_deferred_status"; then
     release_lock
     return 0
@@ -234,26 +241,34 @@ start_old_version() {
 # shellcheck disable=SC2329 # called by a trap
 stop_update() {
   trap '' HUP INT TERM
-  [ -z "$_deferred_CHILD" ] || kill -TERM "$_deferred_CHILD" 2>/dev/null || true
+  stop_child
+  # Too late: the update is there, and there is nothing to report
+  if is_present "$_deferred_OUT_PATH" && [ -z "$_deferred_STORE_UNREACHABLE" ]; then
+    note_failed_update ""
+    record_result "update-downloaded"
+    clean_up
+    exit 0
+  fi
+  if stopped_by_user; then
+    say "deferred-apps: The download of the update of $_deferred_PNAME was stopped"
+    note_failed_update ""
+    record_result "update-stopped"
+    # The next launch does not have to wait for the notification
+    release_lock
+    notify low "Stopped: the update of {app}" "It downloads the next time you open {app}." --expire-time=2000
+    exit 1
+  fi
   _deferred_CODE="stopped"
   die "The download was stopped."
 }
 
 # Runs behind the app. It keeps the lock until it ends.
 download_update() {
-  local fd
   trap stop_update HUP INT TERM
-  trap remove_temp_roots EXIT
+  trap clean_up EXIT
   cd /
-  # Whoever reads from the app must not wait for the download. Bash reads this
-  # script from 255.
-  for fd in /proc/self/fd/*; do
-    fd="${fd##*/}"
-    case "$fd" in
-      0 | 1 | 2 | 255 | "$_deferred_LOCK_FD" | *[!0-9]*) ;;
-      *) exec {fd}>&- ;;
-    esac
-  done
+  close_files "$_deferred_LOCK_FD"
+  note_download update
 
   # Until the end, the notification says that this is the old version
   _deferred_NOTIFICATION_TITLE="$_deferred_OPENED"
@@ -273,6 +288,7 @@ download_update() {
     look_up_size
     check_free_space
   fi
+  note_progress download
   fetch
   is_present "$_deferred_OUT_PATH" || die_download "$_deferred_NIX_ERRORS" "$_deferred_OUT_PATH"
   ensure_gc_root "$_deferred_OUT_PATH"

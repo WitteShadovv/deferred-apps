@@ -2,7 +2,7 @@
 
 What Deferred Apps runs on your machine, what it downloads, what is checked, what can go wrong and how to get rid of it.
 
-This page describes v0.3.0, the latest release, and v0.4.0, which is [not released yet](../README.md#v030-and-v040). It is about the `packages` option, unless it says otherwise. The `apps` option takes names and works differently; the differences are marked. Sizes and tests are from 2026-12-23.
+This page describes v0.4.0, the latest release, and names some [differences to v0.3.0](../README.md#v030-and-v040). It is about the `packages` option, unless it says otherwise. The `apps` option takes names and works differently; the differences are marked. Sizes and tests are from 2026-12-23.
 
 - [What runs on your machine](#what-runs-on-your-machine)
 - [What is downloaded, from where and when](#what-is-downloaded-from-where-and-when)
@@ -14,7 +14,7 @@ This page describes v0.3.0, the latest release, and v0.4.0, which is [not releas
 
 ## What runs on your machine
 
-**During a rebuild:** Nix evaluates your packages as usual and builds one small wrapper for each. The module also installs `libnotify` for the notifications. v0.3.0 installs the Papirus icon theme too, unless you set `iconTheme.enable = false`; v0.4.0 only does so if you set it to `true`.
+**During a rebuild:** Nix evaluates your packages as usual and builds one small wrapper for each. The module also installs `libnotify` for the notifications. The Papirus icon theme is only installed if you set `iconTheme.enable = true`; v0.3.0 installs it unless you set that to `false`.
 
 **When you open an app:** a bash script runs as your user. It
 
@@ -22,23 +22,24 @@ This page describes v0.3.0, the latest release, and v0.4.0, which is [not releas
 2. if not, sends a notification and asks Nix to download or build the app,
 3. replaces itself with the app.
 
-With v0.4.0, step 2 first applies [your rules for downloads](options.md#when-an-app-may-be-downloaded), if you set any: enough free space, or a question.
+Step 2 first applies [your rules for downloads](options.md#when-an-app-may-be-downloaded), if you set any: enough free space, or a question.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/first-launch-dark.svg">
-  <img src="images/first-launch-light.svg" width="720" alt="Diagram: you open the app. If it is already in the Nix store, it starts without a download. If not, Nix downloads it: you wait for the whole download, and it needs a network. v0.4.0, which is not released yet, shows the size and the progress; v0.3.0 only shows one notification. If no cache has the app, Nix builds it on your machine, which can take long and fails if the build recipe is gone. v0.4.0 can keep the recipe. Then the app starts and stays in the Nix store. After garbage collection, or an update that changes the app, the next launch downloads it again.">
+  <img src="images/first-launch-light.svg" width="720" alt="Diagram: you open the app. If it is already in the Nix store, it starts without a download. If not, Nix downloads it: you wait for the whole download, and it needs a network. You see the size and the progress. If no cache has the app, Nix builds it on your machine, which can take long and fails if the build recipe is gone. The option keepDrv keeps the recipe. Then the app starts and stays in the Nix store. After garbage collection, or an update that changes the app, the next launch downloads it again.">
 </picture>
 
-The first launch waits for the whole download and needs a network. v0.3.0 shows neither size nor progress. v0.4.0 shows both, in the notification and in a terminal.
+The first launch waits for the whole download and needs a network. The notification and a terminal show the size and the progress; v0.3.0 shows neither.
 
 There is no background service, no timer, no root helper and no automatic update of its own. The exceptions are experimental and off by default:
 
-- v0.4.0: the [download service](selinux.md#the-fetch-service) for users who may not use Nix. It runs as a system user of its own, not as root.
-- v0.4.0: with [`updates = "background"`](options.md#updates-in-the-background), a launch leaves a download running behind the app. It ends by itself.
-- v0.4.0: with [`keepFor`](options.md#keep-apps-as-long-as-you-use-them), a user timer removes the protection of apps you no longer open.
-- v0.4.0: [folders that download themselves](deferred-folders.md) have a service that downloads as its own user, and two that run as root: one unmounts outdated folders at a switch, one stops downloads before sleep.
+- The [download service](selinux.md#the-fetch-service) for users who may not use Nix. It runs as a system user of its own, not as root.
+- With [`updates = "background"`](options.md#updates-in-the-background), a launch leaves a download running behind the app. It ends by itself.
+- With [`keepFor`](options.md#keep-apps-as-long-as-you-use-them), a user timer removes the protection of apps you no longer open.
+- With [`keepCompressed`](options.md#compressed-copies), a service downloads compressed copies of the apps you list after a rebuild and at boot, also of their updates, and a timer checks them weekly. It runs as its own system user.
+- [Folders that download themselves](deferred-folders.md) have a service that downloads as its own user, and two that run as root: one unmounts outdated folders at a switch, one stops downloads before sleep.
 
-The project collects no data: the only network traffic comes from the Nix commands in the script.
+The project collects no data. Network traffic only comes from the Nix commands in the script and, with `keepCompressed`, from its service, which asks your binary caches.
 
 **What it writes in your home folder:** with `gcRoot = true` or `keepFor` (v0.4.0), links in `~/.local/share/deferred-apps`. v0.4.0 also writes:
 
@@ -48,7 +49,7 @@ The project collects no data: the only network traffic comes from the Nix comman
 - only with `keepFor` (v0.4.0), the names of the apps that its timer looks after, in `~/.local/share/deferred-apps/keep-for` or, with Home Manager, `keep-for-home`
 - with `home-manager.useUserPackages`, a link to the list of your deferred apps, `~/.local/share/deferred-apps/apps.d`. Home Manager makes it and removes it again.
 
-The app runs with your full user rights, like any app installed with Nix. **Deferring adds no sandbox.** An experimental option of v0.4.0 starts the apps in the sandbox of [flatnix](flatnix.md).
+The app runs with your full user rights, like any app installed with Nix. **Deferring adds no sandbox.** An experimental option starts the apps in the sandbox of [flatnix](flatnix.md).
 
 You can read the script before you open the app for the first time. For GIMP:
 
@@ -56,12 +57,12 @@ You can read the script before you open the app for the first time. For GIMP:
 less "$(readlink -f "$(command -v gimp)")"
 ```
 
-To look at a script before you change your configuration, build one for the small package `hello`. This needs the `nix-command` and `flakes` features. It uses the development branch, because `cliOnly` needs v0.4.0:
+To look at a script before you change your configuration, build one for the small package `hello`. This needs the `nix-command` and `flakes` features. `cliOnly` needs v0.4.0:
 
 ```bash
 nix build --impure -o hello-wrapper --expr '
   let
-    f = builtins.getFlake "github:WitteShadovv/deferred-apps/development";
+    f = builtins.getFlake "github:WitteShadovv/deferred-apps/v0.4.0";
     s = builtins.currentSystem;
   in f.lib.${s}.mkDeferredApp {
     package = f.inputs.nixpkgs.legacyPackages.${s}.hello;
@@ -71,7 +72,7 @@ less hello-wrapper/bin/hello   # the script
 hello-wrapper/bin/hello        # downloads hello if missing, prints "Hello, world!"
 ```
 
-With v0.4.0, the script does not contain comments, to keep it small. A line at the top links to [the same code with comments](../wrappers).
+The script does not contain comments, to keep it small. A line at the top links to [the same code with comments](../wrappers).
 
 With `apps`, the script looks the app up with `nix build` at every launch; v0.3.0 also runs `nix shell`.
 
@@ -81,7 +82,8 @@ With `apps`, the script looks the app up with `nix build` at every launch; v0.3.
 |---|---|---|
 | You add the flake input or update it | this repository | GitHub |
 | Rebuild | build tools, `libnotify`, and for the icons: with v0.3.0 the icon theme with its dependencies, with v0.4.0 the source of the theme | your binary caches |
-| First launch | the app and the dependencies you do not have yet | your binary caches |
+| After a rebuild and at boot, for apps in `keepCompressed` (v0.4.0, NixOS) | compressed archives of the app and of the dependencies that your system does not contain | your binary caches, by a service that runs as its own system user, not as root |
+| First launch | the app and the dependencies you do not have yet | your binary caches; with a compressed copy, nothing is downloaded |
 | First launch, if no cache has the app | what is needed to build it, including the source or vendor files | your binary caches and the addresses named in the package |
 | Later launches | nothing | |
 | Next launch after an update that changes the app, or after garbage collection | the app again, or the parts that are missing | as at first launch |
@@ -100,7 +102,7 @@ With v0.3.0, almost all of the rebuild download is for the icons, and `iconTheme
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/rebuild-download-dark.svg">
-  <img src="images/rebuild-download-light.svg" width="520" alt="Bar chart: download size of Blender, OBS Studio and GIMP together. With four packages standing in for a GNOME-like desktop: 1,069 MB at rebuild when installed normally. Deferred with v0.3.0, 67 MB at rebuild and 1,046 MB later, if you open all three. Deferred with v0.4.0, which is not released yet, 32 MB and 1,069 MB. On an empty Nix store: 1,442 MB installed normally, 226 and 1,269 MB with v0.3.0, 54 and 1,421 MB with v0.4.0. A full desktop shares more, so you may save less. Sizes from cache.nixos.org on 2026-12-23.">
+  <img src="images/rebuild-download-light.svg" width="520" alt="Bar chart: download size of Blender, OBS Studio and GIMP together. With four packages standing in for a GNOME-like desktop: 1,069 MB at rebuild when installed normally. Deferred with v0.3.0, 67 MB at rebuild and 1,046 MB later, if you open all three. Deferred with v0.4.0, 32 MB and 1,069 MB. On an empty Nix store: 1,442 MB installed normally, 226 and 1,269 MB with v0.3.0, 54 and 1,421 MB with v0.4.0. A full desktop shares more, so you may save less. Sizes from cache.nixos.org on 2026-12-23.">
 </picture>
 
 Four packages stand in for the GNOME-like desktop. A full one shares more, so you may save less. The sizes are added up from the metadata of cache.nixos.org, not observed downloads. [Method](measurements.md#a-deferred-rebuild).
@@ -137,19 +139,19 @@ Please report security problems privately, as described in [SECURITY.md](../SECU
 
 | What you see | Likely reason | What to do |
 |---|---|---|
-| You click and nothing seems to happen | The download is running, and you missed the notification. With v0.3.0, GNOME should only put it in the notification list, and a failed launch looks the same | Wait, or run the command in a terminal. v0.4.0 shows the progress there and sends a notification if the launch fails |
+| You click and nothing seems to happen | The download is running, and you missed the notification. With v0.3.0, a failed launch looks the same | Wait, or run the command in a terminal, which shows the progress. If the launch fails, a notification says so |
 | The app does not start without a network | It is not downloaded yet, was updated, or was garbage collected | [Download it ahead of time](../README.md#faq), or install it normally |
 | The first launch takes very long | No cache has the package, so your machine is building it | Wait, or install it normally so that the build happens during the rebuild |
 | Spotify, Discord or a package you changed yourself fails to start | It has to be built, and its build recipe is gone | [Build it yourself](limits.md#unfree-and-custom-packages-can-lose-their-build-recipe). `keepDrv` (v0.4.0) [keeps the recipe](options.md#packages-that-no-cache-has) |
-| The download is done, but the app does not start. v0.4.0 says that it "lacks the configured executable", v0.3.0 "No such file or directory" | The package does not name its main program | Set [`exe`](options.md#terminal-commands) |
+| The download is done, but the app does not start, and the message says that it "lacks the configured executable" | The package does not name its main program | Set [`exe`](options.md#terminal-commands) |
 | It fails for one user only | That user may not use the Nix daemon (`allowed-users`, or a confined SELinux login) | Install the app normally for them, or see [restricted users](selinux.md) (v0.4.0) |
-| It works in a terminal but not from the menu | You use a development version from after 2026-04-20 without the fix of 2026-12-23 (`071e17a`). Its scripts have spaces before `#!`, so systemd refuses to start them, and some desktops start apps through systemd | Use v0.3.0, or a version with the fix |
+| It works in a terminal but not from the menu | You use a version between two releases, from after 2026-04-20 and without the fix of 2026-12-23 (`071e17a`). Its scripts have spaces before `#!`, so systemd refuses to start them, and some desktops start apps through systemd | Use a release |
 
-v0.3.0 shows errors only in a terminal. v0.4.0 also sends a notification with the reason and keeps the messages in a log. [What the messages mean](limits.md#when-a-launch-fails).
+A terminal shows errors. For launches from the menu, a notification names the reason, and a log keeps the messages (v0.3.0 has neither). [What the messages mean](limits.md#when-a-launch-fails).
 
-**With [flatnix](https://github.com/WitteShadovv/flatnix), extra settings are needed.** In our tests with both enabled and nothing else set, menu launchers did not start. Launchers without a menu entry (v0.4.0) start their app without a sandbox. v0.4.0 warns about both during the rebuild and has an [experimental option](flatnix.md) that starts deferred apps in flatnix's sandbox. It is tested with small stand-in apps, not with real apps on a desktop.
+**With [flatnix](https://github.com/WitteShadovv/flatnix), extra settings are needed.** In our tests with both enabled and nothing else set, menu launchers did not start. Launchers without a menu entry start their app without a sandbox. The rebuild warns about both, and there is an [experimental option](flatnix.md) that starts deferred apps in flatnix's sandbox. It is tested with small stand-in apps, not with real apps on a desktop.
 
-**If the disk fills up during a download,** the app does not start. The rebuild that installed the launcher is already finished, so it is not undone. But the packages that did arrive stay, so the disk can remain nearly full, and the next rebuild and other programs may fail. With v0.4.0, `minFreeSpaceMb` refuses downloads that would leave too little space. Free space with `nix-collect-garbage`. It also removes other deferred apps that `gcRoot` does not protect.
+**If the disk fills up during a download,** the app does not start. The rebuild that installed the launcher is already finished, so it is not undone. But the packages that did arrive stay, so the disk can remain nearly full, and the next rebuild and other programs may fail. `minFreeSpaceMb` refuses downloads that would leave too little space. Free space with `nix-collect-garbage`. It also removes other deferred apps that `gcRoot` does not protect.
 
 The full list is in [Limits](limits.md).
 
@@ -166,7 +168,7 @@ The full list is in [Limits](limits.md).
    rm -r "${XDG_DATA_HOME:-$HOME/.local/share}/deferred-apps"
    ```
 
-   v0.4.0 also keeps logs, in `~/.local/state/deferred-apps`. If you used its [download service](selinux.md#the-fetch-service), delete `/var/lib/deferred-apps-fetch` as root. If you used [folders](deferred-folders.md#updates-and-changes), delete `/var/lib/deferred-apps-paths` and the empty directories in `/deferred` as root.
+   v0.4.0 also keeps logs, in `~/.local/state/deferred-apps`. If you used its [download service](selinux.md#the-fetch-service), delete `/var/lib/deferred-apps-fetch` as root. If you used [`keepCompressed`](options.md#compressed-copies), delete `/var/lib/deferred-apps-compressed` as root. If you used [folders](deferred-folders.md#updates-and-changes), delete `/var/lib/deferred-apps-paths` and the empty directories in `/deferred` as root.
 
 3. Free the disk space:
 
@@ -180,13 +182,13 @@ What stays is not ours: settings and files the apps wrote to your home folder, i
 
 ## Project status
 
-- **One maintainer.** The first release was on 2025-12-25, the latest, v0.3.0, on 2025-12-28. The version number is below 1.0, and options can still change.
-- **AI help.** Much of the v0.4.0 code, tests and documentation was written with AI agents. I decide what goes in.
+- **One maintainer.** The first release was on 2025-12-25, and v0.4.0 is the fourth minor version. The version number is below 1.0, and options can still change.
+- **AI help.** Much of the code, tests and documentation was written with AI agents. I decide what goes in.
 - **We do not know how many people use it.** It collects no data.
-- **Tested automatically:** the CI of v0.3.0 covers evaluation and the generated files on x86_64. The CI of the development branch, which becomes v0.4.0, covers them on x86_64 and aarch64, each with nixos-unstable and with the stable NixOS release. On x86_64 it also boots virtual machines in which wrappers download and start small test programs. A separate workflow tests the flatnix option. The [Actions tab](https://github.com/WitteShadovv/deferred-apps/actions) shows the current results.
-- **Recorded for real with one app:** the first launch of Pinta 3.1.2 from cache.nixos.org, with [the code that becomes v0.4.0](media/README.md#about-the-current-recording), in a virtual machine with Xfce. On a connection limited to 50 Mbit/s, three recordings took 10.0 to 11.6 seconds for 40 MB. Seven earlier ones without a limit took 12 to 44 seconds.
+- **Tested automatically:** the CI covers evaluation and the generated files on x86_64 and aarch64, each with nixos-unstable and with the stable NixOS release. On x86_64 it also boots virtual machines in which wrappers download and start small test programs. A separate workflow tests the flatnix option. The [Actions tab](https://github.com/WitteShadovv/deferred-apps/actions) shows the current results.
+- **Recorded for real with one app:** the first launch of Pinta 3.1.2 from cache.nixos.org, with [code from shortly before v0.4.0](media/README.md#about-the-current-recording), in a virtual machine with Xfce. On a connection limited to 50 Mbit/s, three recordings took 10.0 to 11.6 seconds for 40 MB. Seven earlier ones without a limit took 12 to 44 seconds.
 - **Not tested by us:** GNOME and KDE Plasma, distributions other than NixOS, a launch on aarch64, and the first launch of an app as large as Blender, including how long it takes.
-- **A serious bug stayed unnoticed for eight months.** From 2026-04-20 on, the default branch produced scripts that systemd refuses to start, so menus that use systemd could not open the apps. The tests checked that the script was executable, but never executed it directly. The fix of 2026-12-23 (`071e17a`) comes with a test for exactly this. No release has the bug: v0.3.0 is older, and v0.4.0 will contain the fix.
+- **A serious bug stayed unnoticed for eight months.** From 2026-04-20 on, the default branch produced scripts that systemd refuses to start, so menus that use systemd could not open the apps. The tests checked that the script was executable, but never executed it directly. The fix of 2026-12-23 (`071e17a`) comes with a test for exactly this. No release has the bug: v0.3.0 is older, and v0.4.0 contains the fix.
 
 Security reports are handled as described in [SECURITY.md](../SECURITY.md). Apart from that, there is no promised reply time, no release schedule, no fixes for old releases and no list of supported packages.
 
@@ -200,7 +202,7 @@ In a terminal, use them. [comma](https://github.com/nix-community/comma) runs an
 
 ### 2. "Lazy Apps already does this. So do ten lines of Nix."
 
-Correct, for the core. [Lazy Apps](https://git.sr.ht/~rycee/lazy-apps) is older and smaller, and it can open files from the file manager if you write the desktop entry (Deferred Apps needs v0.4.0 for that). What you get here is the part around it: a module that takes a list, generated menu entries with icons, an error when two apps want the same command, a local build when no cache has the package, and optional protection from garbage collection. If you do not need that, keep your ten lines.
+Correct, for the core. [Lazy Apps](https://git.sr.ht/~rycee/lazy-apps) is older and smaller, and it can open files from the file manager if you write the desktop entry (Deferred Apps creates it for you, but knows the file types of some apps only). What you get here is the part around it: a module that takes a list, generated menu entries with icons, an error when two apps want the same command, a local build when no cache has the package, and optional protection from garbage collection. If you do not need that, keep your ten lines.
 
 ### 3. "It does not work offline."
 
@@ -208,11 +210,11 @@ It does not, until you have downloaded the app. After an update or a garbage col
 
 ### 4. "Garbage collection deletes my apps."
 
-By default, yes, and the next launch downloads them again. With automatic garbage collection that can happen often. `gcRoot = true` keeps them, but then they take up space until you delete the links. In v0.3.0 the link also stays on the old version after an update, so the new version is not protected. v0.4.0 moves it at the next launch, and `deferred-apps clean --stale` removes links that have no use any more.
+By default, yes, and the next launch downloads them again. With automatic garbage collection that can happen often. `gcRoot = true` keeps them, but then they take up space until you delete the links. After an update, the next launch moves the link to the new version (not in v0.3.0), and `deferred-apps clean --stale` removes links that have no use any more.
 
 ### 5. "It is bad at Spotify and Discord."
 
-Yes. The public cache does not have unfree apps, so they are built on your machine at first launch. That needs a build recipe which garbage collection can delete, and which is missing if your system was built on another machine. v0.4.0 can [keep the recipe](options.md#packages-that-no-cache-has) (12 to 19 MiB for one app, about 20 MiB for several), but the vendor's files are still downloaded at first launch and can disappear. Installing these apps normally is the safer choice.
+Yes. The public cache does not have unfree apps, so they are built on your machine at first launch. That needs a build recipe which garbage collection can delete, and which is missing if your system was built on another machine. `keepDrv` can [keep the recipe](options.md#packages-that-no-cache-has) (12 to 19 MiB for one app, about 20 MiB for several), but the vendor's files are still downloaded at first launch and can disappear. Installing these apps normally is the safer choice.
 
 ### 6. "A rebuild should prove that my system works."
 
@@ -224,8 +226,8 @@ Often the better advice. An app you open takes its normal space, old generations
 
 ### 8. "Hardly any graphical app is used that rarely."
 
-For many people that is true, and then this is not worth it. Building the menu entries needs the same icon download for one app as for three: next to a GNOME-like set of packages, GIMP alone is 107 MB installed, against 67 MB to defer it with v0.3.0 and 32 MB with v0.4.0. It pays off for a few large apps, such as Blender at 709 MB in the same setting, that you open a few times a year.
+For many people that is true, and then this is not worth it. Building the menu entries needs the same icon download for one app as for three: next to a GNOME-like set of packages, GIMP alone is 107 MB installed, against 32 MB to defer it. It pays off for a few large apps, such as Blender at 709 MB in the same setting, that you open a few times a year.
 
 ### 9. "Use Flatpak for desktop apps."
 
-If you want a sandbox or app updates independent of your system, do. Deferred Apps does not offer app updates of its own, and a sandbox only through the experimental [flatnix option](flatnix.md) of v0.4.0. It is for people who want the app from their own nixpkgs, just not downloaded until they need it.
+If you want a sandbox or app updates independent of your system, do. Deferred Apps does not offer app updates of its own, and a sandbox only through the experimental [flatnix option](flatnix.md). It is for people who want the app from their own nixpkgs, just not downloaded until they need it.

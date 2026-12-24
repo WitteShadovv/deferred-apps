@@ -74,6 +74,7 @@ let
     confirmDownload = lib.types.enum [
       "never"
       "ask"
+      "metered"
     ];
     minFreeSpaceMb = lib.types.ints.unsigned;
     notificationDetail = lib.types.enum [
@@ -393,6 +394,11 @@ let
   # Shared Package Building Logic
   # ===========================================================================
 
+  # NixOS only, see ./keep-compressed.nix
+  isKeptCompressed = name: lib.elem name (cfg.keepCompressed or [ ]);
+  # The read-only view of the archives
+  archiveDir = "/run/deferred-apps-compressed";
+
   firstNonNull = value: fallback: if value != null then value else fallback;
 
   # The entries of the four lists, with the option they come from
@@ -466,6 +472,7 @@ let
           updates = setting "updates";
           updatesMaxAge = setting "updatesMaxAge";
         }
+        // lib.optionalAttrs (isKeptCompressed app.name) { inherit archiveDir; }
       else
         {
           inherit (app) pname;
@@ -575,6 +582,30 @@ let
             ) launchers.${name}.deferredFlatnixRecipe.appOutputs
           )
         );
+
+  # What the service in ./keep-compressed.nix needs to know
+  compressedCopies = {
+    dir = archiveDir;
+    apps = map (
+      name:
+      let
+        app =
+          finalApps.${name}
+            or (throw "deferred-apps: keepCompressed contains '${name}', but no app has that name. Configured apps: ${lib.concatStringsSep ", " (lib.attrNames finalApps)}");
+      in
+      if !(app ? package) then
+        throw "deferred-apps: keepCompressed needs the exact package of '${name}', but it is configured by name only. Move it from 'apps' to 'packages', or set 'extraApps.${name}.package'."
+      else if launchers.${name} ? deferredFlatnixRecipe then
+        throw "deferred-apps: keepCompressed does not work with flatnix's recipe mode yet. Remove '${name}' from keepCompressed."
+      else
+        {
+          inherit name;
+          inherit (app) minFreeSpaceMb;
+          # Without its context, the path does not pull in the app
+          path = builtins.unsafeDiscardStringContext (lib.getBin app.package).outPath;
+        }
+    ) (lib.unique cfg.keepCompressed);
+  };
 
   # CLI-only apps do not need an icon theme
   hasDesktopApps = lib.any (app: !app.cliOnly) (lib.attrValues finalApps);
@@ -818,7 +849,8 @@ in
         Flake reference used when downloading packages at runtime.
 
         The default "nixpkgs" uses the registry's nixpkgs (usually the
-        system flake's nixpkgs). Pin to a specific revision for reproducibility:
+        system flake's nixpkgs). Name a branch to use another source, or a commit to
+        always get the same version:
 
         ```nix
         flakeRef = "github:NixOS/nixpkgs/nixos-26.11";
@@ -957,6 +989,12 @@ in
         The question appears in the terminal, or in a dialog if the app was
         started from the desktop. Dialogs need `zenity` or `kdialog`, which you
         have to install yourself; without them the app is not downloaded.
+
+        EXPERIMENTAL: `"metered"` only asks if NetworkManager says or guesses that
+        the connection is metered, for example a phone hotspot. Otherwise it
+        downloads without a question, also on systems without NetworkManager. With
+        `updates = "background"`, an update is not downloaded over a metered
+        connection, and the old version says so when it starts.
       '';
     };
 
@@ -1228,6 +1266,7 @@ in
           # NixOS Configuration
           # -------------------------------------------------------------------------
           {
+            programs.deferredApps = { inherit compressedCopies; };
             # Only evaluated by those who build it
             system.build.deferredApps = allPackages;
 

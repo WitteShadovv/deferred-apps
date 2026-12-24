@@ -8,16 +8,20 @@ Two rules hold everywhere in this file:
   - Text from a manifest is untrusted. `parse_manifest` checks everything that
     becomes a file name or an argument, and `clean` everything that is printed.
   - Only `clean` removes something: links in our own GC root directory.
+  - Only `stop` sends a signal: to a launcher of the same user, while it downloads.
 And one for `rescue`: it changes no file and switches to nothing.
 """
 
 import argparse
+import contextlib
 import fcntl
 import json
 import os
 import re
+import select
 import shlex
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -63,6 +67,7 @@ NAME_RE = re.compile(r"[A-Za-z0-9+_?=][A-Za-z0-9+._?=-]{0,200}")
 STORE_PATH_RE = re.compile(
     re.escape(STORE_DIR) + r"/[0-9a-z]{32}-[A-Za-z0-9+_?=][A-Za-z0-9+._?=-]{0,210}"
 )
+COPY_RE = re.compile(r"(/[A-Za-z0-9_][A-Za-z0-9._-]*)+/ready/[A-Za-z0-9+._?=-]+")
 UPDATE_ROOT = ".update-"
 FOLDER_NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
 FOLDER_PARENT_RE = re.compile(r"(/[A-Za-z0-9_][A-Za-z0-9._-]*)+")
@@ -153,11 +158,20 @@ class App:
     keep_for_hours: int | None
     # If an update is missing, the launcher starts the version that ran last
     updates_in_background: bool
+    # With keepCompressed: a file that exists while the app can be unpacked
+    compressed_copy: str | None
     manifest: str
 
     @property
     def installable(self):
         return f"{self.flake_ref}#{self.attr}"
+
+    @property
+    def copy_state(self):
+        """None if the app is not in keepCompressed, otherwise "ready" or "missing"."""
+        if not self.compressed_copy:
+            return None
+        return "ready" if os.path.exists(self.compressed_copy) else "missing"
 
 
 def parse_manifest(data, file_name):
@@ -220,6 +234,13 @@ def parse_manifest(data, file_name):
     ):
         raise ValueError("'outPaths' has an invalid value")
 
+    compressed_copy = text("compressedCopy", COPY_RE)
+    if compressed_copy and (
+        not is_package
+        or os.path.basename(compressed_copy) != os.path.basename(out_path)
+    ):
+        raise ValueError("'compressedCopy' has an invalid value")
+
     drv_path = text("drvPath", STORE_PATH_RE)
     if drv_path and not drv_path.endswith(".drv"):
         raise ValueError("'drvPath' has an invalid value")
@@ -238,6 +259,7 @@ def parse_manifest(data, file_name):
         gc_root=flag("gcRoot"),
         keep_for_hours=keep_for_hours,
         updates_in_background=text("updates") == "background",
+        compressed_copy=compressed_copy,
         manifest="",
     )
 
@@ -747,6 +769,14 @@ def update_record(app):
     return f"{state_home}/deferred-apps/updates/{app.name}"
 
 
+def lock_dir():
+    """Where launchers keep the lock and the state of a download."""
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime_dir:
+        return f"{runtime_dir}/deferred-apps"
+    return os.path.join(os.path.dirname(gc_root_dir()), "locks")
+
+
 def version_until_update(app, nix):
     """The older version that the launcher starts because the installed one is missing,
     or None. Also right after a rebuild, before a launch has noticed the update."""
@@ -765,13 +795,7 @@ def version_until_update(app, nix):
 
 def lock_file(app):
     """A launcher holds a lock on this file while it downloads the app."""
-    runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
-    lock_dir = (
-        f"{runtime_dir}/deferred-apps"
-        if runtime_dir
-        else os.path.join(os.path.dirname(gc_root_dir()), "locks")
-    )
-    return f"{lock_dir}/{app.name}.lock"
+    return f"{lock_dir()}/{app.name}.lock"
 
 
 def waiting_update(app, nix):
@@ -931,6 +955,8 @@ def describe_app(entry):
                 if days > 0
                 else " for less than a day"
             )
+    if entry["compressedCopy"]:
+        state += f", compressed copy {entry['compressedCopy']}"
     return state
 
 
@@ -986,6 +1012,7 @@ def cmd_status(args):
                 if protected
                 else None,
                 "gcRoot": app.gc_root,
+                "compressedCopy": app.copy_state,
                 "diskSize": None,
                 "storePaths": evaluation.paths or [],
                 "installable": app.installable if app.mode == "pname" else None,
@@ -1128,6 +1155,13 @@ def cmd_size(args):
                 f"Together {human_size(total_download)} to download, "
                 f"{human_size(total_unpacked)} unpacked. Apps can share dependencies."
             )
+        kept = [
+            app.name
+            for app, entry in zip(apps, entries)
+            if app.copy_state == "ready" and entry["state"] != "downloaded"
+        ]
+        if kept:
+            say(f"A compressed copy is on this computer already: {', '.join(kept)}")
         if any(entry["state"] == "build" for entry in entries):
             say("A build can download more, such as an installer of the vendor.")
         for entry in entries:
@@ -1148,9 +1182,30 @@ def fetch_app(nix, app, manifests):
     if present:
         say(f"{app.name}: already downloaded")
     else:
-        say(f"{app.name}: downloading")
-        sys.stdout.flush()
+        if app.copy_state == "ready":
+            say(f"{app.name}: unpacking the copy on this computer")
+            sys.stdout.flush()
+            source = os.path.dirname(os.path.dirname(app.compressed_copy))
+            nix.run(
+                "nix-store",
+                *["-r", *paths, "--option", "substituters", f"file://{source}"],
+                show_errors=True,
+            )
+            present = not nix.invalid(paths)
+            if not present:
+                # A FIFO that lets the service look for damage
+                with contextlib.suppress(OSError):
+                    request = os.open(f"{source}-check", os.O_WRONLY | os.O_NONBLOCK)
+                    try:
+                        if stat.S_ISFIFO(os.fstat(request).st_mode):
+                            os.write(request, b"\n")
+                    finally:
+                        os.close(request)
+        if not present:
+            say(f"{app.name}: downloading")
+            sys.stdout.flush()
         if app.mode == "package":
+            # Does nothing if the copy was unpacked
             result = nix.run("nix-store", "-r", *paths, show_errors=True)
             if result.returncode != 0 and app.drv_path and os.path.isfile(app.drv_path):
                 result = nix.run(
@@ -1225,6 +1280,150 @@ def cmd_fetch(args):
     report_problems(manifests)
     if failed:
         warn(f"failed: {', '.join(failed)}")
+    return EXIT_FAILED if failed else EXIT_OK
+
+
+DOWNLOAD_RE = re.compile(r"([1-9][0-9]{0,9} [0-9]{1,20}) (open|ask|update|other)")
+STOP_TIMEOUT = 20  # seconds
+
+
+def process_start(pid):
+    """The start time of a process of this user, or None."""
+    try:
+        if os.stat(f"/proc/{pid}").st_uid != os.geteuid():
+            return None
+        with open(f"/proc/{pid}/stat", errors="replace") as file:
+            # The name of the program can contain anything
+            return file.read().rpartition(") ")[2].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
+def lock_within(file, seconds):
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.05)
+        else:
+            return True
+
+
+def is_locked(path):
+    try:
+        with open(path) as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
+def signal_download(name):
+    """Tell the launcher that downloads this app to stop. Returns a handle for its
+    process, or None if there is no such launcher. wrappers/running.sh describes the
+    files, and why this has to lock one of them."""
+    base = f"{lock_dir()}/{name}"
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        fd = os.open(f"{base}.download", flags)
+    except OSError:
+        return None
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid():
+        os.close(fd)
+        return None
+    with open(fd, errors="replace") as file:
+        if not lock_within(file, 5):
+            raise CliError("another program is using the state of this download")
+        match = DOWNLOAD_RE.fullmatch(file.readline(100).rstrip("\n"))
+        try:
+            is_current = os.path.samestat(os.lstat(f"{base}.download"), info)
+        except OSError:
+            is_current = False
+        # After a launcher was killed, its file is still there
+        if not match or not is_current or not is_locked(f"{base}.lock"):
+            return None
+        pid, start = match[1].split()
+        try:
+            process = os.pidfd_open(int(pid))
+        except (OSError, OverflowError):
+            return None
+        # The handle cannot change to another process any more, so this check holds
+        if process_start(pid) != start:
+            os.close(process)
+            return None
+        # Launches that wait for this download must not start it again. On a full disk
+        # they do, but this one can still be stopped.
+        with contextlib.suppress(OSError):
+            with open(f"{base}.stopped.new", "w") as stopped:
+                stopped.write(f"{match[1]}\n")
+            os.replace(f"{base}.stopped.new", f"{base}.stopped")
+        try:
+            signal.pidfd_send_signal(process, signal.SIGTERM)
+            # A suspended launcher only ends once it goes on
+            with contextlib.suppress(ProcessLookupError):
+                signal.pidfd_send_signal(process, signal.SIGCONT)
+        except OSError as error:
+            os.close(process)
+            raise CliError(f"could not be stopped: {error.strerror}") from None
+        return process
+
+
+def cmd_stop(args):
+    if bool(args.names) == args.all:
+        raise CliError("give the names of apps, or --all", EXIT_USAGE)
+    manifests = load_manifests()
+    # An app that was just removed from the configuration can still be downloading
+    try:
+        running = {
+            name.removesuffix(".download")
+            for name in os.listdir(lock_dir())
+            if name.endswith(".download")
+        }
+    except OSError:
+        running = set()
+    running = {name for name in running if NAME_RE.fullmatch(name)}
+    if args.all:
+        names = sorted(running)
+    else:
+        names = list(dict.fromkeys(args.names))
+        select_apps(manifests, [name for name in names if name not in running])
+
+    failed = found = False
+    for name in names:
+        try:
+            process = signal_download(name)
+            if process is None:
+                base = f"{lock_dir()}/{name}"
+                if os.path.lexists(f"{base}.download") and is_locked(f"{base}.lock"):
+                    # The launcher was killed, but not Nix
+                    found = True
+                    say(
+                        f"{name}: no launcher is downloading it, but a download that was "
+                        "left behind may still run. The next start waits until it ends"
+                    )
+                elif not args.all:
+                    say(f"{name}: no launcher is downloading it")
+                continue
+            found = True
+            # The launcher first stops Nix and cleans up
+            poll = select.poll()
+            poll.register(process, select.POLLIN)
+            ended = poll.poll(STOP_TIMEOUT * 1000)
+            os.close(process)
+            if not ended:
+                raise CliError(f"told to stop, but still there after {STOP_TIMEOUT} s")
+            say(f"{name}: stopped")
+        except CliError as error:
+            warn(f"{name}: {error}")
+            failed = True
+    if args.all and not found and not failed:
+        say("No launcher is downloading anything.")
     return EXIT_FAILED if failed else EXIT_OK
 
 
@@ -1558,17 +1757,6 @@ def check_menu(app, paths, session, add):
         report("error" if reason else "warning", code, text)
 
 
-def is_locked(app):
-    try:
-        with open(lock_file(app)) as lock:
-            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return True
-    except OSError:
-        pass
-    return False
-
-
 def check_last_start(app, downloaded, add):
     """What the log says about the last start without a terminal."""
     state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
@@ -1617,7 +1805,7 @@ def check_last_start(app, downloaded, add):
     elif result in ("unfinished", "stopped") and not downloaded:
         if result == "stopped":
             report("warning", result, f"the last start was stopped on {when}")
-        elif is_locked(app):
+        elif is_locked(lock_file(app)):
             report("ok", "downloading", "the launcher is downloading it now")
         else:
             report(
@@ -1626,7 +1814,7 @@ def check_last_start(app, downloaded, add):
                 f"the download that began on {when} was cut off. Details: {path}",
             )
     elif result == "asking" and not downloaded:
-        if is_locked(app):
+        if is_locked(lock_file(app)):
             report("ok", result, "the launcher waits for your answer: download it?")
         else:
             report(
@@ -1634,6 +1822,8 @@ def check_last_start(app, downloaded, add):
                 result,
                 f"the launcher was stopped on {when}, while it asked whether to download it",
             )
+    elif result == "update-stopped":
+        report("ok", result, f"you stopped the download of its update on {when}")
     elif result == "declined":
         report("ok", result, f"you did not want to download it on {when}")
     else:
@@ -1780,6 +1970,18 @@ def cmd_doctor(args):
                     )
         if len(checks) == found:
             add("gc-roots", "ok", f"{len(roots)} link(s) in {gc_root_dir()}")
+
+    kept = [app for app in manifests.apps.values() if app.copy_state]
+    missing = [app.name for app in kept if app.copy_state == "missing"]
+    if missing:
+        add(
+            "compressed",
+            "warning",
+            f"no compressed copy yet of {', '.join(missing)}, see: "
+            "systemctl status deferred-apps-compressed.service",
+        )
+    elif kept:
+        add("compressed", "ok", f"compressed copies of {len(kept)} app(s) are ready")
 
     if folders:
         failed = [
@@ -2174,7 +2376,6 @@ def config_block(apps):
     lines = [
         "programs.deferredApps = {",
         "  enable = true;",
-        "  iconTheme.enable = false; # v0.3.0 would install about 1 GB of icons",
         "  packages = with pkgs; [",
     ]
     names = {}
@@ -2675,6 +2876,16 @@ def build_parser():
         "Download apps now. Apps with gcRoot = true or keepFor also get their GC root.",
     )
     fetch.add_argument("--all", action="store_true", help="all apps")
+
+    stop = command(
+        "stop",
+        cmd_stop,
+        "stop downloads that were started by opening an app",
+        "Stop the download of an app that you have opened, or of its update in the "
+        "background. The app does not open. This does not stop `deferred-apps fetch`, "
+        "the system fetch service, folders, or apps in the recipe mode of flatnix.",
+    )
+    stop.add_argument("--all", action="store_true", help="all of these downloads")
 
     clean_parser = command(
         "clean",

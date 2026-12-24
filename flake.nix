@@ -41,6 +41,7 @@
       #         programs.deferredApps = {
       #           enable = true;
       #           apps = [ "spotify" "discord" "obs-studio" ];
+      #           allowUnfree = true;
       #         };
       #       }
       #     ];
@@ -151,7 +152,7 @@
             1. In `inputs`:
 
                     deferred-apps = {
-                      url = "github:WitteShadovv/deferred-apps/v0.3.0";
+                      url = "github:WitteShadovv/deferred-apps/v0.4.0";
                       inputs.nixpkgs.follows = "nixpkgs";
                     };
 
