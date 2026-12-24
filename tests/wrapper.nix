@@ -4059,6 +4059,16 @@ in
         fake_df 2500
         launch
         [ "$status" = 1 ] || fail "2500 MiB are not enough"
+        # A ZFS dataset can have a space in its name
+        launch_from() {
+          { echo "#!$BASH"; echo "echo Filesystem; echo '$1' 9 9 $((2700 * 1024)) 1% /nix/store"; } > fakes/df
+          uninstall
+          launch
+        }
+        launch_from "tank/my data"
+        launched ""
+        uninstall
+        fake_df 2500
         # Text from outside must not reach the arithmetic of Bash, which runs commands
         export FAKE_UNPACKED="PATH[\$(touch\''${IFS}$PWD/ran)] MiB"
         launch

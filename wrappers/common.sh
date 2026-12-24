@@ -745,7 +745,9 @@ check_free_space() {
   [ "$_deferred_MIN_FREE_SPACE_MB" -gt 0 ] || return 0
   free=$(df -Pk "${_deferred_OUT_PATHS[0]%/*}" 2>/dev/null | {
     read -r _
-    read -r _ _ _ free _ && echo $((free / 1024))
+    # The name in the first column can contain spaces
+    IFS= read -r free && [[ $free =~ [[:space:]]([0-9]+)[[:space:]]+[0-9]+%[[:space:]] ]] &&
+      echo $((BASH_REMATCH[1] / 1024))
   }) || return 0
   if [ $((free - $(to_mib "${_deferred_UNPACKED_SIZE:-0}"))) -lt "$_deferred_MIN_FREE_SPACE_MB" ]; then
     _deferred_CODE="low-space"
