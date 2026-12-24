@@ -456,6 +456,14 @@ let
     in
     lib.findFirst startsExe fallback entries;
 
+  # The ID of an app in nixpkgs, such as org.gnome.Calculator, or null. Desktops find the
+  # entry of a window by it. Written by scripts/update-app-ids.py.
+  getAppId =
+    let
+      appIds = lib.importJSON ./lib/app-ids.json;
+    in
+    pname: appIds.${pname} or appIds.${lib.last (parsePname pname)} or null;
+
   # The arguments after the program of an Exec line, or null if the line starts
   # another program than exe
   getExecArgs =
@@ -796,6 +804,17 @@ let
       # The first value that is not null
       firstOf = values: lib.findFirst (value: value != null) null values;
 
+      # Another flake can use the name for something else, and another program of the
+      # package has another ID
+      knownAppId =
+        if
+          flakeRef == "nixpkgs"
+          && (exe == null || sourcePackage != null && finalExe == getMainProgramFromPackage sourcePackage)
+        then
+          getAppId (if hasPackage then pkgPname else validatedPname)
+        else
+          null;
+
       # An app the user renamed (spotify-unstable) needs a name of its own
       isRenamed = pnameOverride != null && hasPackage && pnameOverride != pkgPname;
       # On one line, as the menu shows it
@@ -1035,6 +1054,7 @@ let
         startupWMClass = toDesktopString (firstOf [
           startupWMClass
           (sourceText "StartupWMClass")
+          knownAppId
           finalExe
         ]);
       };
