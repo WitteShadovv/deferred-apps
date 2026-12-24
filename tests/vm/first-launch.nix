@@ -65,7 +65,7 @@ in
 pkgs.testers.runNixOSTest {
   name = "deferred-apps-first-launch";
 
-  nodes.machine = {
+  nodes.machine = { config, ... }: {
     imports = [ self.nixosModules.default ];
 
     programs.deferredApps = {
@@ -80,6 +80,15 @@ pkgs.testers.runNixOSTest {
     };
 
     users.users.alice.isNormalUser = true;
+
+    # As in docs/options.md, but the test starts it
+    systemd.user.services.demo-at-login = {
+      path = [ "/run/current-system/sw" ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${lib.getExe config.programs.deferredApps.launchers.vm-demo} at login";
+      };
+    };
 
     virtualisation.writableStore = true;
 
@@ -153,8 +162,8 @@ pkgs.testers.runNixOSTest {
     with subtest("Apps are absent from the store and the system closure"):
         closure = machine.succeed("nix-store -qR /run/current-system").split()
         # The wrappers are in the closure, so the query sees what it should.
-        assert any(p.endswith("-deferred-vm-demo") for p in closure), closure
-        assert any(p.endswith("-deferred-vm-rooted") for p in closure), closure
+        assert any(p.endswith("-deferred-vm-demo-1.0") for p in closure), closure
+        assert any(p.endswith("-deferred-vm-rooted-1.0") for p in closure), closure
         for path in [DEMO, DEMO_DRV, ROOTED, ROOTED_DRV]:
             assert path not in closure, path
             assert_absent(path)
@@ -214,6 +223,12 @@ pkgs.testers.runNixOSTest {
 
     with subtest("A collected app is fetched again on the next launch"):
         cache_on()
+        # Here by a user service, like an app that starts at login
+        machine.succeed("loginctl enable-linger alice")
+        machine.wait_for_unit("user@1000.service")
+        machine.succeed("systemctl --user -M alice@ start demo-at-login.service")
+        machine.succeed("journalctl -b | grep 'uid=1000 args=at login'")
+        machine.succeed(f"nix-store --check-validity {DEMO}")
         launch("vm-demo")
   '';
 }

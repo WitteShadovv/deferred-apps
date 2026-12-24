@@ -1,19 +1,16 @@
-# Situation: you want to defer unfree apps such as Spotify and Discord.
+# Unfree apps such as Spotify and Discord.
 #
-# Think twice. cache.nixos.org has no builds of them, so the first launch fetches
-# the vendor's files and builds the package on your machine. That needs the build
-# recipe (.drv file), which exists on the machine that evaluated the configuration
-# until garbage collection removes it. If the recipe is gone, the launch fails.
-#
-# To do the slow part right after a rebuild, while the recipe is there:
+# cache.nixos.org does not have them. The first launch fetches the vendor's files and
+# builds the package on your machine. The system keeps the build recipes for that, which
+# takes about 20 MiB. To build a package right after a rebuild:
 #
 #   nix build --no-link .#nixosConfigurations.myhost.pkgs.spotify
 #
 # For NixOS. In standalone Home Manager use .#homeConfigurations.myuser.pkgs.spotify.
 { lib, pkgs, ... }:
 {
-  # Allows only these. Discord consists of two packages. If you set this option
-  # elsewhere already, add the names there.
+  # Allows only these. Discord consists of two packages. If you already set this option
+  # elsewhere, add the names there.
   nixpkgs.config.allowUnfreePredicate =
     pkg:
     builtins.elem (lib.getName pkg) [
@@ -24,19 +21,13 @@
 
   programs.deferredApps = {
     enable = true;
-    iconTheme.enable = false;
     packages = with pkgs; [
       discord
       spotify
     ];
 
-    # Garbage collection keeps an app once you have opened it. In v0.3.0 this
-    # keeps the version you opened first, also after updates; v0.4.0 (not released
-    # yet) moves on to the new version. To release it, delete its link in
-    # ~/.local/share/deferred-apps/gcroots/.
+    # Garbage collection keeps the apps you have opened. To release one, delete its link
+    # in ~/.local/share/deferred-apps/gcroots/.
     gcRoot = true;
-
-    # Needs v0.4.0: garbage collection also keeps the build recipes, about 20 MiB.
-    # keepDrv = true;
   };
 }

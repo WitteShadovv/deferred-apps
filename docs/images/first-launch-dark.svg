@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 646" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 622" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
   <title id="t">What happens when you open a deferred app</title>
-  <desc id="d">You open the app. If it is already in the Nix store, it starts without a download. If not, Nix downloads it: you wait for the whole download, and it needs a network. v0.4.0, which is not released yet, shows the size and the progress; v0.3.0 only shows one notification. If no cache has the app, Nix builds it on your machine, which can take long and fails if the build recipe is gone. v0.4.0 can keep the recipe. Then the app starts and stays in the store. After garbage collection, or an update that changes the app, the next launch downloads it again.</desc>
+  <desc id="d">You open the app. If it is already in the Nix store, it starts without a download. If not, Nix downloads it: you wait for the whole download, and it needs a network. You see the size and the progress. If no cache has the app, Nix builds it on your machine, which can take long and fails if the build recipe is gone. The option keepDrv keeps the recipe. Then the app starts and stays in the store. After garbage collection, or an update that changes the app, the next launch downloads it again.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#9da7b3"/></marker>
   </defs>
-  <rect x="1" y="1" width="718" height="644" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
+  <rect x="1" y="1" width="718" height="620" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
   <text x="28" y="44" font-size="21" font-weight="700" fill="#f0f6fc">What happens when you open a deferred app</text>
 
   <g fill="#161b22" stroke="#6e7681" stroke-width="1.5">
@@ -39,12 +39,11 @@
     <text x="464" y="199">No download.</text>
     <text x="48" y="314">You wait for the whole download.</text>
     <text x="48" y="339">Needs a network.</text>
-    <text x="48" y="364">v0.4.0*: shows size and progress.</text>
-    <text x="48" y="389">v0.3.0: only one notification.</text>
+    <text x="48" y="364">You see the size and progress.</text>
     <text x="464" y="314">On your machine. This can</text>
     <text x="464" y="339">take long, and it fails if</text>
     <text x="464" y="364">the build recipe is gone.</text>
-    <text x="464" y="389">v0.4.0* can keep it.</text>
+    <text x="464" y="389">keepDrv can keep it.</text>
     <text x="48" y="512">The app stays in the Nix store.</text>
   </g>
   <g fill="#9da7b3" font-size="16">
@@ -55,5 +54,4 @@
   </g>
   <path d="M28 551H692" stroke="#30363d"/>
   <text font-size="16" fill="#f0f6fc"><tspan x="28" y="577">After garbage collection, or an update that changes the app,</tspan><tspan x="28" y="600">the next launch downloads it again.</tspan></text>
-  <text x="28" y="626" font-size="15" fill="#9da7b3">* v0.4.0 is not released yet.</text>
 </svg>

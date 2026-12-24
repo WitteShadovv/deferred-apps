@@ -1,222 +1,132 @@
 # Testing
 
-This document explains how Deferred Apps is tested, which helpers to use, and which checks still require manual verification.
+## Commands
 
-## Quick Commands
-
-Run the full local test and quality suite:
+Run everything that a pull request needs, except the VM tests:
 
 ```bash
 ./scripts/quality-gates.sh
 ```
 
-Inside the development shell (`nix develop`), `just` lists the single steps:
+Inside `nix develop`, `just` lists the single steps:
 
 ```bash
 just lint              # formatting, statix, deadnix, shellcheck, ruff, actionlint, zizmor
 just test <test-name>  # one check
-just vm                # a VM test, `just vm system-fetch` for the other one
+just vm                # the VM test first-launch, `just vm updates` for another one
 just check-stable      # all checks on the current stable NixOS release
 just release-smoke     # rehearse a release
 ```
 
-Run a specific check:
-
-```bash
-nix build .#checks.x86_64-linux.<test-name>
-```
-
-Run a specific check with logs:
+Without `just`:
 
 ```bash
 nix build .#checks.x86_64-linux.<test-name> -L
+nix flake show --json | jq '.checks["x86_64-linux"] | keys'   # names of all checks
 ```
 
-List available checks:
+## Test files
 
-```bash
-nix flake show --json | jq '.checks["x86_64-linux"] | keys'
-```
-
-## Test Categories
-
-The test suite is organized in `tests/`.
+These are in `tests/`:
 
 | File | Focus |
 | --- | --- |
-| `internal.nix` | internal helper behavior |
-| `library.nix` | `mkDeferredApp` in pname mode |
-| `package-mode.nix` | `mkDeferredApp` in package mode |
-| `batch.nix` | batch helpers |
-| `collision.nix` | terminal command collision detection |
-| `module.nix` | NixOS module integration |
-| `home-manager.nix` | Home Manager module integration |
-| `nested.nix` | nested attribute paths like `python313Packages.numpy` |
-| `error.nix` | expected failures and validation errors |
-| `compat.nix` | `default.nix` compatibility checks |
-| `cli-mode.nix` | CLI-only wrappers, `cliPackages`, and `cliApps` |
-| `wrapper.nix` | wrapper scripts run against fake `nix` commands and a real Nix, and shellcheck |
-| `wrapper-output.nix` | manifest, desktop entry, icon and commands of a wrapper |
+| `internal.nix` | internal helpers |
+| `library.nix` | `mkDeferredApp` with `pname` |
+| `package-mode.nix` | `mkDeferredApp` with `package` |
+| `batch.nix` | functions that take a list |
+| `collision.nix` | two apps with the same command |
+| `module.nix` | NixOS module |
+| `home-manager.nix` | Home Manager module |
+| `nested.nix` | attribute paths like `python313Packages.numpy` |
+| `error.nix` | expected failures |
+| `compat.nix` | `default.nix` |
+| `cli-mode.nix` | `cliOnly`, `cliPackages` and `cliApps` |
+| `wrapper.nix` | launcher scripts with fake `nix` commands and with a real Nix, and shellcheck |
+| `wrapper-output.nix` | manifest, desktop entry, icon and commands of a launcher |
 | `app-set.nix` | how the modules combine the app lists, `extraApps` and global settings |
 | `cli.nix` | the `deferred-apps` command |
+| `cli-rescue.nix` | `deferred-apps rescue` |
+| `cli-savings.nix` | `deferred-apps savings` |
 | `system-fetch.nix` | the fetch service and the warning for confined SELinux logins |
-| `templates.nix` | flake templates and examples |
+| `deferred-paths.nix` | folders that download themselves |
+| `keep-compressed.nix` | compressed copies |
+| `templates.nix` | templates and examples |
 | `flatnix-recipe.nix` | flatnix integration, with a stub of flatnix |
 
-Two directories are flakes of their own, so that their inputs stay out of `flake.lock`. `nix flake check` in the root does not run them:
+The checks named `*-real-nix*` also run with the newest Nix (`<name>-latest`) and with Lix (`<name>-lix`).
+
+Two directories are flakes of their own, so that their inputs stay out of `flake.lock`. `nix flake check` does not run them:
 
 | Directory | Focus |
 | --- | --- |
-| `tests/flatnix/` | the real flatnix, run by a separate CI workflow; see [docs/flatnix.md](docs/flatnix.md#what-was-tested) |
-| `tests/selinux/` | nixos-selinux in enforcing mode, run by hand; see [docs/selinux.md](docs/selinux.md#tests) |
+| `tests/flatnix/` | [the real flatnix](docs/flatnix.md#tests), run by its own workflow |
+| `tests/selinux/` | [nixos-selinux](docs/selinux.md#tests) in enforcing mode, run by hand |
 
-## VM Tests
+## VM tests
 
-`tests/vm/` boots a real NixOS machine and launches real wrappers. These tests are slow and need KVM, so `nix flake check` does not build them. CI runs them on x86_64. Run them explicitly:
+`tests/vm/` boots a NixOS machine and starts real launchers. These tests need KVM and are not part of `nix flake check`. CI runs them on x86_64.
 
 ```bash
 nix build .#vmTests.first-launch -L
-nix build .#vmTests.system-fetch -L
 ```
 
-`first-launch` covers package mode: the app is absent from the store and the system closure at boot, is fetched from a local binary cache on first launch by an unprivileged user, runs again with the cache off, fails with a clear error when the cache is unreachable, and survives `nix-collect-garbage` when `gcRoot = true`. It also checks what `deferred-apps status` and `deferred-apps doctor` say about this.
+| Test | What it covers |
+| --- | --- |
+| `first-launch` | download from a local binary cache as an ordinary user, launch without the cache, error if the cache is unreachable, `gcRoot`, `launchers`, `deferred-apps status` and `doctor` |
+| `system-fetch` | the [fetch service](docs/selinux.md#the-fetch-service) where users may not use the Nix daemon |
+| `updates` | `updates = "background"`, `keepFor` and `openAfterDownload` with two versions of an app |
+| `deferred-paths` | [folders](docs/deferred-folders.md): what starts a download, waiting readers, garbage collection, sleep and switches |
+| `keep-compressed` | [compressed copies](docs/options.md#compressed-copies): offline launch, garbage collection, unsigned and damaged archives, access rights, a cache with a password |
 
-`system-fetch` covers the [fetch service](docs/selinux.md#the-fetch-service) on a machine where ordinary users may not use the Nix daemon.
+## Test helpers
 
-## Test Helpers
+They are in `tests/lib.nix`.
 
-Shared helpers live in `tests/lib.nix`.
-
-### `mkCheck`
-
-Use for pure evaluation assertions that do not require building a derivation.
+| Helper | Use it for |
+| --- | --- |
+| `mkCheck` | conditions that need no build, such as option values |
+| `mkBuildCheck` | files, commands and scripts in a built launcher |
+| `mkClosureCheck` | the size and the content of a closure |
+| `testShouldFail`, `testListShouldFail` | arguments that must stop the evaluation |
 
 ```nix
 mkCheck "name" (someCondition == true)
-```
 
-Best for:
-
-- option evaluation
-- list lengths
-- simple invariants
-
-### `mkBuildCheck`
-
-Use when you need to build a wrapper and inspect its output.
-
-```nix
 mkBuildCheck "name" derivation ''
   test -f "$drvPath/libexec/deferred-foo" || exit 1
 ''
-```
 
-Best for:
-
-- wrapper file layout
-- desktop file presence or absence
-- terminal command symlinks
-- generated script content
-
-### `mkClosureCheck`
-
-Use to protect closure-size-sensitive behavior.
-
-```nix
 mkClosureCheck "name" derivation {
   maxPaths = 5;
   forbiddenPatterns = [ "papirus" ".drv$" ];
 }
 ```
 
-Best for:
+## Which tests to change
 
-- preventing accidental theme/package references
-- ensuring `.drv` files do not leak into closures
-- keeping CLI-only outputs minimal
+- Library: `library.nix`, `package-mode.nix`, `collision.nix`, `error.nix` or `cli-mode.nix`
+- Module options: `module.nix` and `home-manager.nix`
+- Anything that can add store paths to a launcher: a `mkClosureCheck`. Launchers must not contain the icon theme, and `.drv` files only with `keepDrv`.
 
-### `testShouldFail` and `testListShouldFail`
+A bug fix should come with a test that fails without it. If something is hard to test automatically, describe in the pull request how you checked it.
 
-Use for validation behavior that should fail during evaluation.
+## Check by hand
 
-Best for:
+The automated tests do not cover these:
 
-- invalid `pname` input
-- missing attributes
-- invalid combinations of options
-
-## Choosing the Right Coverage
-
-### If you change library behavior
-
-Usually update one or more of:
-
-- `library.nix`
-- `package-mode.nix`
-- `collision.nix`
-- `error.nix`
-- `cli-mode.nix`
-
-### If you change module options
-
-Usually update one or more of:
-
-- `module.nix`
-- `home-manager.nix`
-- docs in `docs/options.md` (and `README.md` if the basics change)
-
-### If you change closure-sensitive behavior
-
-Add or update `mkClosureCheck` coverage.
-
-This project is intentionally strict about:
-
-- not pulling large icon themes into runtime closures
-- not dragging `.drv` files into system closures
-- keeping CLI-only wrappers lightweight
-
-## Manual Checks Still Needed
-
-Some important behaviors are not fully covered by `nix flake check`.
-
-### Runtime wrapper behavior
-
-`tests/wrapper.nix` runs the wrapper scripts against fake `nix`, `nix-store` and `notify-send` commands, and lints them with shellcheck. The VM tests cover real package mode downloads and GC roots. Manual verification may still be needed for:
-
-- first launch of an app given by name, with the real nixpkgs
+- the first launch of an app given by name, with the real nixpkgs
 - how notifications look
-- real launcher integration in a desktop environment
+- menu entries and icons in a real desktop
 
-### NixOS and Home Manager integration
+`nixos-rebuild build` or `home-manager build` with your own configuration is a good start.
 
-Automated tests cover evaluation and package generation, but not full activation behavior.
+`nix flake check` cannot evaluate `default.nix`. `./scripts/check-default-nix.sh` does that and is part of the quality gates.
 
-Useful manual checks:
-
-```bash
-# NixOS
-nixos-rebuild build
-
-# Home Manager
-home-manager build
-```
-
-Then verify desktop entries, icons, and launcher behavior in a real environment.
-
-### `default.nix` compatibility
-
-`nix flake check` cannot evaluate `default.nix`, because it needs impure evaluation. `./scripts/check-default-nix.sh` does, and is part of the quality gates. It also fails on evaluation warnings.
-
-## Common Debugging Commands
+## Debugging
 
 ```bash
 nix eval .#checks.x86_64-linux.<test-name> --show-trace
 nix build .#checks.x86_64-linux.<test-name> -L --keep-failed
 nix path-info -rsSh .#checks.x86_64-linux.<test-name>
 ```
-
-## When in Doubt
-
-Prefer adding a focused regression test over relying on reviewer memory.
-
-If a behavior is difficult to test automatically, document the manual verification steps in the PR.

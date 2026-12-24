@@ -20,7 +20,8 @@ let
 
   # Names of the wrappers, after evaluating each of them completely
   wrapperNames =
-    packages: lib.sort lib.lessThan (map (p: builtins.seq p.drvPath p.name) (wrappersOf packages));
+    packages:
+    lib.sort lib.lessThan (map (p: builtins.seq p.drvPath (lib.getName p)) (wrappersOf packages));
 
   homeManagerStub.lib.homeManagerConfiguration =
     { pkgs, modules }:
@@ -71,9 +72,6 @@ let
     }).config.environment.systemPackages;
 
   evalExample = module: wrapperNames (examplePackages module);
-
-  release =
-    file: builtins.match ".*github:WitteShadovv/deferred-apps/(v[0-9.]+)\".*" (builtins.readFile file);
 in
 {
   template-nixos = mkCheck "template-nixos" (
@@ -103,13 +101,6 @@ in
         "nixos"
         "home-manager"
       ]
-  );
-
-  template-same-release = mkCheck "template-same-release" (
-    let
-      nixos = release ../templates/nixos/flake.nix;
-    in
-    nixos != null && nixos == release ../templates/home-manager/flake.nix
   );
 
   example-occasional-apps = mkCheck "example-occasional-apps" (

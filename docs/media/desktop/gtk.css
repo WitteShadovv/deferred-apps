@@ -1,0 +1,4 @@
+/* Space between the text and the edge of the terminal. */
+vte-terminal {
+  padding: 14px 18px;
+}

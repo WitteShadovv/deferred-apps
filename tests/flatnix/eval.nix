@@ -61,7 +61,7 @@ let
 
   recipeOn.programs.deferredApps.flatnix.enable = true;
   packagesOf = c: c.environment.systemPackages or c.home.packages;
-  find = c: name: lib.findFirst (p: p.name == "deferred-${name}") null (packagesOf c);
+  find = c: name: lib.findFirst (p: lib.getName p == "deferred-${name}") null (packagesOf c);
   installs = c: name: (builtins.tryEval (builtins.seq (find c name).drvPath true)).success;
   mentionsUs = lib.hasInfix "deferred";
 

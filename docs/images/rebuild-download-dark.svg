@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 516" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 497" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
   <title id="t">Download size of Blender, OBS Studio and GIMP, installed normally and deferred</title>
-  <desc id="d">With four packages standing in for a GNOME-like desktop: installed normally, the rebuild downloads 1,069 MB. Deferred with v0.3.0, it downloads 67 MB, and opening all three apps later another 1,046 MB. With v0.4.0, which is not released yet, it is 32 MB and later 1,069 MB. A full desktop shares more, so you may save less. On an empty Nix store: installed normally 1,442 MB. Deferred with v0.3.0 226 MB and later 1,269 MB, with v0.4.0 54 MB and later 1,421 MB. Sizes from cache.nixos.org on 2026-12-23.</desc>
-  <rect x="1" y="1" width="518" height="514" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
+  <desc id="d">With four packages standing in for a GNOME-like desktop: installed normally, the rebuild downloads 1,069 MB. Deferred with v0.3.0, it downloads 67 MB, and opening all three apps later another 1,046 MB. With v0.4.0, it is 32 MB and later 1,069 MB. A full desktop shares more, so you may save less. On an empty Nix store: installed normally 1,442 MB. Deferred with v0.3.0 226 MB and later 1,269 MB, with v0.4.0 54 MB and later 1,421 MB. Sizes from cache.nixos.org on 2026-12-23.</desc>
+  <rect x="1" y="1" width="518" height="495" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
   <text x="24" y="42" font-size="19" font-weight="700" fill="#f0f6fc">Deferring postpones the download</text>
   <text x="24" y="68" font-size="16" fill="#9da7b3">Blender, OBS Studio and GIMP together, in MB</text>
 
@@ -34,10 +34,10 @@
   <g font-size="16" fill="#f0f6fc">
     <text x="24" y="180">Installed normally</text>
     <text x="24" y="216">Deferred, v0.3.0</text>
-    <text x="24" y="252">Deferred, v0.4.0**</text>
+    <text x="24" y="252">Deferred, v0.4.0</text>
     <text x="24" y="330">Installed normally</text>
     <text x="24" y="366">Deferred, v0.3.0</text>
-    <text x="24" y="402">Deferred, v0.4.0**</text>
+    <text x="24" y="402">Deferred, v0.4.0</text>
   </g>
   <g font-size="16" font-weight="600" fill="#f0f6fc">
     <text x="334" y="180">1,069</text>
@@ -48,5 +48,5 @@
     <text x="380" y="402">54 + 1,421</text>
   </g>
 
-  <text font-size="15" fill="#9da7b3"><tspan x="24" y="442">* 4 packages stand in for it. A full desktop shares</tspan><tspan x="24" y="461">more, so you may save less.</tspan><tspan x="24" y="480">** Not released yet.</tspan><tspan x="24" y="499">Sizes from cache.nixos.org, 2026-12-23.</tspan></text>
+  <text font-size="15" fill="#9da7b3"><tspan x="24" y="442">* 4 packages stand in for it. A full desktop shares</tspan><tspan x="24" y="461">more, so you may save less.</tspan><tspan x="24" y="480">Sizes from cache.nixos.org, 2026-12-23.</tspan></text>
 </svg>

@@ -80,7 +80,10 @@ let
 
   # alpha and gamma have gcRoot, beta does not
   profile = mkProfile [
-    { gcRoot = true; }
+    {
+      gcRoot = true;
+      updates = "background";
+    }
     {
       name = "beta";
       outPath = paths.BETA;
@@ -88,6 +91,41 @@ let
     }
     (gamma // { gcRoot = true; })
   ];
+
+  # A normal install of alpha
+  installedAlpha = pkgs.writeTextDir "share/applications/alpha.desktop" ''
+    [Desktop Entry]
+    Type=Application
+    Exec=${pkgs.runtimeShell}
+  '';
+
+  # Launchers with menu entries, for `doctor NAME`
+  doctorProfile = pkgs.symlinkJoin {
+    name = "cli-test-doctor-profile";
+    paths = [
+      (mkProfile [
+        { outPath = builtins.unsafeDiscardStringContext installedAlpha.outPath; }
+        {
+          name = "a-b";
+          desktopId = "a-b.desktop";
+        }
+        {
+          name = "tool";
+          desktopId = null;
+          cliOnly = true;
+        }
+      ])
+      (pkgs.runCommand "launchers" { } ''
+        mkdir -p "$out/share/applications" "$out/libexec"
+        for name in alpha a-b; do
+          printf '#!/bin/sh\n' > "$out/libexec/deferred-$name"
+          chmod +x "$out/libexec/deferred-$name"
+          printf '%s\n' "[Desktop Entry]" Type=Application "Exec=$out/libexec/deferred-$name %U" \
+            > "$out/share/applications/$name.desktop"
+        done
+      '')
+    ];
+  };
 
   harness = ''
     fail() {
@@ -114,6 +152,7 @@ let
       case "$1" in
         --version) echo "nix-store (Nix) 2.99"; exit ;;
         --add-root) root="$2"; shift ;;
+        --option) copy=1; shift 2 ;;
         --print-invalid|--indirect|-q) ;;
         --dry-run|--size|-qR|--check-validity) mode="$1" ;;
         -r|--realise) mode="''${mode:--r}" ;;
@@ -145,7 +184,7 @@ let
         n=1
         for p in "''${paths[@]}"; do
           if ! grep -qxF "$p" "$VALID"; then
-            grep -qxF "$p" "$CACHED" || { echo "error: not in a cache" >&2; exit 1; }
+            [ -n "''${copy:-}" ] || grep -qxF "$p" "$CACHED" || { echo "error: not in a cache" >&2; exit 1; }
             echo "$p" >> "$VALID"
           fi
           if [ -n "$root" ]; then
@@ -251,13 +290,15 @@ in
         complete() { :; } # the bash of the build sandbox does not have it
         compgen() { printf '%s\n' $2 | grep -- "^$4"; }
         . "$completion"
-        COMP_WORDS=(deferred-apps fetch al) COMP_CWORD=2
-        _deferred_apps
-        [ "''${COMPREPLY[*]}" = alpha ] || fail "bash completion: ''${COMPREPLY[*]}"
+        for command in fetch doctor; do
+          COMP_WORDS=(deferred-apps "$command" al) COMP_CWORD=2
+          _deferred_apps
+          [ "''${COMPREPLY[*]}" = alpha ] || fail "bash completion of $command: ''${COMPREPLY[*]}"
+        done
 
         run --help
         expect 0
-        for command in status size fetch clean doctor; do
+        for command in status size savings fetch stop clean rescue doctor; do
           grep -q "$command" stdout || fail "$command is not in --help"
           deferred-apps "$command" --help > /dev/null
         done
@@ -276,6 +317,42 @@ in
       ".drv$"
     ];
   };
+
+  # keepCompressed: the marker of the service says if the app can be unpacked
+  cli-compressed =
+    mkCliCheck "cli-compressed"
+      {
+        profiles = [
+          (mkProfile [
+            { compressedCopy = "/tmp/deferred-apps-archives/ready/${baseNameOf paths.ALPHA}"; }
+            {
+              name = "beta";
+              outPath = paths.BETA;
+            }
+          ])
+        ];
+      }
+      ''
+        run status
+        expect 0
+        grep -Eq '^alpha +not downloaded, compressed copy missing +-$' stdout || fail "alpha"
+        grep -Eq '^beta +not downloaded +-$' stdout || fail "beta"
+        run doctor
+        grep -q "no compressed copy yet of alpha, see:" stdout || fail "doctor"
+
+        mkdir -p /tmp/deferred-apps-archives/ready
+        touch /tmp/deferred-apps-archives/ready/${baseNameOf paths.ALPHA}
+        run status --json
+        json '[.apps[].compressedCopy] == ["ready", null]'
+        run doctor
+        grep -q "compressed copies of 1 app(s) are ready" stdout || fail "doctor"
+        run fetch alpha
+        expect 0
+        called "-r $ALPHA --option substituters file:///tmp/deferred-apps-archives" || fail "should unpack"
+        ! grep -q "alpha: downloading" stdout || fail "it was unpacked"
+        run status alpha
+        grep -Eq '^alpha +downloaded, compressed copy ready' stdout || fail "alpha"
+      '';
 
   cli-status = mkCliCheck "cli-status" { } ''
     run status
@@ -301,9 +378,56 @@ in
     expect 0
     json '.schema == 1 and .totalDiskSize == 2097152 and .problems == []'
     json '.apps | length == 1'
-    json '.apps[0] | keys == ["cliOnly","desktopId","diskSize","displayName","exe","gcRoot",
-      "installable","manifest","mode","name","protected","reason","state","storePaths"]'
+    json '.apps[0] | keys == ["cliOnly","compressedCopy","desktopId","diskSize","displayName","exe","gcRoot",
+      "installable","manifest","mode","name","protected","protectedUntil","reason","state","storePaths","update"]'
     json '.apps[0] | .state == "downloaded" and .protected and .diskSize == 2097152'
+    json '.apps[0].protectedUntil == null and .folders == []'
+
+    # The launcher starts an older version until the update is there
+    updates="$HOME/.local/state/deferred-apps/updates"
+    export XDG_RUNTIME_DIR="$PWD/session"
+    mkdir -p "$updates" "$XDG_RUNTIME_DIR/deferred-apps"
+    echo "$ALPHA|2.0|1700000000" > "$updates/alpha.waiting"
+    printf '%s\n' "$ALPHA_OLD|1.0" "$OTHER|0.9" > "$updates/alpha"
+    echo "$ALPHA_OLD" >> "$VALID"
+    run status alpha --json
+    json '.apps[0].update == null'
+    : > "$VALID"
+    run status alpha --json
+    # The older version is gone too, so this is a normal first launch
+    json '.apps[0] | .state == "not-downloaded" and .update == null'
+    echo "$ALPHA_OLD" > "$VALID"
+    run status alpha --json
+    json '.apps[0] | .state == "not-downloaded" and .update == {"state": "waiting",
+      "usedVersion": "1.0", "version": "2.0", "missingSince": 1700000000, "failure": null}'
+    run status
+    grep -Eq '^alpha +1[.]0 in use, update to 2[.]0 missing for [0-9]{3,} days +-$' stdout || fail "alpha"
+    # The last download failed
+    printf '%s\n' "$ALPHA|2.0|$(($(date +%s) - 90000))" "Could not download {app}: reason" > "$updates/alpha.waiting"
+    run status
+    grep -Eq '^alpha +1[.]0 in use, update to 2[.]0 missing for 1 day, the last download failed +-$' stdout || fail "alpha"
+    run status alpha --json
+    json '.apps[0].update.failure == "Could not download alpha: reason"'
+    # The lock says which version is being downloaded
+    lock="$XDG_RUNTIME_DIR/deferred-apps/alpha.lock"
+    echo "$ALPHA" > "$lock"
+    exec 5>> "$lock"
+    ${pkgs.util-linux}/bin/flock 5
+    run status
+    grep -Eq '^alpha +1[.]0 in use, update to 2[.]0 is downloading +-$' stdout || fail "alpha"
+    echo "$OTHER" > "$lock"
+    run status alpha --json
+    json '.apps[0].update.state == "waiting"'
+    exec 5>&-
+    # Another version than the installed one, or damaged
+    for line in "$ALPHA_OLD|2.0|1700000000" "" $'\xff|' "$ALPHA|2.0|x" "$ALPHA|2.0"; do
+      echo "$line" > "$updates/alpha.waiting"
+      run status alpha --json
+      expect 0
+      json '.apps[0].update == null'
+    done
+    unset XDG_RUNTIME_DIR
+    printf '%s\n' "$ALPHA" "$BETA" "$SHARED" > "$VALID"
 
     # A link that Nix does not know protects nothing, nor does an old version
     rm "$NIX_STATE_DIR/gcroots/auto/alpha"
@@ -334,6 +458,180 @@ in
     FAKE_NO_DAEMON=1 run status
     expect 4
     grep -q "cannot connect" stderr || fail "error of Nix is hidden"
+  '';
+
+  # A question must not hide a part of itself with the name of a package
+  cli-question =
+    mkCliCheck "cli-question"
+      {
+        packages = [
+          pkgs.python3
+          pkgs.util-linux
+        ];
+      }
+      ''
+        cat > ask.py <<'EOF'
+        import importlib.machinery, sys, types
+        loader = importlib.machinery.SourceFileLoader("cli", sys.argv[1])
+        cli = types.ModuleType("cli")
+        sys.modules["cli"] = cli
+        loader.exec_module(cli)
+        cli.confirm("Replace tool\x1b]0;evil\x07\x1b[2K\r?", "no terminal")
+        EOF
+        echo n | script -qec "python3 -B ask.py ${cli}/bin/deferred-apps" /dev/null > stdout
+        grep -qF 'Replace tool\r? [y/N]' stdout || fail "no question"
+        ! grep -q $'\x1b' stdout || fail "escape sequences reach the terminal"
+      '';
+
+  # keepFor: status says how long, and fetching an app counts like starting it
+  cli-keep-for =
+    mkCliCheck "cli-keep-for"
+      {
+        profiles = [
+          (mkProfile [
+            {
+              gcRoot = true;
+              keepForHours = 60 * 24;
+            }
+          ])
+        ];
+      }
+      ''
+        echo "$ALPHA" > "$CACHED"
+        run fetch alpha
+        expect 0
+        run status
+        grep -Eq '^alpha +downloaded, protected for 59 more days +2.0 MiB$' stdout || fail "new"
+
+        expect_state() {
+          touch -h -d "$1" "$ROOTS/alpha"
+          run status
+          grep -Eq "^alpha +downloaded, protected for $2 +2.0 MiB$" stdout || fail "$1"
+        }
+        expect_state '58 days ago 1 hour' '2 more days'
+        expect_state '59 days ago 1 hour' '1 more day'
+        expect_state '59 days ago -1 hour' 'less than a day'
+        # Until the timer has run
+        expect_state '61 days ago' 'less than a day'
+        run status --json
+        date=$(stat -c %Y "$ROOTS/alpha")
+        json ".apps[0] | .protected and .protectedUntil == $((date + 60 * 24 * 3600))"
+
+        run fetch alpha
+        expect 0
+        ! called "--add-root" || fail "the root was already there"
+        run status
+        grep -q 'protected for 59 more days' stdout || fail "fetch does not renew the date"
+
+        # An update is no start, or an unused app would stay forever
+        : > "$VALID"
+        echo "$ALPHA_OLD" > "$VALID"
+        root alpha "$ALPHA_OLD"
+        touch -h -d '50 days ago 1 hour' "$ROOTS/alpha"
+        run fetch --updates
+        expect 0
+        [ "$(readlink "$ROOTS/alpha")" = "$ALPHA" ] || fail "update"
+        run status
+        grep -q 'protected for 10 more days' stdout || fail "an update may not renew the date"
+        run fetch --updates
+        grep -q "No app that you use" stdout || fail "nothing left to do"
+        run status
+        grep -q 'protected for 10 more days' stdout || fail "still not"
+
+        rm "$ROOTS/alpha"
+        run status --json
+        json '.apps[0] | .protected == false and .protectedUntil == null'
+      '';
+
+  # The folders of programs.deferredApps.paths, with a fake systemctl
+  cli-folders = mkCliCheck "cli-folders" { } ''
+    mkdir -p bin system mounted roots
+    sed -e "s|^FOLDERS_FILE = .*|FOLDERS_FILE = '$PWD/system/paths.json'|" \
+        -e "s|^FOLDERS_MOUNTED_DIR = .*|FOLDERS_MOUNTED_DIR = '$PWD/mounted'|" \
+        -e "s|^FOLDERS_ROOT_DIR = .*|FOLDERS_ROOT_DIR = '$PWD/roots'|" \
+        ${cli}/bin/deferred-apps > bin/deferred-apps
+    [ "$(grep -c "^FOLDERS_.*$PWD/" bin/deferred-apps)" = 3 ] || fail "paths of the test"
+    cat > fakes/systemctl <<FAKE
+    #!$BASH
+    echo "systemctl \$*" >> "$CALLS"
+    cat "$PWD/units"
+    FAKE
+    chmod +x bin/deferred-apps fakes/systemctl
+    export PATH="$PWD/bin:$PATH"
+    units() { printf 'ActiveState=%s\n\nActiveState=%s\n' "$1" "$2" > units; }
+    mounted() { mkdir -p "mounted/$1"; ln -sfn "$2" "mounted/$1/root"; }
+    line() { grep -Eq "^/deferred/$1 +$2$" stdout || fail "$1: $2"; }
+
+    cat > system/paths.json <<JSON
+    {"schema": 1, "parent": "/deferred", "folders": [
+      {"name": "docs", "storePath": "$OTHER"}, {"name": "outPath", "storePath": "$GAMMA_MAN"}]}
+    JSON
+    units inactive inactive
+    run status
+    expect 0
+    line docs 'not downloaded +-'
+    grep -q '^alpha ' stdout || fail "apps are missing"
+    called "-- deferred-path-docs.service deferred-path-outPath.service" || fail "units"
+
+    units activating failed
+    run status
+    line docs 'downloading +-'
+    line outPath 'not downloaded, the last download failed +-'
+    run status --json
+    json '.folders | map(.download) == ["downloading", "failed"]'
+    json '.folders[0] | keys == ["diskSize","download","name","path","protected","state","storePath","update"]'
+    run doctor
+    grep -q '^warning  folders: /deferred/outPath: the last download failed' stdout || fail "doctor"
+
+    # Mounted, and kept with gcRoot
+    units active inactive
+    printf '%s\n' "$OTHER" "$GAMMA_MAN" > "$VALID"
+    mounted docs "$OTHER"
+    run status
+    line docs 'downloaded, protected +2.0 MiB'
+    line outPath 'downloaded +2.0 MiB'
+    grep -q '^Together 3.0 MiB' stdout || fail "shared dependencies count once"
+    run status --json
+    json '.totalDiskSize == 3145728 and .folders[0].path == "/deferred/docs"'
+    ln -s "$GAMMA_MAN" roots/outPath
+    run status
+    line outPath 'downloaded, protected +2.0 MiB'
+
+    # Still shows the version from before an update
+    mounted docs "$SHARED"
+    echo "$SHARED" > "$VALID"
+    run status
+    line docs 'update waiting +-'
+    units activating inactive
+    run status
+    line docs 'downloading +-'
+    units failed inactive
+    run status
+    line docs 'update waiting, the last download failed +-'
+
+    # Names are names of apps
+    run status alpha
+    ! grep -q /deferred stdout || fail "folders were not asked for"
+
+    # Without systemd, and without apps
+    printf '#!%s\nexit 1\n' "$BASH" > fakes/systemctl
+    XDG_DATA_DIRS=/missing run status
+    expect 0
+    line outPath 'not downloaded +-'
+    ! grep -q "found no apps" stderr || fail "folders are enough"
+
+    for text in '{' '[]' '{"schema": 2}' \
+      '{"schema": 1, "parent": "/x/../y", "folders": []}' \
+      '{"schema": 1, "parent": "/x", "folders": [{"name": "../a", "storePath": "'"$OTHER"'"}]}' \
+      '{"schema": 1, "parent": "/x", "folders": [{"name": "a", "storePath": "/etc"}]}'; do
+      echo "$text" > system/paths.json
+      run status --json
+      expect 0
+      json '.folders == [] and (.problems | length == 1) and (.apps | length == 3)'
+      run doctor
+      expect 1
+      grep -q '^error    manifests: .*paths.json' stdout || fail "doctor: $text"
+    done
   '';
 
   # First profile wins, also over a broken manifest in a later one
@@ -434,6 +732,10 @@ in
               name = "type";
               gcRoot = "yes";
             })
+            (bad "hours" {
+              name = "hours";
+              keepForHours = "1; x";
+            })
             (bad "schema" {
               name = "schema";
               schema = 2;
@@ -467,7 +769,7 @@ in
         run status --json
         expect 0
         json '[.apps[].name] == ["good"]'
-        json '.problems | length == 21'
+        json '.problems | length == 22'
         cp stdout all
 
         echo "$ALPHA" > "$CACHED"
@@ -560,7 +862,161 @@ in
     expect 1
   '';
 
+  # Only apps of which an older version is there
+  cli-fetch-updates = mkCliCheck "cli-fetch-updates" { } ''
+    printf '%s\n' "$ALPHA" "$BETA" > "$CACHED"
+    run fetch --updates --all
+    expect 2
+    run fetch --updates
+    expect 0
+    grep -q "No app that you use" stdout || fail "nobody uses an app"
+    [ ! -s "$VALID" ] || fail "downloaded an unused app"
+    ! called build || fail "asked for an unused app by name"
+
+    # Known by its root
+    echo "$ALPHA_OLD" > "$VALID"
+    root alpha "$ALPHA_OLD"
+    run fetch --updates beta
+    expect 0
+    ! grep -qxF "$ALPHA" "$VALID" || fail "alpha was not asked for"
+    run fetch --updates
+    expect 0
+    grep -qxF "$ALPHA" "$VALID" || fail "update was not downloaded"
+    ! grep -qxF "$BETA" "$VALID" || fail "beta is not used"
+    [ "$(readlink "$ROOTS/alpha")" = "$ALPHA" ] || fail "root of alpha"
+
+    # A root whose package is gone, and one of an app by name
+    echo "$ALPHA" > "$VALID"
+    root gamma "$OTHER"
+    run fetch --updates
+    ! called build || fail "gamma is gone, so it is not used"
+    echo "$OTHER" >> "$VALID"
+    run fetch --updates
+    expect 0
+    grep -qxF "$GAMMA" "$VALID" || fail "app by name"
+
+    # Known by its launcher, and hostile content
+    rm -r "$ROOTS"
+    records="$HOME/.local/state/deferred-apps/updates"
+    mkdir -p "$records"
+    echo "--delete|1|1" > "$records/alpha"
+    echo "$ALPHA_OLD" > "$VALID"
+    run fetch --updates
+    expect 0
+    ! called --delete || fail "not a store path"
+    ! grep -qxF "$ALPHA" "$VALID" || fail "no old version is known"
+    echo "$ALPHA_OLD|1|0.9" > "$records/alpha"
+    run fetch --updates
+    expect 0
+    grep -qxF "$ALPHA" "$VALID" || fail "update in the background"
+
+    # A failure is reported
+    : > "$CACHED"
+    echo "$ALPHA_OLD" > "$VALID"
+    run fetch --updates
+    expect 1
+    grep -q "failed: alpha" stderr || fail "failure"
+  '';
+
   # Launchers in flatnix's recipe mode need several outputs
+  # Real launchers are in wrapper.nix. This is about what else can be in the files.
+  cli-stop = mkCliCheck "cli-stop" { packages = [ pkgs.util-linux ]; } ''
+    export XDG_RUNTIME_DIR="$PWD/session"
+    base="$XDG_RUNTIME_DIR/deferred-apps/alpha"
+    run stop alpha
+    expect 0
+    grep -qx "alpha: no launcher is downloading it" stdout || fail "nothing runs"
+    run stop --all
+    expect 0
+    grep -qx "No launcher is downloading anything." stdout || fail "nothing runs"
+    run stop
+    expect 2
+    run stop --all alpha
+    expect 2
+    run stop alpha nope
+    expect 3
+
+    mkdir -p "$XDG_RUNTIME_DIR/deferred-apps"
+    sleep 300 &
+    victim=$!
+    start=$(sed 's/.*) //' "/proc/$victim/stat" | cut -d ' ' -f 20)
+    exec 8>> "$base.lock"
+    flock 8
+    # Nothing here is the state of a running download
+    refused() {
+      run stop alpha
+      expect 0
+      grep -q "^alpha: no launcher is downloading it" stdout || fail "$1: believed it"
+      kill -0 "$victim" || fail "$1: hit a process"
+      [ ! -e "$base.stopped" ] || fail "$1: told others that it was stopped"
+      rm -f "$base.download"
+    }
+    for line in "" "$victim" "$victim $start" "$victim $start others" "-$victim $start open" \
+      "$victim $((start + 1)) open" "0 0 open" "-1 $start open" "$victim $start open x" $'\xff'; do
+      printf '%s\n' "$line" > "$base.download"
+      refused "$line"
+    done
+    echo "$victim $start open" > elsewhere
+    ln -s "$PWD/elsewhere" "$base.download"
+    refused "a link"
+    mkfifo "$base.download"
+    refused "a pipe"
+    mkdir "$base.download"
+    run stop alpha
+    expect 0
+    rmdir "$base.download"
+    # Nobody has the lock of the app
+    exec 8>&-
+    echo "$victim $start open" > "$base.download"
+    refused "no lock"
+
+    # The launcher has this lock while it becomes the app
+    exec 8>> "$base.lock"
+    flock 8
+    echo "$victim $start open" > "$base.download"
+    exec 7< "$base.download"
+    flock 7
+    run stop alpha
+    expect 1
+    grep -q "another program is using the state" stderr || fail "should say why"
+    refused_quietly() {
+      kill -0 "$victim" || fail "stopped the app"
+      [ ! -e "$base.stopped" ] || fail "told others that it was stopped"
+    }
+    refused_quietly
+    # It gets the lock too late
+    deferred-apps stop alpha > stdout 2> stderr 7<&- 8>&- &
+    command=$!
+    has_opened() {
+      local file
+      for file in /proc/"$command"/fd/*; do
+        [ ! "$file" -ef "$base.download" ] || return 0
+      done
+      return 1
+    }
+    for _ in $(seq 600); do ! has_opened || break; sleep 0.05; done
+    has_opened || fail "should wait for the lock"
+    rm "$base.download"
+    exec 7<&-
+    wait "$command" || fail "exit status $?"
+    grep -qx "alpha: no launcher is downloading it" stdout || fail "believed an old file"
+    refused_quietly
+
+    # The real thing. The app does not have to be installed any more.
+    echo "$victim $start other" > "$base.download"
+    mv "$base.download" "''${base%alpha}removed.download"
+    exec 9>> "''${base%alpha}removed.lock"
+    flock 9
+    run stop removed
+    expect 0
+    grep -qx "removed: stopped" stdout || fail "should stop it"
+    status=0
+    wait "$victim" || status=$?
+    [ "$status" = 143 ] || fail "not stopped by SIGTERM: $status"
+    [ "$(cat "''${base%alpha}removed.stopped")" = "$victim $start" ] || fail "others do not know"
+    [ ! -s "$CALLS" ] || fail "should not need Nix"
+  '';
+
   cli-several-outputs =
     mkCliCheck "cli-several-outputs"
       {
@@ -639,6 +1095,48 @@ in
     expect 0
     [ "$(links)" = "alpha file foreign gamma gamma-2" ] || fail "links: $(links)"
     root alpha "$ALPHA_OLD"
+    # The launcher starts this version until the update is there
+    updates="$HOME/.local/state/deferred-apps/updates"
+    mkdir -p "$updates"
+    echo "$ALPHA|2.0|1700000000" > "$updates/alpha.waiting"
+    echo "$ALPHA_OLD|1.0" > "$updates/alpha"
+    run clean --stale --yes
+    [ -L "$ROOTS/alpha" ] || fail "removed the root of a version that is in use"
+    # The update that was downloaded behind the app has a link of its own
+    root .update-alpha "$ALPHA"
+    run clean --stale --yes
+    [ -L "$ROOTS/.update-alpha" ] || fail "removed the root of the update"
+    ! grep -q "not made by Deferred Apps.*update-alpha" stderr || fail "does not know the link"
+    run clean alpha --yes
+    [ ! -e "$ROOTS/.update-alpha" ] && [ ! -L "$ROOTS/.update-alpha" ] || fail "left the root of the update"
+
+    # The same after a rebuild, before the first launch: no file says that an update is
+    # missing, or it is about an update that was replaced before it was opened
+    root alpha "$ALPHA_OLD"
+    grep -vxF "$ALPHA" "$VALID" > tmp && cp tmp "$VALID"
+    root .update-alpha "$OTHER"
+    echo "$OTHER|1.5|1700000000" > "$updates/alpha.waiting"
+    run clean --stale --yes
+    [ -L "$ROOTS/alpha" ] || fail "removed the root of the version that starts next"
+    [ ! -L "$ROOTS/.update-alpha" ] || fail "kept an update that nobody will open"
+    rm "$updates/alpha.waiting"
+    run clean --stale --yes
+    [ -L "$ROOTS/alpha" ] || fail "removed the root of the version that starts next"
+    # Without updates = "background", the launcher never starts it
+    mkdir -p waits/deferred-apps/apps.d
+    for file in ${profile}/share/deferred-apps/apps.d/*.json; do
+      jq -c '.updates = "wait"' "$file" > "waits/deferred-apps/apps.d/''${file##*/}"
+    done
+    echo "$ALPHA|2.0|1700000000" > "$updates/alpha.waiting"
+    XDG_DATA_DIRS="$PWD/waits" run clean --stale
+    grep -q "alpha -> $ALPHA_OLD.*not the installed version" stdout || fail "kept an unused version"
+    rm "$updates/alpha.waiting"
+    # A version that ran before is no update
+    echo "$ALPHA|0.8" >> "$updates/alpha"
+    run clean --stale
+    grep -q "alpha -> $ALPHA_OLD.*not the installed version" stdout || fail "kept a version after a rollback"
+    echo "$ALPHA_OLD|1.0" > "$updates/alpha"
+    echo "$ALPHA" >> "$VALID"
     grep -vxF "$GAMMA_MAN" "$VALID" > tmp && cp tmp "$VALID"
     run clean --stale --yes
     [ "$(links)" = "file foreign gamma" ] || fail "links: $(links)"
@@ -693,6 +1191,20 @@ in
     ! grep -q secret stdout || fail "secret in the output"
     ! called "store info" || fail "doctor must be offline"
 
+    run doctor --online
+    expect 0
+    grep -q "^warning *apps: alpha: cannot start" stdout || fail "alpha cannot start"
+    grep -q "^warning *apps: beta: cannot start" stdout || fail "beta cannot start"
+    ! grep -q "gamma: cannot start" stdout || fail "gamma is looked up at its launch"
+    echo "$ALPHA" > "$CACHED"
+    echo "$BETA" > "$VALID"
+    run doctor --online
+    ! grep -q "cannot start" stdout || fail "a cache has alpha, and beta is there"
+    : > "$CACHED"
+    FAKE_OFFLINE=1 run doctor --online
+    ! grep -q "cannot start" stdout || fail "not known without the caches"
+    : > "$VALID"
+
     run doctor --online --json
     expect 0
     json '.schema == 1 and .ok and (.checks | map(keys == ["id", "message", "status"]) | all)'
@@ -724,6 +1236,197 @@ in
     run status
     expect 4
   '';
+
+  # Is the menu entry of an app where the desktop looks, and does it show it?
+  cli-doctor-menu =
+    mkCliCheck "cli-doctor-menu"
+      {
+        profiles = [ doctorProfile ];
+      }
+      ''
+        # Usage: menu <status> <code> [<part of the message>]
+        menu() {
+          run doctor alpha --json
+          jq -e --arg status "$1" --arg code "$2" '.checks[] | select(.id == "menu")
+            | .app == "alpha" and .status == $status and .code == $code' stdout > /dev/null ||
+            fail "menu should be: $1 $2"
+          grep -qF -- "''${3:-}" stdout || fail "menu should say: $3"
+          if [ "$1" = error ]; then expect 1; else expect 0; fi
+        }
+        # Usage: entry <file> <line>...
+        entry() {
+          mkdir -p "$(dirname "$1")"
+          { printf '%s\n' "[Desktop Entry]" "Type=Application"; printf '%s\n' "''${@:2}"; } > "$1"
+        }
+        # The program of an entry in the "Exec" line has to exist
+        launcher="$PWD/launcher/libexec/deferred-alpha"
+        mkdir -p "$(dirname "$launcher")"
+        printf '#!%s\n' "$BASH" > "$launcher"
+        chmod +x "$launcher"
+        profile="$XDG_DATA_DIRS"
+        user="$HOME/.local/share/applications/alpha.desktop"
+        first="$PWD/first/applications/alpha.desktop"
+        export WAYLAND_DISPLAY=wayland-0 XDG_CURRENT_DESKTOP=ubuntu:GNOME
+
+        menu ok visible "$profile/applications/alpha.desktop"
+        json '.ok and (.checks | map(.id) == ["menu", "last-start"])'
+
+        # The command still finds the app, but the desktop does not look there
+        mkdir -p "$HOME/.nix-profile"
+        ln -s "$profile" "$HOME/.nix-profile/share"
+        XDG_DATA_DIRS="$PWD/empty" menu error not-searched "$HOME/.nix-profile/share"
+        # The same if the manifest is in the home directory, as with useUserPackages of
+        # Home Manager
+        mkdir -p "$HOME/.local/share/deferred-apps"
+        cp -rL "$profile/deferred-apps/apps.d" "$HOME/.local/share/deferred-apps/"
+        XDG_DATA_DIRS="$PWD/empty" menu error not-searched "$HOME/.nix-profile/share"
+        chmod -R u+w "$HOME/.local/share/deferred-apps"
+        rm -r "$HOME/.local/share/deferred-apps"
+
+        # A copy of the user comes first
+        for line in NoDisplay=true Hidden=true NoDisplay=1 Hidden=1 TryExec=/no/such/program "OnlyShowIn=KDE;" \
+          "NotShowIn=XFCE;GNOME;"; do
+          entry "$user" "Exec=$launcher %U" "$line"
+          menu error hidden "$user"
+        done
+        for line in NoDisplay=false "TryExec=$launcher" "OnlyShowIn=KDE;GNOME;" "NotShowIn=KDE;"; do
+          entry "$user" "Exec=$launcher %U" "$line"
+          menu ok visible "$user"
+        done
+        # Keys of an action do not count
+        entry "$user" "Exec=$launcher %U" "[Desktop Action x]" NoDisplay=true
+        menu ok visible
+        # An old copy, whose launcher is gone
+        entry "$user" "Exec=/no/such/libexec/deferred-alpha %U"
+        menu error hidden "its program does not exist"
+        # Desktops leave out an entry with an open quote
+        entry "$user" "Exec=$launcher it's"
+        menu error hidden "quotes"
+        # The command for the terminal is a link to the launcher
+        mkdir bin
+        ln -s "$launcher" bin/alpha-command
+        entry "$user" "Exec=alpha-command %U"
+        PATH="$PWD/bin:$PATH" menu ok visible "$user"
+        menu error replaced "its program does not exist"
+        entry "$user" "Exec=$BASH"
+        menu warning replaced "The menu starts that one"
+        entry "$user" "Exec=$BASH" NoDisplay=true
+        menu error replaced "NoDisplay=true"
+        rm "$user"
+        # The same ID can be a file in a subdirectory
+        entry "$PWD/first/applications/a/b.desktop" "Exec=$BASH"
+        export XDG_DATA_DIRS="$PWD/first:$profile"
+        menu ok visible
+        run doctor a-b --json
+        json '.checks[] | select(.id == "menu") | .code == "replaced"'
+
+        # A normal install of the app
+        mkdir -p "$(dirname "$first")"
+        ln -s "${installedAlpha}/share/applications/alpha.desktop" "$first"
+        menu warning installed "a normal install of the app"
+        rm "$first"
+
+        # The desktop has another search path than this shell
+        cat > fakes/systemctl <<FAKE
+        #!$BASH
+        [ "\$*" = "--user show-environment" ] || exit 1
+        echo "WAYLAND_DISPLAY=wayland-0"
+        echo "PATH=$PATH"
+        echo "XDG_CURRENT_DESKTOP=KDE"
+        echo "XDG_DATA_DIRS=\$'$PWD/empty'"
+        FAKE
+        chmod +x fakes/systemctl
+        menu error not-searched
+        # Also over SSH, because this is the real session
+        SSH_CONNECTION=x menu error not-searched
+        rm fakes/systemctl
+
+        # Over SSH or on a console, problems are only warnings
+        SSH_CONNECTION=x XDG_DATA_DIRS="$PWD/empty" menu warning not-searched "found no desktop session"
+        unset WAYLAND_DISPLAY
+        XDG_DATA_DIRS="$PWD/empty" menu warning not-searched "found no desktop session"
+
+        run doctor tool --json
+        json '.ok and .checks[0].code == "cli-only" and (.checks | map(.id) == ["menu", "last-start"])'
+        run doctor nosuch
+        expect 3
+        run doctor alpha --online
+        expect 2
+      '';
+
+  # Why the last start failed, from the first line of the log
+  cli-doctor-start =
+    mkCliCheck "cli-doctor-start"
+      {
+        profiles = [ doctorProfile ];
+        packages = [ pkgs.util-linux ];
+      }
+      ''
+        export WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR="$PWD/session"
+        log="$HOME/.local/state/deferred-apps/log/alpha.log"
+        mkdir -p "$(dirname "$log")" "$XDG_RUNTIME_DIR/deferred-apps"
+        # Usage: start <first line of the log> <status> <code or null> [<part of the message>]
+        start() {
+          printf '%-48s\nsome date\nhttps://user:secret@cache.example\n' "$1" > "$log"
+          run doctor alpha --json
+          expect 0
+          jq -e --arg status "$2" --arg code "$3" '.checks[] | select(.id == "last-start")
+            | .status == $status and (.code // "null") == $code' stdout > /dev/null ||
+            fail "last start should be: $2 $3"
+          grep -qF -- "''${4:-}" stdout || fail "last start should say: $4"
+          ! grep -q secret stdout stderr || fail "secret in the output"
+        }
+
+        run doctor alpha
+        expect 0
+        grep -q "^ok *last-start: alpha: there is no log" stdout || fail "no log"
+        ! called "store info" || fail "doctor must be offline"
+
+        start "Result: failed disk-full" warning disk-full "the disk was full"
+        start "Result: failed no-executable" warning no-executable "see the option exe"
+        start "Result: update-failed no-network" warning no-network "download of its update failed"
+        start "Result: failed new-word" warning new-word
+        start "Result: unfinished" warning unfinished "was cut off"
+        exec {lock}> "$XDG_RUNTIME_DIR/deferred-apps/alpha.lock"
+        flock "$lock"
+        start "Result: unfinished" ok downloading
+        start "Result: asking" ok asking "waits for your answer"
+        exec {lock}>&-
+        start "Result: asking" warning asking "was stopped"
+        start "Result: stopped" warning stopped
+        start "Result: update-stopped" ok update-stopped "you stopped the download of its update"
+        start "Result: declined" ok declined
+        start "Result: started" ok started "did not fail"
+        # Logs of older launchers, and nonsense
+        start "Mon Jan  1 00:00:00 UTC 2024" ok null
+        printf 'Result: failed \033]0;evil\007' > "$log"
+        run doctor alpha
+        expect 0
+        ! grep -q evil stdout || fail "printed the content of the log"
+
+        # The disk was full, also for the log
+        : > "$log"
+        run doctor alpha
+        expect 0
+        grep -q "^warning *last-start: alpha: .*The disk may be full" stdout || fail "empty log"
+
+        # Downloaded in the meantime: only a problem with the app itself is left
+        echo "${installedAlpha}" > "$VALID"
+        start "Result: failed disk-full" ok disk-full "By now, the app is downloaded"
+        start "Result: unfinished" ok unfinished
+        start "Result: failed no-executable" warning no-executable
+
+        # The command knows every reason that a launcher writes
+        codes=$(grep -rhoP '_deferred_CODE="\K[a-z-]+' ${../wrappers} | sort -u)
+        [ "$(wc -w <<< "$codes")" -gt 20 ] || fail "found too few reasons"
+        for code in $codes; do
+          grep -q "^    \"$code\": " ${cli}/bin/deferred-apps || fail "unknown reason: $code"
+        done
+
+        FAKE_NO_DAEMON=1 run doctor alpha
+        expect 1
+        grep -q "^error *nix: .*cannot connect" stdout || fail "Nix does not answer"
+      '';
 
   # A real Nix with a store below $PWD. "alpha" is only in a binary cache.
   cli-real-nix =

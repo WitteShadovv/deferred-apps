@@ -103,7 +103,7 @@ let
     }).config;
 
   packagesOf = c: c.environment.systemPackages or c.home.packages;
-  find = c: name: lib.findFirst (p: p.name == "deferred-${name}") null (packagesOf c);
+  find = c: name: lib.findFirst (p: lib.getName p == "deferred-${name}") null (packagesOf c);
   hasRecipe = c: name: (find c name) ? deferredFlatnixRecipe;
   ourWarnings = c: lib.filter (lib.hasInfix "deferredApps: flatnix") c.warnings;
   ourFailures = c: lib.filter (a: !a.assertion && lib.hasInfix "deferredApps" a.message) c.assertions;
@@ -145,6 +145,7 @@ let
     in
     lib.all (hasRecipe c) everyName
     && lib.all (installs c) everyName
+    && lib.all (n: c.programs.deferredApps.launchers.${n} ? deferredFlatnixRecipe) everyName
     && lib.all (n: !((find c n).flatnixWrapped or false)) everyName
     &&
       lib.sort lib.lessThan c.security.flatnix.exclude
@@ -164,7 +165,6 @@ let
     options = {
       gcRoot = true;
       showNotification = false;
-      preDownloadCheck = ''echo "check $DEFERRED_APP_NAME $DEFERRED_APP_PATH" >> "$CALLS"; [ -z "''${FAKE_FORBIDDEN-}" ]'';
     };
     recipe = {
       outPath = "/@test@/recipe";
@@ -188,7 +188,7 @@ let
       touch calls
 
       for launch in "" -desktop; do
-        sed -e "s|/@test@|$PWD|g" -e "s|^STORE_DIR=.*|STORE_DIR='$PWD/store'|" \
+        sed -e "s|/@test@|$PWD|g" -e "s|^_deferred_STORE_DIR=.*|_deferred_STORE_DIR='$PWD/store'|" \
           ${runtimeLauncher}/libexec/deferred-guiapp$launch > "launcher$launch"
         chmod +x "launcher$launch"
       done
@@ -367,7 +367,7 @@ in
       })
       {
         forbiddenPatterns = [
-          "guiapp-1[.]0"
+          "/[0-9a-z]+-guiapp-1[.]0"
           "[.]drv$"
         ];
         requiredPatterns = [
@@ -384,17 +384,14 @@ in
   flatnix-module-recipe-nixos = mkCheck "flatnix-module-recipe-nixos" (recipeModeWorks nixos);
   flatnix-module-recipe-home = mkCheck "flatnix-module-recipe-home" (recipeModeWorks home);
 
-  # A launcher needs all outputs that flatnix wraps. Preloading and the
-  # deferred-apps command have to know them, or the app cannot start offline.
+  # A launcher needs all outputs that flatnix wraps. The deferred-apps command has to
+  # know them, or an app that it has downloaded cannot start offline.
   flatnix-module-recipe-all-outputs = mkCheck "flatnix-module-recipe-all-outputs" (
     let
       plain = builtins.unsafeDiscardStringContext;
       c = nixos {
         imports = [ recipeOn ];
-        programs.deferredApps = {
-          packages = [ appWithMan ];
-          preload = [ "manapp" ];
-        };
+        programs.deferredApps.packages = [ appWithMan ];
       };
       launcher = find c "manapp";
       wanted = lib.sort lib.lessThan [
@@ -402,22 +399,53 @@ in
         (plain appWithMan.man.outPath)
       ];
       sorted = lib.sort lib.lessThan;
-      preloaded = lib.findFirst (p: p.name == "deferred-apps-preload") null (packagesOf c);
-      # The stub wraps this package, too
-      outputs =
-        (builtins.getContext preloaded.unwrapped.buildCommand).${plain appWithMan.drvPath}.outputs;
       manifest = builtins.fromJSON (plain launcher.manifestJson);
     in
     sorted launcher.deferredFlatnixRecipe.appPaths == wanted
     && sorted manifest.outPaths == wanted
     && sorted launcher.deferred.outPaths == wanted
     && manifest.outPath == plain appWithMan.out.outPath
-    &&
-      sorted outputs == [
-        "man"
-        "out"
-      ]
   );
+
+  # The build of all apps has to contain them too
+  flatnix-module-recipe-build-all = mkCheck "flatnix-module-recipe-build-all" (
+    let
+      c = nixos {
+        imports = [ recipeOn ];
+        programs.deferredApps = {
+          packages = [ appWithMan ];
+          # A folder can have the name of an app
+          paths.manapp = app;
+        };
+      };
+    in
+    lib.mapAttrs (_: toString) c.system.build.deferredApps.entries == {
+      "apps/manapp" = toString appWithMan.out;
+      "apps/manapp^man" = toString appWithMan.man;
+      "folders/manapp" = toString app;
+    }
+  );
+
+  # Only the app would be archived, not what flatnix makes of it
+  flatnix-module-recipe-refuses-copies =
+    let
+      paths =
+        name:
+        builtins.tryEval (
+          lib.concatMapStrings (app: app.path)
+            (nixos {
+              imports = [ recipeOn ];
+              programs.deferredApps = {
+                packages = [ appWithMan ];
+                keepCompressed = [ "manapp" ];
+                flatnix.ignore = [ name ];
+              };
+            }).programs.deferredApps.compressedCopies.apps
+        );
+    in
+    mkCheck "flatnix-module-recipe-refuses-copies" (
+      !(paths "other").success && (paths "manapp").success
+    );
 
   flatnix-module-recipe-refuses-names = mkCheck "flatnix-module-recipe-refuses-names" (
     lib.all
@@ -526,6 +554,10 @@ in
         ]
         && !names broken [ "clipkg" ]
         && !names unsandboxed [ "guiapp" ]
+        # flatnix does not see the launchers that other parts of the configuration use
+        && (find c "guiapp").flatnixWrapped or false
+        && !(c.programs.deferredApps.launchers.guiapp.flatnixWrapped or false)
+        && lib.hasInfix "Started through programs.deferredApps.launchers" broken
         # The guard only warns
         && c.security.flatnix.exclude == [ ]
         && !hasRecipe c "guiapp"
@@ -533,6 +565,29 @@ in
       [
         nixos
         home
+      ]
+  );
+
+  # flatnix wraps installed packages and launchers. Only the first are the app itself.
+  flatnix-module-installed-twice = mkCheck "flatnix-module-installed-twice" (
+    lib.all
+      (
+        module:
+        let
+          twice =
+            installed:
+            lib.filter (lib.hasInfix "also installed normally")
+              (nixos {
+                imports = [ module ];
+                programs.deferredApps.packages = [ app ];
+                environment.systemPackages = installed;
+              }).warnings;
+        in
+        twice [ ] == [ ] && lib.length (twice [ app ]) == 1
+      )
+      [
+        { }
+        recipeOn
       ]
   );
 
@@ -605,8 +660,77 @@ in
     grep -q nix-build calls || fail "did not ask Nix"
     ! grep -q add-root calls || fail "GC root registered again"
 
+    # keepFor: every start renews the date of the root
+    touch -h -d "50 days ago" "$ROOTS/guiapp"
+    ./launcher > out 2> err || fail "start"
+    [ -n "$(find "$ROOTS/guiapp" -mmin +60)" ] || fail "changed the date without keepFor"
+    sed "s|^_deferred_KEEP_FOR=.*|_deferred_KEEP_FOR=1|" launcher > keeping
+    chmod +x keeping
+    ./keeping > out 2> err || fail "start"
+    [ -z "$(find "$ROOTS/guiapp" -mmin +60)" ] || fail "the date was not renewed"
+
     [ "$(grep -c '^check' calls)" = 0 ] || fail "check without a download"
     env -u HOME ./launcher > out 2> err || fail "needs HOME"
+  '';
+
+  flatnix-launcher-notifications = mkRuntimeCheck "flatnix-launcher-notifications" ''
+    mkdir tools
+    printf '%s\n' '#!${pkgs.runtimeShell} -p' 'echo "notify-send $*" >> "$CALLS"' > tools/notify-send
+    chmod +x tools/notify-send
+    # Usage: use [<sed expression>]
+    use() {
+      sed -e "s|^_deferred_TOOLS_PATH='\{0,1\}|&$T/tools:|" -e "s|^_deferred_SHOW_NOTIFICATION=.*|_deferred_SHOW_NOTIFICATION=1|" \
+        -e "''${1:-}" launcher > notifying
+      chmod +x notifying
+      rm -f store/app
+      : > calls
+    }
+    # The launcher does not wait for the notification
+    notified() {
+      for _ in $(seq 100); do grep -q "^notify-send .*$1" calls && return; sleep 0.1; done
+      fail "no notification: $1"
+    }
+
+    # GNOME shows no popup for low urgency
+    use
+    expect 'SANDBOXED<>' ./notifying
+    notified "--urgency=normal .*Starting Guiapp"
+    use
+    ${pkgs.util-linux}/bin/script -qec ./notifying /dev/null > out < /dev/null || fail "start in a terminal"
+    notified "--urgency=low .*Starting Guiapp"
+
+    # A variable of the user with the name of one in the launcher
+    use
+    cp sandboxed plain
+    echo 'printf %s "''${urgency-}" > "$T/seen"' >> sandboxed
+    urgency=mine expect 'SANDBOXED<>' ./notifying
+    [ "$(cat seen)" = mine ] || fail "the app sees a variable of the launcher"
+    cat plain > sandboxed
+
+    # The name in the menu, with characters that mean something in the text
+    printf '%s\n' 'My \n <App> & Co' > name
+    printf '%s\n' "_deferred_DISPLAY_NAME='$(cat name)'" > names
+    use '/^_deferred_PNAME=/r names'
+    FAKE_OFFLINE=1 refuse "Could not download" ./notifying
+    notified "Failed to start"
+    grep -qF 'Failed to start My \n <App> & Co Could not download My \\n &lt;App&gt; &amp; Co.' calls || fail "wrong name"
+  '';
+
+  # Exported variables keep their value, whatever the launcher calls its own
+  flatnix-launcher-environment = mkRuntimeCheck "flatnix-launcher-environment" ''
+    printf '#!%s -p\nenv > "$T/seen"\n' "$BASH" > sandboxed
+    variables=()
+    for name in $(sed -n 's/^\(_deferred_\)\{0,1\}\([A-Z_]*\)=.*/\2/p' launcher) \
+      COMMAND launch program arg word words path paths name; do
+      [ "$name" = PATH ] || variables+=("$name=of the user")
+    done
+    [ "''${#variables[@]}" -gt 20 ] || fail "does not know the variables of the launcher"
+    for launcher in launcher launcher-desktop; do
+      env "''${variables[@]}" "./$launcher" file:///1 > out 2> err || fail "start"
+      for variable in "''${variables[@]}"; do
+        grep -qxF "$variable" seen || fail "$launcher changed $variable"
+      done
+    done
   '';
 
   flatnix-launcher-desktop = mkRuntimeCheck "flatnix-launcher-desktop" ''
@@ -635,16 +759,13 @@ in
     refuse "no desktop entry" ./launcher-desktop
   '';
 
-  # Settings that forbid downloads apply, and only to downloads
-  flatnix-launcher-download-settings = mkRuntimeCheck "flatnix-launcher-download-settings" ''
-    FAKE_FORBIDDEN=1 refuse "the check before downloads failed" ./launcher
-    grep -qx "check guiapp ${builtins.unsafeDiscardStringContext app.outPath}" calls ||
-      fail "check did not run, or got another path"
+  # Downloads can be forbidden, and only downloads
+  flatnix-launcher-offline = mkRuntimeCheck "flatnix-launcher-offline" ''
     DEFERRED_APPS_OFFLINE=1 refuse "downloads are turned off" ./launcher
     ! grep -q -e " -r \|nix-build" calls || fail "Nix was asked to download or build"
     expect 'SANDBOXED<x>' ./launcher x
     grep -q "nix-build .*substitute false" calls || fail "the build may download"
-    FAKE_FORBIDDEN=1 DEFERRED_APPS_OFFLINE=1 expect 'SANDBOXED<x>' ./launcher x
+    DEFERRED_APPS_OFFLINE=1 expect 'SANDBOXED<x>' ./launcher x
   '';
   flatnix-launcher-unsupported-settings = mkCheck "flatnix-launcher-unsupported-settings" (
     lib.all
@@ -663,6 +784,8 @@ in
         { confirmDownload = "ask"; }
         { minFreeSpaceMb = 100; }
         { actions.new-window.name = "New Window"; }
+        { updates = "background"; }
+        { openAfterDownload = "ask"; }
       ]
   );
 
@@ -702,7 +825,7 @@ in
     # Not in a cache: the build from the derivation, too
     rm store/app
     touch app.drv
-    sed -i "s|^DRV_PATH=.*|DRV_PATH='$T/app.drv'|" launcher
+    sed -i "s|^_deferred_DRV_PATH=.*|_deferred_DRV_PATH='$T/app.drv'|" launcher
     FAKE_UNCACHED=1 expect 'SANDBOXED<x>' ./launcher x
     grep -q "nix-store -r $T/app.drv" calls || fail "did not test a build"
     ! grep "user settings reach" calls || fail "the user's Nix settings were used"

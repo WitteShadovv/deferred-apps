@@ -8,7 +8,7 @@
 #     warn about the launchers that will not start and about those that start
 #     without a sandbox. Nothing is changed.
 #
-#   programs.deferredApps.flatnix.enable = true (experimental)
+#   programs.deferredApps.flatnix.enable = true
 #     recipe mode, see ../lib/flatnix-recipe.nix and ../docs/flatnix.md
 #
 # Recipe mode takes the launcher out of flatnix (`exclude`) and gives it a
@@ -38,6 +38,7 @@ let
   inherit (import ../package.nix { inherit pkgs lib; })
     getPnameFromPackage
     getMainProgramFromPackage
+    keepsRecipe
     ;
   recipes = import ../lib/flatnix-recipe.nix { inherit pkgs lib; };
   inherit (recipes) launcherName;
@@ -67,18 +68,14 @@ let
 
   # What ends up installed, after flatnix has replaced packages by wrappers.
   # Only for warnings and assertions.
-  installed = lib.filter lib.isDerivation (
-    if target == "nixos" then
-      config.environment.systemPackages
-      ++ lib.concatMap (u: u.packages) (lib.attrValues config.users.users)
-    else
-      config.home.packages
-  );
+  installed = import ../lib/installed-packages.nix { inherit lib target config; };
 
   # ===========================================================================
   # Recipe mode off: say what will go wrong
   # ===========================================================================
-  isWrapped = l: lib.any (p: p.name == launcherName l.name && p.flatnixWrapped or false) installed;
+  isWrapped =
+    l:
+    lib.any (p: p.flatnixWrapped or false && (p.unwrapped.deferred.name or null) == l.name) installed;
   # flatnix wraps launchers with a desktop entry. Inside the sandbox they have
   # no access to Nix, so the download fails.
   broken = lib.filter (l: !l.cli && isWrapped l) considered;
@@ -98,6 +95,9 @@ let
         These launchers will NOT START. flatnix puts the download into the sandbox,
         where it cannot work:
         ${nameList broken}
+
+        Started through programs.deferredApps.launchers, for example at login, they
+        do start, but the app has no sandbox.
       ''
     }${
       lib.optionalString (unsandboxed != [ ]) ''
@@ -109,7 +109,7 @@ let
     }
     Choose one:
       - install these apps normally, so that flatnix can wrap them
-      - try the experimental programs.deferredApps.flatnix.enable = true
+      - set programs.deferredApps.flatnix.enable = true
       - accept it: add the names to programs.deferredApps.flatnix.ignore
     See docs/flatnix.md in deferred-apps.
   '';
@@ -152,11 +152,13 @@ let
       # Only a build on this machine can produce flatnix's wrappers, no binary
       # cache has them. Without its .drv the launcher stops working after the
       # next garbage collection.
-      if package != null && package.flatnixWrapped or false && !(args.keepDrv or false) then
+      if
+        package != null && package.flatnixWrapped or false && !keepsRecipe (args.keepDrv or false) package
+      then
         throw ''
           deferred-apps: '${name}' is a flatnix wrapper, which cannot be downloaded on first launch.
-          Pass the original package and set programs.deferredApps.flatnix.enable = true
-          (experimental), or install the wrapper normally.''
+          Pass the original package and set programs.deferredApps.flatnix.enable = true,
+          or install the wrapper normally.''
       else
         launcher
     else if !flatnixOn then
@@ -185,20 +187,17 @@ in
       default = false;
       example = true;
       description = ''
-        EXPERIMENTAL: start deferred apps in the sandbox that flatnix makes for
-        them (`security.flatnix`).
+        Start deferred apps in the sandbox of flatnix (`security.flatnix`).
 
-        The app is downloaded on first launch, outside the sandbox. Then its
-        flatnix wrapper is built on this machine, with the app ID and the
-        permissions a normally installed app gets, and the app is started through
-        that wrapper. If flatnix does not sandbox the app, it is not started.
+        The app is downloaded at the first launch. Then its flatnix wrapper is
+        built on this machine with the permissions of a normally installed app.
+        If flatnix does not sandbox an app, it is not started.
 
-        This applies to all deferred apps, also to those in `cliPackages`.
-        Command line tools have no flatnix sandbox and are therefore refused:
-        list them in `flatnix.ignore`. Only packages work, not names (`apps`,
-        `cliApps`), and no FHS packages.
+        This needs packages, so `apps` and `cliApps` do not work. FHS packages do
+        not work either. Command-line tools have no flatnix sandbox and are
+        refused unless you list them in `flatnix.ignore`.
 
-        Read docs/flatnix.md first.
+        See docs/flatnix.md for the details.
       '';
     };
 
@@ -207,12 +206,12 @@ in
       default = [ ];
       example = [ "ripgrep" ];
       description = ''
-        Launchers that the flatnix integration leaves alone, by name (the package
-        name, or the key in `extraApps`): no recipe and no warning.
+        Names of launchers that the flatnix integration leaves alone. This is the
+        package name or the key in `extraApps`.
 
-        A command line launcher in this list starts its app WITHOUT a sandbox. A
-        launcher with a desktop entry does not start at all, unless you also take
-        it out of the sandbox in the flatnix configuration.
+        A command-line launcher in this list starts its app without a sandbox. A
+        launcher with a desktop entry does not start unless you also exclude it
+        in the flatnix configuration.
       '';
     };
 
@@ -223,9 +222,8 @@ in
         libreoffice = "startcenter.desktop";
       };
       description = ''
-        Recipe mode: the desktop entry of the app that its launcher starts, by
-        launcher name. Only needed when an app has several and the wrong one is
-        picked.
+        The desktop entry that a launcher starts in the sandbox, by launcher name.
+        Only needed if an app has several and the wrong one is used.
       '';
     };
 

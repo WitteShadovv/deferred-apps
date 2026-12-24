@@ -36,33 +36,23 @@ let
   ) confined;
   notServed = lib.subtractLists served confined;
 
-  # Preloaded apps need no download
-  notPreloaded = lib.subtractLists (cfg.preload or [ ]);
-  byPackage = notPreloaded (lib.attrNames cfg.systemFetch.registry);
-  byName = notPreloaded (
-    lib.subtractLists (lib.attrNames cfg.systemFetch.registry) (
-      lib.unique (cfg.apps ++ cfg.cliApps ++ lib.attrNames cfg.extraApps)
-    )
+  byPackage = lib.attrNames cfg.systemFetch.registry;
+  byName = lib.subtractLists byPackage (
+    lib.unique (cfg.apps ++ cfg.cliApps ++ lib.attrNames cfg.extraApps)
   );
 
   # Apps that a confined login has no way to download
   uncovered = byName != [ ] || (byPackage != [ ] && (!cfg.systemFetch.enable || notServed != [ ]));
 
   list = lib.concatStringsSep ", ";
-
-  preload =
-    if options ? programs.deferredApps.preload then
-      "programs.deferredApps.preload"
-    else
-      "environment.systemPackages instead of programs.deferredApps";
 in
 {
   options.programs.deferredApps.silenceConfinedLoginWarning = lib.mkOption {
     type = lib.types.bool;
     default = false;
     description = ''
-      Whether to silence the warning that confined SELinux logins cannot download
-      deferred apps, for example because these users do not need them.
+      Whether to silence the warning that confined SELinux logins cannot
+      download deferred apps.
     '';
   };
 
@@ -90,7 +80,7 @@ in
                 "The fetch service (systemFetch) only serves user_u and staff_u, not these logins: ${list notServed}."
             ++ [
               "Remedies, the first is the simplest:"
-              "  1. Preload what these users need, so that it is installed with the system: ${preload}."
+              "  1. Install what these users need normally: environment.systemPackages instead of programs.deferredApps."
             ]
             ++ lib.optionals (served != [ ]) [
               "  2. For ${list served}: list the apps as packages (packages, cliPackages or extraApps.<name>.package) and set programs.deferredApps.systemFetch.enable = true."

@@ -1,4 +1,4 @@
-# Deferred Apps - recipe mode for flatnix (EXPERIMENTAL)
+# Deferred Apps - recipe mode for flatnix
 #
 # flatnix builds its sandbox wrapper from the files of an app, so a normal
 # flatnix wrapper needs the app at system build time. A "recipe" stores the
@@ -18,6 +18,8 @@
 let
   # flatnixSpec.specVersion that recipes were tested with
   supportedSpecVersion = 1;
+
+  inherit (import ../package.nix { inherit pkgs lib; }) keepsRecipe;
 
   plain = builtins.unsafeDiscardStringContext;
 
@@ -142,7 +144,7 @@ let
         allowSubstitutes = false;
         passthru = {
           inherit (recipe) appPaths;
-          # Names of the outputs in appPaths
+          # Names of the outputs in appPaths, for system.build.deferredApps
           appOutputs = lib.attrNames outputPaths;
           # Where flatnix itself takes Nix from: never a path that a user can
           # write to, and never PATH
@@ -183,50 +185,48 @@ let
       unsupported =
         lib.optional (option "confirmDownload" "never" != "never") "confirmDownload"
         ++ lib.optional (option "minFreeSpaceMb" 0 != 0) "minFreeSpaceMb"
+        ++ lib.optional (option "updates" "wait" != "wait") "updates = \"background\""
+        ++ lib.optional (option "openAfterDownload" "always" != "always") "openAfterDownload"
         ++ lib.optional (option "actions" { } != { }) "actions";
       flag = b: if b then "1" else "0";
       script = pkgs.writeText "${launcherName name}-flatnix" (
         lib.concatStringsSep "\n" [
           # -p: ignore $BASH_ENV and functions from the environment
           "#!${pkgs.bash}/bin/bash -p"
-          (lib.toShellVars {
-            PNAME = name;
-            RECIPE = "${recipe}";
-            APP_PATH = launcher.deferred.outPath;
-            APP_PATHS = recipe.appPaths;
-            DRV_PATH =
-              if option "keepDrv" false then
-                builtins.unsafeDiscardOutputDependency package.drvPath
-              else
-                plain package.drvPath;
-            STORE_DIR = builtins.storeDir;
-            GC_ROOT = flag (option "gcRoot" false);
-            OFFLINE = flag (option "offline" false);
-            PRE_DOWNLOAD_CHECK = toString (option "preDownloadCheck" "");
-            SHOW_NOTIFICATION = flag (option "showNotification" true);
-            NOTIFICATION_DETAIL = option "notificationDetail" "full";
-            NOTIFICATION_TITLE = option "notificationTitle" "Starting {app}...";
-            NOTIFICATION_BODY = option "notificationBody" "Downloading application (first run only)...";
-            NIX_BIN = "${recipe.nixBin}";
-            TOOLS_PATH = lib.makeBinPath [
-              pkgs.coreutils
-              pkgs.libnotify
-            ];
-          })
+          (lib.toShellVars (
+            lib.mapAttrs' (option: lib.nameValuePair "_deferred_${option}") {
+              PNAME = name;
+              DISPLAY_NAME = launcher.deferred.displayName;
+              RECIPE = "${recipe}";
+              APP_PATHS = recipe.appPaths;
+              DRV_PATH =
+                if keepsRecipe (option "keepDrv" "unfree") package then
+                  builtins.unsafeDiscardOutputDependency package.drvPath
+                else
+                  plain package.drvPath;
+              STORE_DIR = builtins.storeDir;
+              GC_ROOT = flag (option "gcRoot" false || option "keepFor" null != null);
+              KEEP_FOR = flag (option "keepFor" null != null);
+              SHOW_NOTIFICATION = flag (option "showNotification" true);
+              NOTIFICATION_DETAIL = option "notificationDetail" "full";
+              NIX_BIN = "${recipe.nixBin}";
+              TOOLS_PATH = lib.makeBinPath [
+                pkgs.coreutils
+                pkgs.libnotify
+              ];
+            }
+          ))
           ''
-            ICON="@icon@"
-            LAUNCH="@launch@"
+            _deferred_ICON="@icon@"
+            _deferred_LAUNCH="@launch@"
           ''
-          (builtins.readFile ../wrappers/flatnix.sh)
+          (import ./read-script.nix { inherit lib; } ../wrappers/flatnix.sh)
         ]
       );
     in
     assert lib.assertMsg (unsupported == [ ])
       "deferred-apps: '${name}': flatnix's recipe mode does not support ${lib.concatStringsSep ", " unsupported}.";
     launcher.overrideAttrs (old: {
-      # lib.getName parses "deferred-2048-in-terminal" as "deferred"; flatnix
-      # looks packages up by that name
-      pname = launcherName name;
       # The launcher needs all outputs that flatnix wraps, not just the one with
       # the program: tell the deferred-apps command
       manifestJson = "${lib.removeSuffix "}" old.manifestJson},\"outPaths\":${builtins.toJSON recipe.appPaths}}";

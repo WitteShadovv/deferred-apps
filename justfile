@@ -17,7 +17,7 @@ fmt:
     git ls-files '*.py' | xargs ruff format
 
 # Every linter, without changing a file
-lint: lint-nix lint-scripts lint-workflows lint-changelog
+lint: lint-nix lint-scripts lint-workflows lint-changelog lint-versions
 
 [private]
 lint-nix:
@@ -39,6 +39,11 @@ lint-workflows:
 [private]
 lint-changelog:
     ./scripts/changelog.py check
+
+# All flake examples pin the same release. A script updates the tarball ones in README.md.
+[private]
+lint-versions:
+    git grep -hoE 'github:WitteShadovv/deferred-apps/v[0-9][0-9A-Za-z.-]*' | sort | uniq -c | awk '{ print } END { exit NR != 1 }'
 
 # Build one check, for example `just test lib-basic-pname`
 test name:

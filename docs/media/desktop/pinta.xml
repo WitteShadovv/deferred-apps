@@ -1,0 +1,8 @@
+<settings>
+  <setting name="window-size-width" type="System.Int32">1160</setting>
+  <setting name="window-size-height" type="System.Int32">556</setting>
+  <setting name="last-selected-tool" type="System.String">PaintBrushTool</setting>
+  <setting name="paintbrushtool-brush-width" type="System.Int32">22</setting>
+  <setting name="primary-color" type="System.String">FF23897F</setting>
+  <setting name="secondary-color" type="System.String">FFF4B62C</setting>
+</settings>

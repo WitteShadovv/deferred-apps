@@ -46,14 +46,25 @@ let
   defaultRegistry = lib.mapAttrs (
     name: package:
     let
-      own = cfg.extraApps.${name}.gcRoot or null;
+      own = cfg.extraApps.${name} or { };
+      ownRoot = own.gcRoot or null;
     in
     {
       # Without its context, the path does not pull in the app
       path = builtins.unsafeDiscardStringContext (lib.getBin package).outPath;
-      gcRoot = if own != null then own else cfg.gcRoot;
+      # As for the launchers: what the app sets wins over both global settings
+      gcRoot = if ownRoot != null then ownRoot else (own.keepFor or null) == null && cfg.gcRoot;
     }
   ) packages;
+
+  # The service does not know when a user starts an app
+  expiringApps = lib.filter (
+    name:
+    let
+      own = cfg.extraApps.${name} or { };
+    in
+    (own.keepFor or null) != null || (cfg.keepFor != null && (own.gcRoot or null) == null)
+  ) (lib.attrNames packages);
 
   registry = pkgs.writeText "deferred-apps-registry" (
     lib.concatStrings (
@@ -120,40 +131,10 @@ let
   # Waiting for another download of the same app, then downloading
   maxRunTime = 2 * fetchCfg.timeout + 60;
 
-  # The service only needs the Nix daemon's socket: the daemon does the network
-  # access, with the proxy and (on SELinux hosts) in the domain set up for it.
-  serviceConfig = {
+  serviceConfig = import ./service-hardening.nix // {
     User = user;
     Group = user;
     StateDirectory = baseNameOf stateDir;
-    UMask = "0022";
-    CapabilityBoundingSet = "";
-    LockPersonality = true;
-    MemoryDenyWriteExecute = true;
-    MemoryMax = "512M";
-    NoNewPrivileges = true;
-    PrivateDevices = true;
-    PrivateNetwork = true;
-    PrivateTmp = true;
-    ProtectClock = true;
-    ProtectControlGroups = true;
-    ProtectHome = true;
-    ProtectHostname = true;
-    ProtectKernelLogs = true;
-    ProtectKernelModules = true;
-    ProtectKernelTunables = true;
-    ProtectProc = "invisible";
-    ProtectSystem = "strict";
-    RestrictAddressFamilies = "AF_UNIX";
-    RestrictNamespaces = true;
-    RestrictRealtime = true;
-    RestrictSUIDSGID = true;
-    SystemCallArchitectures = "native";
-    SystemCallFilter = [
-      "@system-service"
-      "~@privileged @resources"
-    ];
-    TasksMax = 64;
   };
   environment = {
     NIX_REMOTE = "daemon";
@@ -201,19 +182,18 @@ in
       default = false;
       description = ''
         Whether to run a service that downloads deferred apps for users who may
-        not use the Nix daemon themselves, because of
-        {option}`nix.settings.allowed-users` or because their login is confined
-        by SELinux.
+        not use the Nix daemon. This can be because of
+        {option}`nix.settings.allowed-users` or because SELinux confines their
+        login.
 
-        Users can ask it for the apps in {option}`programs.deferredApps.packages`,
-        {option}`programs.deferredApps.cliPackages` and those in
-        {option}`programs.deferredApps.extraApps` that set `package`, by name,
-        with `deferred-apps-fetch NAME`. Apps given only by name (`apps`,
-        `cliApps`) are not covered. Neither are packages that no configured
-        binary cache has: the service never builds.
+        Users run `deferred-apps-fetch NAME` to download an app. This works for
+        {option}`programs.deferredApps.packages`,
+        {option}`programs.deferredApps.cliPackages` and entries of
+        {option}`programs.deferredApps.extraApps` that set `package`. The service
+        never builds, so a binary cache must have the package.
 
-        The service runs as the user `${user}`, which is added to the users that
-        may connect to the Nix daemon.
+        The service runs as the user `${user}`, which may connect to the Nix
+        daemon.
       '';
     };
 
@@ -233,7 +213,10 @@ in
     maxRequests = lib.mkOption {
       type = lib.types.ints.positive;
       default = 16;
-      description = "How many requests may be open at the same time. More are turned away, and the client tries again for a minute.";
+      description = ''
+        How many requests may be open at the same time. If there are more, the client
+        retries for a minute.
+      '';
     };
 
     maxRequestsPerUser = lib.mkOption {
@@ -282,6 +265,10 @@ in
             != null;
         message = "deferred-apps: systemFetch cannot offer the app '${name}' (${app.path}): unsupported name or path.";
       }) fetchCfg.registry;
+
+      warnings = lib.optional (expiringApps != [ ]) ''
+        deferred-apps: keepFor does not work for users who download with systemFetch, so garbage collection can remove these apps at any time: ${lib.concatStringsSep ", " expiringApps}
+        Set gcRoot = true to keep them for these users.'';
 
       users.users.${user} = {
         isSystemUser = true;

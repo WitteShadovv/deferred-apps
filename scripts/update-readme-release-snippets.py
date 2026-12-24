@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 import pathlib
+import re
 import subprocess
 import sys
 
 START_MARKER_TEMPLATE = "<!-- BEGIN MANAGED RELEASE TARBALL EXAMPLE: {name} -->"
+PAIR = re.compile(r'    url = "[^"]*";\n    sha256 = "[^"]*";')
 END_MARKER_TEMPLATE = "<!-- END MANAGED RELEASE TARBALL EXAMPLE: {name} -->"
 
 
@@ -43,29 +45,6 @@ def build_expected_pair(tag: str, nix_hash: str) -> str:
     return f'    url = "{asset_url}";\n    sha256 = "{nix_hash}";'
 
 
-def build_example(import_path: str, replacement: str) -> str:
-    return "\n".join(
-        [
-            "```nix",
-            "{ pkgs, ... }:",
-            "",
-            "let",
-            "  deferred-apps = import (fetchTarball {",
-            replacement,
-            "  });",
-            "in {",
-            f"  imports = [ deferred-apps.{import_path} ];",
-            "  programs.deferredApps = {",
-            "    enable = true;",
-            "    packages = with pkgs; [ blender obs-studio gimp ];",
-            "    iconTheme.enable = false;",
-            "  };",
-            "}",
-            "```",
-        ]
-    )
-
-
 def replace_managed_block(content: str, name: str, replacement: str) -> str:
     start_marker = START_MARKER_TEMPLATE.format(name=name)
     end_marker = END_MARKER_TEMPLATE.format(name=name)
@@ -77,22 +56,16 @@ def replace_managed_block(content: str, name: str, replacement: str) -> str:
     if end_index <= start_index:
         raise ValueError(f"Invalid managed README marker order for {name}")
 
-    block_start = start_index + len(start_marker)
-    updated_block = f"\n{replacement}\n"
-    return content[:block_start] + updated_block + content[end_index:]
+    # Only the address and the hash, the rest of the example is edited by hand
+    block, count = PAIR.subn(lambda _: replacement, content[start_index:end_index])
+    if count != 1:
+        raise ValueError(f"Expected one url and sha256 in the README block {name}")
+    return content[:start_index] + block + content[end_index:]
 
 
 def update_readme(content: str, replacement: str) -> str:
-    updated = replace_managed_block(
-        content,
-        "nixos",
-        build_example("nixosModules.default", replacement),
-    )
-    return replace_managed_block(
-        updated,
-        "home-manager",
-        build_example("homeManagerModules.default", replacement),
-    )
+    updated = replace_managed_block(content, "nixos", replacement)
+    return replace_managed_block(updated, "home-manager", replacement)
 
 
 def main() -> int:

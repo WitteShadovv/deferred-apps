@@ -778,4 +778,42 @@ in
           echo "OK: OUT_PATH does not exist (package not built at system build time)"
         fi
       '';
+
+  # The version is in the name, so that comparing two systems shows an update, and
+  # the name can still be told apart from it
+  pkg-version-in-name =
+    let
+      launcher =
+        name: attrs:
+        deferredAppsLib.mkDeferredApp {
+          package = (pkgs.runCommand name { } "exit 1") // attrs;
+          cliOnly = true;
+        };
+      is =
+        drv: name: getName:
+        drv.name == name && lib.getName drv == getName && builtins.isString drv.drvPath;
+    in
+    mkCheck "pkg-version-in-name" (
+      is (deferredAppsLib.mkDeferredApp {
+        package = pkgs.hello;
+      }) "deferred-hello-${pkgs.hello.version}" "deferred-hello"
+      && is (launcher "tool-v1.2" {
+        pname = "tool";
+        version = "v1.2";
+      }) "deferred-tool-v1.2" "deferred-tool"
+      && is (launcher "2048-in-terminal-1.0"
+        { }
+      ) "deferred-2048-in-terminal-1.0" "deferred-2048-in-terminal"
+      # A version that is not recognised as one stays part of the name
+      && is (launcher "foo-unstable-2024-01-01"
+        { }
+      ) "deferred-foo-unstable-2024-01-01" "deferred-foo-unstable-2024-01-01"
+      # Characters that a store path cannot have
+      && is (launcher "odd" { version = "1.0 (beta)"; }) "deferred-odd-1.0-beta-" "deferred-odd"
+      # No version
+      && is (launcher "plain" { }) "deferred-plain" "deferred-plain"
+      && is (launcher "plain" { version = null; }) "deferred-plain" "deferred-plain"
+      # By name the version is not known before the launch
+      && is (deferredAppsLib.mkDeferredApp { pname = "hello"; }) "deferred-hello" "deferred-hello"
+    );
 }

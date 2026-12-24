@@ -61,7 +61,8 @@ resolve() {
 }
 
 look_up_size() {
-  # Offline, Nix does not ask the binary caches
+  # Without a network, `resolve` had no size. The download only works if the network is
+  # back, and then the question and the check of the disk space need the size.
   if [ -n "$_deferred_RESOLVED_OFFLINE" ]; then
     resolve || true
   fi
@@ -97,18 +98,15 @@ fetch() {
 find_package() {
   local _deferred_errors
 
-  # Downloading a newer version of the flake is a download, too. So do without
-  # the network until the check allows it.
-  if [ "$_deferred_OFFLINE" = "1" ] || [ -n "$_deferred_PRE_DOWNLOAD_CHECK" ]; then
+  # Downloading a newer version of the flake is a download, too
+  if [ "$_deferred_OFFLINE" = "1" ]; then
     if resolve --offline; then
       return 0
     fi
-    if [ "$_deferred_OFFLINE" = "1" ]; then
-      open_log
-      say "$_deferred_NIX_ERRORS"
-      die "{app} could not be looked up, and offline mode is on."
-    fi
-    run_pre_download_check
+    open_log
+    say "$_deferred_NIX_ERRORS"
+    _deferred_CODE="offline"
+    die "{app} could not be looked up, and offline mode is on."
   fi
 
   if resolve; then
@@ -149,16 +147,20 @@ extend_path() {
 main() {
   local _deferred_program
 
+  remember_stopped
   find_package
   if ! is_present "${_deferred_OUT_PATHS[@]}"; then
-    take_lock
+    lock_download "$@"
     if ! is_present "${_deferred_OUT_PATHS[@]}"; then
+      note_launch "$@"
       open_log
       prepare_download
       fetch
       is_present "${_deferred_OUT_PATHS[@]}" ||
         die_download "$_deferred_NIX_ERRORS" "${_deferred_OUT_PATHS[0]}"
     fi
+  else
+    leave_to_first "$@"
   fi
   update_notification low "{app} is ready" "" --expire-time=2000
   ensure_gc_root "${_deferred_OUT_PATHS[@]}"
