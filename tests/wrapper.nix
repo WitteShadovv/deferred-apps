@@ -1290,8 +1290,9 @@ in
     # sees the package in the environment of a process
     [ ! -s stdout ] || fail "started before the answer"
     eventually flock --nonblock "$LOCK" true
-    cat /proc/[0-9]*/environ 2>/dev/null | tr '\0' '\n' | grep -qx "_deferred_IN_USE=$STORE/fake-out" ||
-      fail "package is not protected"
+    # Processes may end while cat reads the list
+    { cat /proc/[0-9]*/environ 2>/dev/null || true; } | tr '\0' '\n' > environments
+    grep -qx "_deferred_IN_USE=$STORE/fake-out" environments || fail "package is not protected"
 
     user Click "$id" open
     ended
