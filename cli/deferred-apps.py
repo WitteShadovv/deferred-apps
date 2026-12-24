@@ -3029,7 +3029,16 @@ def main():
     return args.run(args)
 
 
+# These only show something. If nobody reads the rest, that is no failure.
+READ_ONLY = ("status", "list", "size", "savings", "doctor", "__names")
+
+
 if __name__ == "__main__":
+    # Python has None in place of a stream that was closed before the start
+    for stream, mode in (("stdin", "r"), ("stdout", "w"), ("stderr", "w")):
+        if getattr(sys, stream) is None:
+            setattr(sys, stream, open(os.devnull, mode))  # noqa: SIM115
+    code = None
     try:
         code = main()
         sys.stdout.flush()
@@ -3041,5 +3050,7 @@ if __name__ == "__main__":
     except BrokenPipeError:
         # The reader, such as `head`, is done. Avoid a second error at exit.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
-        code = EXIT_OK
+        if code is None:
+            # Others end here before they have done their work
+            code = EXIT_OK if sys.argv[1] in READ_ONLY else EXIT_FAILED
     sys.exit(code)

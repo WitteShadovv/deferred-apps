@@ -634,6 +634,46 @@ in
     done
   '';
 
+  # Nobody reads the output, or there is none
+  cli-streams = mkCliCheck "cli-streams" { } ''
+    # Usage: unread <argument>...   with an output that nobody reads
+    unread() {
+      mkfifo pipe
+      exec 5<> pipe 6> pipe
+      exec 5<&-
+      rm pipe
+      status=0
+      deferred-apps "$@" >&6 2> stderr < /dev/null || status=$?
+      exec 6>&-
+      ! grep -q Traceback stderr || fail "$1: traceback"
+    }
+    echo "$ALPHA" > "$CACHED"
+    unread status
+    expect 0
+    FAKE_NO_DAEMON=1 unread doctor
+    expect 1
+    unread fetch alpha
+    expect 1
+    [ ! -s "$VALID" ] || fail "should stop before the download"
+    root alpha "$ALPHA"
+    unread clean --all --yes
+    expect 1
+    [ -L "$ROOTS/alpha" ] || fail "removed a link without showing it"
+
+    status=0
+    deferred-apps clean --all <&- > stdout 2> stderr || status=$?
+    expect 2
+    grep -q "Add --yes" stderr || fail "no input"
+    status=0
+    deferred-apps status nope >&- 2> stderr || status=$?
+    expect 3
+    grep -q "no such app" stderr || fail "no output"
+    deferred-apps status >&- 2> stderr || fail "no output"
+    status=0
+    deferred-apps status nope > stdout 2>&- || status=$?
+    expect 3
+  '';
+
   # First profile wins, also over a broken manifest in a later one
   cli-profiles =
     mkCliCheck "cli-profiles"
