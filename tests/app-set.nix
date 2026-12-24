@@ -9,19 +9,31 @@
 {
   pkgs,
   lib,
+  self,
   helpers,
 }:
 
 let
-  inherit (helpers) evalHomeModule mkCheck mkClosureCheck;
+  inherit (helpers)
+    deferredAppsLib
+    evalHomeModule
+    mkCheck
+    mkClosureCheck
+    ;
 
-  packagesOf =
+  evalApps =
     modules:
-    (evalHomeModule {
+    evalHomeModule {
       imports = map (deferredApps: { programs.deferredApps = deferredApps; }) (
         [ { enable = true; } ] ++ modules
       );
-    }).config.home.packages;
+      options.warnings = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+      };
+    };
+  packagesOf = modules: (evalApps modules).config.home.packages;
+  warningsOf = modules: (evalApps modules).config.warnings;
 
   # One wrapper for each app, or an evaluation error
   wrappersOf = modules: lib.filter (pkg: pkg ? deferred) (packagesOf modules);
@@ -162,6 +174,205 @@ in
           python3 = "python3.13";
           python312 = "python3.12";
         }
+    );
+
+  # An entry that was meant for a listed app, but has another name
+  app-set-extraApps-misnamed =
+    let
+      tool = pkgs.hello.overrideAttrs {
+        pname = "Tool-Studio";
+        meta.mainProgram = "Tool";
+      };
+      packages.packages = [ tool ];
+      with' = extraApps: [ (packages // { inherit extraApps; }) ];
+      gui = {
+        createTerminalCommand = false;
+        exe = "tool";
+      };
+      warns = text: modules: lib.any (lib.hasInfix text) (warningsOf modules);
+    in
+    mkCheck "app-set-extraApps-misnamed" (
+      # Not known in nixpkgs, or the same command twice: stopped before, too
+      fails (with' {
+        tool.categories = [ "Utility" ];
+      })
+      && fails (with' {
+        tool.exe = "tool";
+      })
+      # This makes two launchers and works, so it is only a warning
+      && !fails (with' {
+        tool = gui;
+      })
+      && warns "Did you mean extraApps.Tool-Studio?" (with' {
+        tool = gui;
+      })
+      && warns "Did you mean extraApps.Tool-Studio?" (with' {
+        tool-studio = gui;
+      })
+      &&
+        warns
+          "'python313Packages.numpy' from apps looks like the same app. Did you mean extraApps.\"python313Packages.numpy\"?"
+          [
+            {
+              apps = [ "python313Packages.numpy" ];
+              extraApps.numpy = gui;
+            }
+          ]
+      # The right name, another app, and a second launcher on purpose
+      &&
+        warningsOf (with' {
+          Tool-Studio.gcRoot = true;
+          cowsay = { };
+        }) == [ ]
+      &&
+        warningsOf (with' {
+          tool = gui // {
+            package = tool;
+          };
+        }) == [ ]
+      &&
+        warningsOf (with' {
+          tool = gui // {
+            flakeRef = "github:example/tools";
+          };
+        }) == [ ]
+    );
+
+  # What the errors say. Nix code cannot read the text of an error, so this runs Nix.
+  app-set-error-texts =
+    pkgs.runCommand "check-app-set-error-texts" { nativeBuildInputs = [ pkgs.nix ]; }
+      ''
+        export HOME="$PWD" NIX_STATE_DIR="$PWD/state" NIX_LOG_DIR="$PWD/log" NIX_CONF_DIR="$PWD"
+        cat > eval.nix <<'EOF'
+        deferredApps:
+        let
+          pkgs = import ${self.inputs.nixpkgs} {
+            system = "${pkgs.stdenv.hostPlatform.system}";
+            config = { };
+          };
+          helpers = import ${self}/tests/lib.nix {
+            inherit pkgs;
+            inherit (pkgs) lib;
+            inherit (pkgs.stdenv.hostPlatform) system;
+            self.homeManagerModules.default = ${self}/modules/home-manager.nix;
+          };
+        in
+        map (package: package.drvPath)
+          (helpers.evalHomeModule {
+            options.warnings = pkgs.lib.mkOption { };
+            config.programs.deferredApps = deferredApps // { enable = true; };
+          }).config.home.packages
+        EOF
+
+        # The settings, then texts that the error must have
+        stops_with() {
+          if nix-instantiate --eval --strict -E "import ./eval.nix { $1 }" > out 2> error; then
+            echo "FAIL: no error for: $1"
+            exit 1
+          fi
+          for text in "''${@:2}"; do
+            grep -qF -- "$text" error || { echo "FAIL: no '$text' in:"; cat error; exit 1; }
+          done
+        }
+        nix-instantiate --eval --strict -E 'import ./eval.nix { apps = [ "hello" ]; }'
+
+        stops_with 'apps = [ "gimpp" ];' "Similar names: gimp"
+        # The options of the module, not the argument of the library
+        stops_with 'apps = [ "unrar" ];' "set programs.deferredApps.allowUnfree = true"
+        # Not known in nixpkgs, and the same command twice
+        stops_with 'apps = [ "obs-studio" ]; extraApps.OBS-studio = { };' \
+          "Did you mean extraApps.obs-studio?"
+        stops_with 'apps = [ "obs-studio" ]; extraApps.obs.exe = "obs";' \
+          "Did you mean extraApps.obs-studio?" "Terminal command collision"
+        touch $out
+      '';
+
+  # An app that is deferred and also installed normally
+  app-set-installed-twice =
+    let
+      tool =
+        pname: version:
+        pkgs.hello.overrideAttrs {
+          inherit pname version;
+          __intentionallyOverridingVersion = true;
+          meta.mainProgram = "Tool";
+        };
+      app = tool "tool" "1.0";
+      # The installed package that the warning names, null without a warning
+      warned =
+        installed: deferredApps:
+        let
+          warnings =
+            (evalHomeModule {
+              options.warnings = lib.mkOption { type = lib.types.listOf lib.types.str; };
+              config = {
+                home.packages = installed;
+                programs.deferredApps = {
+                  enable = true;
+                }
+                // deferredApps;
+              };
+            }).config.warnings;
+        in
+        if warnings == [ ] then
+          null
+        else
+          assert lib.length warnings == 1;
+          lib.head (builtins.match ".*  - [^ ]+ \\(([^)]*)\\)\n.*" (lib.head warnings));
+      packages.packages = [ app ];
+      launcher = deferredAppsLib.mkDeferredApp { package = app; };
+      repackaged = pkgs.symlinkJoin {
+        inherit (launcher) pname version meta;
+        paths = [ launcher ];
+      };
+    in
+    mkCheck "app-set-installed-twice" (
+      warned [ app ] packages == "tool-1.0"
+      && warned [ app ] { cliPackages = [ app ]; } == "tool-1.0"
+      && warned [ pkgs.hello ] { apps = [ "hello" ]; } == pkgs.hello.name
+      # Another version, or a variant with another name
+      && warned [ (tool "tool" "2.0") ] packages == "tool-2.0"
+      && warned [ (tool "wrapped-tool" "1.0") ] packages == "wrapped-tool-1.0"
+      # Another app, and only launchers
+      && warned [ pkgs.hello ] packages == null
+      && warned [ (tool "tool-of-others" "3.0") ] packages == null
+      && warned [ ] packages == null
+      && warned [ launcher ] packages == null
+      && warned [ repackaged ] packages == null
+      # On purpose
+      && warned [ app ] (packages // { preload = [ "tool" ]; }) == null
+      && warned [ app ] { extraApps.tool-unstable.package = tool "tool" "2.0"; } == null
+      && warned [ (pkgs.writeShellScriptBin "tool" "exec tool --quiet") ] packages == null
+      &&
+        warned [ pkgs.hello ] {
+          extraApps.hello = {
+            flakeRef = "github:example/tools";
+            exe = "hello";
+          };
+        } == null
+      &&
+        warned [ app ] {
+          extraApps.tool = {
+            package = tool "tool" "2.0";
+            createTerminalCommand = false;
+            desktopId = "tool2";
+          };
+        } == null
+      # Other settings, also a flake for all apps, do not make it a second one
+      && warned [ app ] (packages // { extraApps.tool.gcRoot = true; }) == "tool-1.0"
+      &&
+        warned [ pkgs.hello ] {
+          apps = [ "hello" ];
+          flakeRef = "github:NixOS/nixpkgs/nixos-unstable";
+        } == pkgs.hello.name
+      # Not the program
+      && warned [ pkgs.bash.man ] { packages = [ pkgs.bash ]; } == null
+      # Values that only this check reads
+      &&
+        warned [
+          (app // { meta.mainProgram = null; })
+          (app // { meta.mainProgram = "${pkgs.hello}/bin/hello"; })
+        ] packages == null
     );
 
   # An explicit value wins even if it equals the default of the option

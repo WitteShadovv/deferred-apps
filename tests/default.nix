@@ -48,7 +48,7 @@ let
   };
 
   # Import all test modules
-  internalTests = import ./internal.nix { inherit helpers; };
+  internalTests = import ./internal.nix { inherit pkgs lib helpers; };
   libraryTests = import ./library.nix { inherit helpers; };
   packageModeTests = import ./package-mode.nix { inherit pkgs lib helpers; };
   batchTests = import ./batch.nix { inherit pkgs helpers; };
@@ -61,7 +61,14 @@ let
   cliModeTests = import ./cli-mode.nix { inherit helpers pkgs; };
   wrapperTests = import ./wrapper.nix { inherit pkgs lib helpers; };
   wrapperOutputTests = import ./wrapper-output.nix { inherit pkgs lib helpers; };
-  appSetTests = import ./app-set.nix { inherit pkgs lib helpers; };
+  appSetTests = import ./app-set.nix {
+    inherit
+      pkgs
+      lib
+      self
+      helpers
+      ;
+  };
   cliTests = import ./cli.nix { inherit pkgs helpers; };
   cliSavingsTests = import ./cli-savings.nix {
     inherit

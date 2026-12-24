@@ -197,7 +197,7 @@ Allow them in nixpkgs, as you would for a normal install. Without this, evaluati
 }
 ```
 
-With standalone Home Manager, pass `pkgs = import nixpkgs { system = "x86_64-linux"; config.allowUnfree = true; };` instead. With Home Manager as a NixOS module, put `nixpkgs.config.allowUnfree = true;` and `home-manager.useGlobalPkgs = true;` in the NixOS configuration, not in `home-manager.users.<name>`. Only `programs.deferredApps` goes there.
+This works in the NixOS module and in standalone Home Manager. With Home Manager as a NixOS module, put `nixpkgs.config.allowUnfree = true;` and `home-manager.useGlobalPkgs = true;` in the NixOS configuration, not in `home-manager.users.<name>`. Only `programs.deferredApps` goes there.
 
 cache.nixos.org has no builds of Spotify, Discord, Steam or VS Code. Unless you use another cache that does, the first launch downloads the vendor's files and builds the package on your machine. That needs the package's build recipe (its `.drv` file), which **garbage collection may delete and which is missing on a machine that got its system from another one**. The launch then fails. With v0.4.0, `keepDrv = true` [keeps the recipe](docs/options.md#packages-that-no-cache-has). [How to recover](docs/limits.md#unfree-and-custom-packages-can-lose-their-build-recipe).
 

@@ -93,6 +93,8 @@ Use `packages` unless you have a reason not to.
 | Download notification | only when it downloads | only when it downloads or the lookup is slow; v0.3.0: every launch, unless `gcRoot` is on and the root exists |
 | Works with `keepDrv`, `preload`, `updates` | yes | no |
 
+Either defer an app or install it normally, not both: the installed one is used. With v0.4.0, the rebuild warns about that, also if an option such as `programs.firefox.enable` installs it. The Home Manager module only looks at `home.packages`, not at what NixOS installs. Left out are apps in `preload`, and `extraApps` entries that are a second app on purpose: with `flakeRef`, with `createTerminalCommand = false`, or with a `package` under another name.
+
 Basic use of `apps`:
 
 ```nix
@@ -150,7 +152,7 @@ programs.deferredApps = {
 };
 ```
 
-If an app is also in `apps`, `packages`, `cliApps` or `cliPackages`, the `extraApps` entry of the same name changes only what it sets. For packages, that is the package's `pname`. With v0.3.0 this works for `apps` only: there, list a package either in `packages` or in `extraApps`, otherwise both create the same command and evaluation stops.
+If an app is also in `apps`, `packages`, `cliApps` or `cliPackages`, the `extraApps` entry of the same name changes only what it sets. For packages, that is the package's `pname`, which can differ from the attribute: for `pkgs.pinta` it is `Pinta`. If an entry only looks like a listed app, the rebuild warns, or stops if it does not work. With v0.3.0 this works for `apps` only: there, list a package either in `packages` or in `extraApps`, otherwise both create the same command and evaluation stops.
 
 `exe` is always looked up in the `bin` directory of the package. With v0.4.0 that is the output called `bin` if the package has one, with v0.3.0 the default output. An absolute path does not work. For a program in another output, pass that output as the package: `dig = { package = pkgs.bind.dnsutils; exe = "dig"; };`.
 

@@ -82,7 +82,10 @@ let
   target = lib.findFirst isTarget (throw "the package is not installed") (
     lib.concatMap packagesIn affected
   );
-  launcherName = "deferred-${lib.getName target}";
+  launcherNames = [
+    ownLauncher.name
+    "deferred-${lib.getName target}" # Without the version, as in v0.3.0
+  ];
 
   hasModule =
     place:
@@ -124,7 +127,7 @@ let
           ) [ ] extended.config;
     in
     lib.findFirst (
-      package: (package.name or "") == launcherName
+      package: lib.elem (package.name or "") launcherNames
     ) (throw "the deferred-apps module made no launcher") installed;
 
   ownLauncher =

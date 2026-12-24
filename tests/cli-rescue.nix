@@ -56,7 +56,7 @@ let
       } machine;
       old = map hash (packages machine.config);
       new = map hash (packages after.machine.config);
-      launchers = lib.filter (package: package.name == "deferred-acme-app") (
+      launchers = lib.filter (package: lib.getName package == "deferred-acme-app") (
         packages after.machine.config
       );
     in
@@ -301,18 +301,18 @@ in
         has "Only the app acme needs it, installed for: the system."
         has "the next normal rebuild tries the real package again"
         has "nothing was built. Add --yes"
-        ! ls /nix/store | grep -q -- "-deferred-acme$" || fail "built without a yes"
+        ! ls /nix/store | grep -q -- "-deferred-acme-1[.]0$" || fail "built without a yes"
 
         # On a terminal: no, then yes
         echo n | script -qec "deferred-apps rescue 'path:$PWD/flake#app'" /dev/null > stdout 2> stderr || true
         has "Build with a launcher instead of acme? [y/N]"
         has "Nothing was built."
-        ! ls /nix/store | grep -q -- "-deferred-acme$" || fail "built after a no"
+        ! ls /nix/store | grep -q -- "-deferred-acme-1[.]0$" || fail "built after a no"
         echo y | script -qec "deferred-apps rescue 'path:$PWD/flake#app'" /dev/null | tr -d '\r' > stdout
         [ -n "$(result)" ] || fail "no command to switch"
         grep -q -- "-deferred-acme" "$(result)" || fail "no launcher"
         grep -q -- "-fine-1.0" "$(result)" || fail "another package is gone"
-        ! grep -q -- "-acme-1.0" "$(result)" || fail "acme is still there"
+        ! grep -Eq "/[0-9a-z]*-acme-1.0" "$(result)" || fail "acme is still there"
         grep -qF "&& sudo $(result)/bin/switch-to-configuration switch" stdout || fail "command"
         has "Nothing is active yet"
         has "The next normal rebuild tries the real acme again"

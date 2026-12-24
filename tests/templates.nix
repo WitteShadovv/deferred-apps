@@ -20,7 +20,8 @@ let
 
   # Names of the wrappers, after evaluating each of them completely
   wrapperNames =
-    packages: lib.sort lib.lessThan (map (p: builtins.seq p.drvPath p.name) (wrappersOf packages));
+    packages:
+    lib.sort lib.lessThan (map (p: builtins.seq p.drvPath (lib.getName p)) (wrappersOf packages));
 
   homeManagerStub.lib.homeManagerConfiguration =
     { pkgs, modules }:

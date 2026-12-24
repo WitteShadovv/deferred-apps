@@ -44,7 +44,12 @@ let
     iconThemePackage = cfg.iconTheme.package;
     iconThemeName = cfg.iconTheme.name;
     resolveIcons = cfg.iconTheme.resolve;
+    inherit unfreeAdvice;
   };
+
+  unfreeAdvice = ''
+    Recommended: list it in `packages` (or `cliPackages`) and set nixpkgs.config.allowUnfree = true.
+    To keep it by name, set programs.deferredApps.allowUnfree = true (uses --impure at every launch).'';
 
   # With flatnix's recipe mode, see ./flatnix.nix, launchers start apps in a sandbox
   deferredAppsLib = baseLib // {
@@ -530,13 +535,42 @@ let
       ]
   ) [ ] (listedApps ++ standaloneApps);
 
+  # Entries of extraApps that add an app of their own, although their name fits a
+  # listed app: extraApps.pinta, but the pname of pkgs.pinta is "Pinta". With
+  # `package` or `flakeRef` they are meant to be separate.
+  misnamedApps = lib.concatMap (
+    { name, ... }:
+    let
+      opts = cfg.extraApps.${name};
+      fits =
+        app:
+        lib.elem (lib.toLower name) [
+          (lib.toLower app.name)
+          (deferredAppsLib.getAppNames (resolveApp app)).terminalCommand
+        ];
+      listed = lib.findFirst fits null listedApps;
+      key = lib.strings.escapeNixIdentifier;
+    in
+    lib.optional (opts.package == null && opts.flakeRef == null && listed != null) {
+      isFound = opts.exe != null || deferredAppsLib.getPackage name != null;
+      text = ''
+        extraApps.${key name} is not the name of a listed app, so it is an app of its own.
+        '${listed.name}' from ${listed.source} looks like the same app. Did you mean extraApps.${key listed.name}?
+        If you want both, set `package` or `flakeRef` in extraApps.${key name}.'';
+    }
+  ) standaloneApps;
+  misnamedText = lib.concatMapStringsSep "\n" (app: app.text) misnamedApps;
+
   collision = deferredAppsLib.detectCollisions (
     map (app: app.args // { inherit (app) source; }) resolvedApps
   );
 
   # name -> arguments of mkDeferredApp
   finalApps =
-    assert lib.assertMsg (collision == null) collision;
+    assert lib.assertMsg (lib.all (app: app.isFound) misnamedApps) "deferred-apps: ${misnamedText}";
+    assert lib.assertMsg (collision == null) (
+      lib.optionalString (misnamedApps != [ ]) "deferred-apps: ${misnamedText}\n\n" + collision
+    );
     lib.listToAttrs (map (app: lib.nameValuePair app.name app.args) resolvedApps);
 
   # Packages of the apps in `preload`. The wrappers have no reference to their
@@ -651,6 +685,71 @@ let
     ++ lib.optional (askingApps != [ ]) ''
       programs.deferredApps: updates = "background" has no effect together with confirmDownload = "ask": ${lib.concatStringsSep ", " askingApps}
       These apps ask first and then wait for the download, as with updates = "wait".'';
+
+  # Apps that are deferred and also installed normally: the real one wins
+  installedTwice =
+    let
+      program =
+        package:
+        let
+          name = baseLib.getMainProgramFromPackage package;
+        in
+        # Nothing else needs this value of an installed package, so it can be anything
+        if lib.isString name then lib.toLower (builtins.unsafeDiscardStringContext name) else "";
+      isLauncher =
+        package:
+        package ? deferred
+        || package.flatnixWrapped or false && package.unwrapped ? deferred
+        # Repackaged by the user, for example with symlinkJoin
+        || lib.hasPrefix "deferred-" package.name;
+      # Not something like pkgs.git.doc
+      hasProgram =
+        package:
+        !(package.outputSpecified or false)
+        || lib.elem package.outputName [
+          "out"
+          "bin"
+        ];
+      installed = builtins.groupBy program (
+        lib.filter (package: hasProgram package && !isLauncher package) (
+          import ../lib/installed-packages.nix { inherit lib target config; }
+        )
+      );
+      # Variants of an app, such as one with plugins, often have another name.
+      # Another app can have a program of the same name, but not the same version.
+      # Without a version it is probably a script of the user that starts the app.
+      isSame =
+        package: other:
+        !lib.elem (lib.getVersion other) [
+          null
+          ""
+        ]
+        && (lib.getName other == lib.getName package || lib.getVersion other == lib.getVersion package);
+      check =
+        name: app:
+        let
+          package = app.package or (baseLib.getPackage app.pname);
+          # A second one on purpose: with a name of its own, from another flake, or
+          # without the command that the installed one has
+          isSeparate =
+            app ? package && name != baseLib.getPnameFromPackage package
+            || (cfg.extraApps.${name}.flakeRef or null) != null
+            || !(app.createTerminalCommand or true);
+          inherit (baseLib.getAppNames app) terminalCommand;
+          found = lib.findFirst (isSame package) null (installed.${terminalCommand} or [ ]);
+        in
+        lib.optional (
+          package != null && !isSeparate && !lib.elem name cfg.preload && found != null
+        ) "  - ${name} (${found.name})";
+    in
+    lib.concatLists (lib.mapAttrsToList check finalApps);
+  installedTwiceWarnings = lib.optional (installedTwice != [ ]) ''
+    programs.deferredApps: these apps are also installed normally, so deferring them saves nothing:
+    ${lib.concatStringsSep "\n" installedTwice}
+    Remove them from one of the two. An option such as programs.firefox.enable installs
+    an app as well.'';
+
+  misnamedWarnings = lib.optional (misnamedApps != [ ]) "programs.deferredApps: ${misnamedText}";
 
 in
 {
@@ -1163,7 +1262,9 @@ in
         }) finalApps;
       }
       # The tests evaluate the Home Manager module without all of Home Manager
-      (lib.optionalAttrs (options ? warnings) { warnings = updateWarnings; })
+      (lib.optionalAttrs (options ? warnings) {
+        warnings = misnamedWarnings ++ installedTwiceWarnings ++ updateWarnings;
+      })
       (
         if target == "nixos" then
           # -------------------------------------------------------------------------

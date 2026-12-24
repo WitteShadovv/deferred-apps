@@ -103,7 +103,7 @@ let
     }).config;
 
   packagesOf = c: c.environment.systemPackages or c.home.packages;
-  find = c: name: lib.findFirst (p: p.name == "deferred-${name}") null (packagesOf c);
+  find = c: name: lib.findFirst (p: lib.getName p == "deferred-${name}") null (packagesOf c);
   hasRecipe = c: name: (find c name) ? deferredFlatnixRecipe;
   ourWarnings = c: lib.filter (lib.hasInfix "deferredApps: flatnix") c.warnings;
   ourFailures = c: lib.filter (a: !a.assertion && lib.hasInfix "deferredApps" a.message) c.assertions;
@@ -367,7 +367,7 @@ in
       })
       {
         forbiddenPatterns = [
-          "guiapp-1[.]0"
+          "/[0-9a-z]+-guiapp-1[.]0"
           "[.]drv$"
         ];
         requiredPatterns = [
@@ -533,6 +533,29 @@ in
       [
         nixos
         home
+      ]
+  );
+
+  # flatnix wraps installed packages and launchers. Only the first are the app itself.
+  flatnix-module-installed-twice = mkCheck "flatnix-module-installed-twice" (
+    lib.all
+      (
+        module:
+        let
+          twice =
+            installed:
+            lib.filter (lib.hasInfix "also installed normally")
+              (nixos {
+                imports = [ module ];
+                programs.deferredApps.packages = [ app ];
+                environment.systemPackages = installed;
+              }).warnings;
+        in
+        twice [ ] == [ ] && lib.length (twice [ app ]) == 1
+      )
+      [
+        { }
+        recipeOn
       ]
   );
 
