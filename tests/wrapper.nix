@@ -435,6 +435,10 @@ let
       [ "$status" = 0 ] && [ ! -s stdout ] || fail "exit status $status, or started the app"
       kill -0 "$first" || fail "this should test a download that is still running"
     }
+    # Does this launch wait for the lock?
+    waits() {
+      grep -qzx -- "--wait" $(sed "s|[0-9]\+|/proc/&/cmdline|g" "/proc/$1/task/$1/children") 2>/dev/null
+    }
     # A launch that waits for the download
     start_waiting() {
       # Without a lock of the test itself
@@ -472,6 +476,8 @@ let
         echo 'exec ${pkgs.libnotify}/bin/notify-send "$@"'
       } > fakes/notify-send
       chmod +x fakes/notify-send
+      # Until the test goes on.
+      sed -i 's/timeout 3 notify-send/timeout 600 notify-send/' wrapper
       finish_first() {
         uninstall
         rm -f finishing
@@ -488,7 +494,7 @@ let
 
       finish_first
       click_in_background
-      sleep 0.5
+      eventually waits "$second"
       rm slow
       end_first
       wait "$second" || fail "exit status $?"
@@ -506,7 +512,7 @@ let
       # The first launch does not get that far
       finish_first
       click_in_background
-      sleep 0.5
+      eventually waits "$second"
       kill -KILL "$first"
       rm slow
       end_first
@@ -1414,8 +1420,10 @@ in
 
   # The status command looks at the lock, which is not a download
   wrapper-update-lock-check = mkUpdateCheck "wrapper-update-lock-check" { } ''
-    flock --shared "$XDG_RUNTIME_DIR/deferred-apps/fake.lock" sleep 0.1 &
-    sleep 0.05
+    LOCK="$XDG_RUNTIME_DIR/deferred-apps/fake.lock"
+    flock --shared "$LOCK" sleep 0.1 &
+    locked() { ! flock --nonblock "$LOCK" true; }
+    for _ in $(seq 100); do ! locked || break; done
     launch
     started fake-out
     settle
@@ -1832,7 +1840,7 @@ in
       : > "$CALLS"
       ./wrapper first > stdout-first 2> stderr-first < /dev/null &
       first=$!
-      sleep 0.1
+      eventually test -e "$XDG_RUNTIME_DIR/deferred-apps/fake.download"
       # Bash counts whole seconds. This one waits for more than one of them.
       click second
       status=0
@@ -1906,11 +1914,12 @@ in
   wrapper-question-confirm =
     mkQuestionCheck "wrapper-question-confirm" { confirmDownload = "ask"; }
       ''
-        long_after 2
-        printf '#!%s\nsleep "$THINKING"\n' "$BASH" > fakes/zenity
+        long_after 45
+        printf '#!%s\n' "$BASH" > fakes/zenity
         chmod +x fakes/zenity
         start_server
-        FAKE_SLEEP="" THINKING=4 launch
+        # Bash starts to count here, as if the launch had begun earlier
+        SECONDS=1000 launch
         launched ""
         [ "$(questions)" = 0 ] || fail "counted the time before the download"
         uninstall
@@ -2142,8 +2151,6 @@ in
     : > "$CALLS"
     start_first
     start_waiting ./wrapper file
-    go
-    rm go
     kill -TERM "$first"
     end_first
     eventually downloaded_twice
@@ -2354,7 +2361,7 @@ in
         long_after 0
         finish_first 1.1
         click_in_background
-        sleep 0.5
+        eventually waits "$second"
         rm slow
         end_first
         [ "$first_status" = 0 ] && [ ! -s stdout-first ] || fail "both have started: $first_status"
