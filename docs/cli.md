@@ -59,9 +59,39 @@ $ nix run github:WitteShadovv/deferred-apps/development#deferred-apps -- status
 | `clean NAME...\|--stale\|--all` | Removes GC root links. | no |
 | `rescue FLAKE#NAME` | Builds your system without the one app that fails to build. Needs v0.4.0. | yes |
 | `doctor [--json]` | Looks for problems with Nix, the manifests and the GC roots. | no, unless `--online` |
+| `doctor NAME... [--json]` | Says why an app is not in the menu, and why its last start from the menu failed. Needs v0.4.0. | no |
 
 `deferred-apps COMMAND --help` lists all options. Completions for bash, zsh and
 fish are included.
+
+### An app is missing in the menu, or does not start
+
+Experimental. Needs v0.4.0. With the name of an app, `doctor` explains what happened
+to it. It only reads. This is an example:
+
+```console
+$ deferred-apps doctor blender
+error    menu: blender: the desktop hides the menu entry /home/alice/.local/share/applications/blender.desktop: it has NoDisplay=true
+warning  last-start: blender: the last start from the menu failed on 2026-03-01 18:20: the disk was full. Details: /home/alice/.local/state/deferred-apps/log/blender.log
+```
+
+- **`menu`:** does the desktop look in the directory with the menu entry
+  (`XDG_DATA_HOME`, `XDG_DATA_DIRS`)? Does another entry with the same name come
+  first, such as your own copy or a normal install of the app? Does the entry hide
+  itself (`NoDisplay`, `Hidden`, `TryExec`, `OnlyShowIn`, `NotShowIn`), or is its
+  program gone?
+- **`last-start`:** how the last start without a terminal ended, from the
+  [log of the launcher](limits.md#when-a-launch-fails). A start that works later, also
+  in a terminal, replaces a failure.
+- **`session`:** the search path of the desktop comes from
+  `systemctl --user show-environment`, or from the shell if the desktop does not pass
+  it on. Over SSH, on a console without a desktop and in `nix develop`, the shell can
+  have another path. Problems with the menu are then only warnings.
+
+It reads files and does not ask the desktop. So it cannot see a menu that has not
+noticed a change yet (log out and in again), or an app that you hid in the settings
+of the desktop. It does not know about an app that started and then crashed. Launchers
+with a [flatnix sandbox](flatnix.md) write no log, so it cannot say why they failed.
 
 ### What would I save?
 
@@ -185,7 +215,7 @@ Nix refuses the package because it is marked as broken, insecure or unfree.
 |------|---------|
 | 0 | Success |
 | 1 | Something failed: a download, an app that no cache has (`size`), an error found by `doctor`, a "no" to the question of `clean` or `rescue`, or a build that `rescue` cannot help with |
-| 2 | Wrong usage, or `clean` or `rescue` needs `--yes` |
+| 2 | Wrong usage, such as `doctor NAME --online`, or `clean` or `rescue` needs `--yes` |
 | 3 | No such app |
 | 4 | Nix is missing or does not answer |
 | 130 | Stopped with Ctrl+C |
@@ -216,7 +246,10 @@ without a new number. Sizes are in bytes, unknown values are `null`.
   (`defer`, `small`, `needed`, `not-cached`, `integration`), `reason`, `neededBy`,
   `source` (`cache`, `local`, `unknown`), `attr` and `unfree`.
 - `doctor`: `ok` and `checks`. Each check has `id`, `status` (`ok`, `warning`,
-  `error`) and `message`. Messages are for people and can change.
+  `error`) and `message`. Messages are for people and can change. With names (v0.4.0),
+  the checks `menu` and `last-start` also have `app` and `code`, one fixed word for the
+  result such as `not-searched`, `hidden` or `disk-full`, or `null`. New words can be
+  added.
 
 `problems` lists manifests that were skipped, with `file` and `message`.
 
