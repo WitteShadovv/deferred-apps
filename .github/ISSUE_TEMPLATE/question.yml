@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        The [README](https://github.com/WitteShadovv/deferred-apps#readme) has a FAQ, and [Limits](https://github.com/WitteShadovv/deferred-apps/blob/main/docs/limits.md) covers special cases. If the answer is there but hard to find, that is worth an issue too.
+        The [README](https://github.com/WitteShadovv/deferred-apps#readme) has a FAQ, and [Limits](https://github.com/WitteShadovv/deferred-apps/blob/main/docs/limits.md) covers special cases.
   - type: textarea
     id: question
     attributes:
@@ -17,4 +17,4 @@ body:
     id: context
     attributes:
       label: What do you have so far?
-      description: Your settings, and whether you use NixOS or Home Manager, if it matters for the question.
+      description: Your settings, and whether you use NixOS or Home Manager.

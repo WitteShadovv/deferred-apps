@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Deferred Apps guesses the name, icon and program of an app from its package, before the app is downloaded. Some guesses are wrong. You can often correct them for yourself with `extraApps.<name>`. Reports help to improve the guess for everyone.
+        Deferred Apps guesses the name, icon and program of an app from its package. You can correct a wrong guess with `extraApps.<name>`. Your report helps to fix it for everyone.
   - type: input
     id: app
     attributes:
@@ -30,7 +30,7 @@ body:
     id: details
     attributes:
       label: What do you see, and what would be right?
-      description: A screenshot helps for names, icons and windows. Check that it shows nothing private.
+      description: A screenshot helps. Check that it shows nothing private.
     validations:
       required: true
   - type: dropdown

@@ -6,9 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. Only the fields marked with a star are required. A short report is better than none.
-
-        Your configuration and error output are public here. Remove names, paths and tokens you do not want to share.
+        Only the fields marked with a star are required. Everything here is public, so remove names, paths and tokens you do not want to share.
   - type: textarea
     id: what
     attributes:
@@ -32,7 +30,7 @@ body:
     id: output
     attributes:
       label: Error output
-      description: If a launch fails, run the app's command in a terminal, for example `blender`. The desktop does not show the full error. Paste all of the output. For launches from the desktop there is also a log, in `~/.local/state/deferred-apps/log/`.
+      description: If a launch fails, run the app's command in a terminal, for example `blender`, and paste all of the output. Launches from the desktop write a log to `~/.local/state/deferred-apps/log/`.
       render: text
   - type: textarea
     id: config
@@ -70,7 +68,7 @@ body:
     id: system
     attributes:
       label: Your system
-      description: The output of `nix --version`, the NixOS version or distribution, and the desktop if the problem is about a menu entry or a notification.
+      description: The output of `nix --version`, the NixOS version or distribution, and the desktop.
       placeholder: |
         nix (Nix) 2.34.6
         NixOS 26.11, x86_64
