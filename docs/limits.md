@@ -58,7 +58,7 @@ This is also a way to do the slow part right after a rebuild. The result stays u
 
 ## When a launch fails
 
-**v0.4.0** says why. In a terminal, the reason and the messages of Nix are printed. If you started the app from the desktop, a notification shows the reason, and the messages are in `~/.local/state/deferred-apps/log/<name>.log`. The log holds the last download only.
+**v0.4.0** says why. In a terminal, the reason and the messages of Nix are printed. If you started the app from the desktop, a notification shows the reason, and the messages are in `~/.local/state/deferred-apps/log/<name>.log`. The log holds the last download only. Its first line says in fixed words how that launch ended, or `started` if the app has started since.
 
 | Message | What to do |
 |---|---|
@@ -84,7 +84,7 @@ This is also a way to do the slow part right after a rebuild. The result stays u
 | there is no way to ask for confirmation | Install `zenity` or `kdialog`, or start the app from a terminal |
 | lacks the configured executable | Set [`exe`](options.md#terminal-commands) to one of the programs that are listed |
 
-`deferred-apps doctor` [looks for problems](cli.md) with Nix and the installed wrappers.
+`deferred-apps doctor` [looks for problems](cli.md) with Nix and the installed wrappers. `deferred-apps doctor <name>` says [why an app is not in the menu or did not start](cli.md#an-app-is-missing-in-the-menu-or-does-not-start) (v0.4.0, experimental).
 
 **v0.3.0** prints errors to the terminal only. From a launcher you see at most the "Downloading" notification and then nothing.
 

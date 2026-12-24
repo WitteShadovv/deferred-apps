@@ -230,6 +230,7 @@ start_old_version() {
   fi
   release_lock
   ensure_gc_root "$_deferred_OLD_PATH"
+  _deferred_OLD_STARTS=1
   run_app "$_deferred_OLD_PATH/bin/$_deferred_EXE" "$@"
 }
 
@@ -237,6 +238,7 @@ start_old_version() {
 stop_update() {
   trap '' HUP INT TERM
   [ -z "$_deferred_CHILD" ] || kill -TERM "$_deferred_CHILD" 2>/dev/null || true
+  _deferred_CODE="stopped"
   die "The download was stopped."
 }
 
@@ -278,6 +280,7 @@ download_update() {
   is_present "$_deferred_OUT_PATH" || die_download "$_deferred_NIX_ERRORS" "$_deferred_OUT_PATH"
   ensure_gc_root "$_deferred_OUT_PATH"
   clean_temp_roots
+  record_result "update-downloaded"
   note_failed_update ""
   retire_notification "The update of {app} is downloaded"
   # note_failed_update has read the files again

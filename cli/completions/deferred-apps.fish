@@ -8,7 +8,7 @@ complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a fetc
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a clean -d "Remove GC roots"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a rescue -d "Build a system without an app that fails"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a doctor -d "Look for problems"
-complete -c deferred-apps -n "__fish_seen_subcommand_from status list size fetch clean" -a "(deferred-apps __names 2>/dev/null)"
+complete -c deferred-apps -n "__fish_seen_subcommand_from status list size fetch clean doctor" -a "(deferred-apps __names 2>/dev/null)"
 complete -c deferred-apps -n "__fish_seen_subcommand_from status list size savings doctor" -l json -d "Print JSON"
 complete -c deferred-apps -n "__fish_seen_subcommand_from status list doctor" -l online -d "Use the network"
 complete -c deferred-apps -n "__fish_seen_subcommand_from size fetch clean" -l all -d "All apps"

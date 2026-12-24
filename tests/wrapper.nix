@@ -1349,6 +1349,37 @@ in
     settle
   '';
 
+  # For `deferred-apps doctor`: the first line of the log
+  wrapper-update-result = mkUpdateCheck "wrapper-update-result" { } ''
+    result() {
+      [ "$(head -n 1 "$LOGS/fake.log" | sed 's/ *$//')" = "Result: $1" ] || fail "result should be: $1"
+    }
+    export FAKE_FAIL=1 FAKE_ERROR="error: writing to file: No space left on device"
+    launch
+    started fake-out
+    settle
+    result "update-failed disk-full"
+    # The old version starts, and the update is still missing
+    DEFERRED_APPS_OFFLINE=1 launch
+    started fake-out
+    result "update-failed disk-full"
+    unset FAKE_FAIL FAKE_ERROR
+    launch
+    started fake-out
+    settle
+    result "update-downloaded"
+    launch
+    started fake-new
+    result started
+
+    # Nobody can be told about the old version, so the launch waits for the update
+    use_newer
+    printf '#!%s\nexit 1\n' "$BASH" > fakes/notify-send
+    launch
+    started fake-newer
+    result started
+  '';
+
   # Stopped halfway: the next launch starts again
   wrapper-update-stopped = mkUpdateCheck "wrapper-update-stopped" { gcRoot = true; } ''
     FAKE_SLEEP=30 launch
@@ -1861,6 +1892,106 @@ in
     FAKE_REFUSED=1 launch
     expect "it runs inside a sandbox"
   '';
+
+  # The first line of the log says how the last start ended, for `deferred-apps doctor`
+  wrapper-result = mkRuntimeCheck "wrapper-result" (packageApp { }) ''
+    result() {
+      [ "$(head -n 1 "$LOGS/fake.log" | sed 's/ *$//')" = "Result: $1" ] || fail "result should be: $1"
+    }
+    export FAKE_FAIL=1
+    FAKE_ERROR="error: writing to file: No space left on device" launch
+    result "failed disk-full"
+    # Changing the result must not write into the lines after it
+    [ "$(sed -n 2p "$LOGS/fake.log" | wc -w)" -ge 5 ] || fail "the date is damaged"
+    grep -q "No space left on device" "$LOGS/fake.log" || fail "the messages are damaged"
+    # A failure in a terminal is on the screen, and the log stays as it is
+    launch_tty ""
+    result "failed disk-full"
+    unset FAKE_FAIL
+    FAKE_UNCACHED=1 launch
+    result "failed not-in-cache"
+    FAKE_REFUSED=1 launch
+    result "failed nix-refused"
+    DEFERRED_APPS_OFFLINE=1 launch
+    result "failed offline"
+
+    # A launch that works makes the failure outdated, with or without a download
+    launch
+    launched ""
+    result started
+    uninstall
+    FAKE_FAIL=1 launch
+    result "failed nix-error"
+    launch_tty ""
+    result started
+
+    # The app is there, but does not start
+    chmod -x "$STORE/fake-out/bin/fake"
+    launch
+    result "failed not-allowed"
+    chmod +x "$STORE/fake-out/bin/fake"
+    launch
+    result started
+    grep -q "Refused:" "$LOGS/fake.log" || fail "a start should only change the first line"
+    mv "$STORE/fake-out/bin/fake" "$STORE/fake-out/bin/other"
+    launch
+    result "failed no-executable"
+
+    # The disk is full, also for the log: do not name a log without content
+    uninstall
+    ln -sf /dev/full "$LOGS/fake.log"
+    FAKE_FAIL=1 FAKE_ERROR="error: writing to file: No space left on device" launch
+    called "the disk is full" || fail "no reason"
+    ! called "Details:" || fail "names a log that is not there"
+    ! grep -q "write error" stderr || fail "prints errors about the log"
+    # This leaves an empty log. The next start that works must replace it
+    rm "$LOGS/fake.log"
+    : > "$LOGS/fake.log"
+    install_fake "$STORE/fake-out"
+    launch
+    launched ""
+    result started
+
+    # Stopped, and killed without a chance to say so
+    uninstall
+    for signal in TERM KILL; do
+      : > "$CALLS"
+      FAKE_SLEEP=30 ./wrapper > stdout 2> stderr &
+      wrapper=$!
+      for _ in $(seq 600); do called "--realise" && break; sleep 0.1; done
+      kill -"$signal" "$wrapper"
+      wait "$wrapper" || true
+      if [ "$signal" = TERM ]; then result stopped; else result unfinished; fi
+    done
+
+    # A log of an older launcher has no such line, and nothing may damage it
+    echo "Mon Jan  1 00:00:00 UTC 2024" > "$LOGS/fake.log"
+    install_fake "$STORE/fake-out"
+    launch
+    launched ""
+    [ "$(cat "$LOGS/fake.log")" = "Mon Jan  1 00:00:00 UTC 2024" ] || fail "changed an old log"
+  '';
+
+  # While the question is open, nothing is being downloaded
+  wrapper-result-asking =
+    mkRuntimeCheck "wrapper-result-asking" (packageApp { confirmDownload = "ask"; })
+      ''
+        # Notes the result at the time of the question and of the download
+        { echo "#!$BASH"; echo 'head -n 1 "$LOG" > at-question; exit "$ANSWER"'; } > fakes/zenity
+        chmod +x fakes/zenity
+        { head -n 1 fakes/nix-store; echo '[[ $* != *--realise* ]] || head -n 1 "$LOG" > at-download'
+          tail -n +2 fakes/nix-store; } > new-fake
+        cat new-fake > fakes/nix-store
+        export LOG="$LOGS/fake.log"
+        ANSWER=1 launch
+        grep -q "^Result: asking " at-question || fail "question: $(cat at-question)"
+        grep -q "^Result: declined " "$LOG" || fail "no"
+        ANSWER=0 launch
+        launched ""
+        grep -q "^Result: asking " at-question || fail "question: $(cat at-question)"
+        grep -q "^Result: unfinished " at-download || fail "download: $(cat at-download)"
+        grep -q "^Result: started " "$LOG" || fail "yes"
+      '';
 
   # Nix ends every failed download with the same words as a cache miss. The reason
   # is in the messages before them.

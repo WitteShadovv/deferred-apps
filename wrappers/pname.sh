@@ -106,6 +106,7 @@ find_package() {
     if [ "$_deferred_OFFLINE" = "1" ]; then
       open_log
       say "$_deferred_NIX_ERRORS"
+      _deferred_CODE="offline"
       die "{app} could not be looked up, and offline mode is on."
     fi
     run_pre_download_check
