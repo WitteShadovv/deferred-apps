@@ -1,6 +1,6 @@
 # Options
 
-The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. The experimental ones are on their own pages: [`flatnix.*`](flatnix.md), and [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md), which only the NixOS module has. So has only NixOS [`paths` and `pathSettings.*`](deferred-folders.md), which need v0.5.0.
+The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. Some experimental ones are on their own pages: [`flatnix.*`](flatnix.md), and, only for NixOS, [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md) and [`paths` and `pathSettings.*`](deferred-folders.md) (v0.5.0).
 
 The latest release is v0.3.0. Options marked **v0.4.0** need the next release, which is not out yet; until then they are in the [development branch](../README.md#v030-and-v040). Those marked **v0.5.0** need the release after that and are experimental: they can still change.
 
@@ -320,7 +320,7 @@ programs.deferredApps = {
 };
 ```
 
-- It uses the same link as [`gcRoot`](#garbage-collection). Every launch sets the date of that link to now. There is no other record of when you use an app.
+- It uses the same link as [`gcRoot`](#garbage-collection). Every launch sets the date of that link to now. There is no other record of when you use an app. `deferred-apps fetch` renews it too, and `deferred-apps status` shows how long an app is still protected.
 - A systemd user timer, `deferred-apps-keep-for`, looks once a day, and a few minutes after you log in. It removes links that are older than the limit. It only touches links into the Nix store with the names of your apps with `keepFor`, in that one directory.
 - That does not free space by itself. The next garbage collection does, for example the one from `nix.gc.automatic`.
 - The time counts from the last *start*. An app that has been open for longer than that keeps running, but Nix may remove parts of it that it has not loaded yet.

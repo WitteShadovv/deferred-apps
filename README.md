@@ -120,9 +120,19 @@ To try v0.4.0 before its release, use the development branch: `github:WitteShado
 
 To look at a launcher script first, [build one for a small package](docs/faq-and-trust.md#what-runs-on-your-machine).
 
+### Planned for v0.5.0
+
+**Not released yet, and experimental:** these can still change. All of them are off by default and are only in the development branch.
+
+- [`updates = "background"`](docs/options.md#updates-in-the-background): after an update, the version you have starts at once and the new one downloads behind it. A notification always says so.
+- [`keepFor = "60d"`](docs/options.md#keep-apps-as-long-as-you-use-them): garbage collection spares an app until you have not opened it for that long.
+- [`openAfterDownload = "ask"`](docs/options.md#a-question-before-the-app-opens): after a long download, a notification with an Open button instead of a window that opens by itself.
+- [`paths`](docs/deferred-folders.md), NixOS only: folders that download themselves when a program reads them, for LaTeX, JDKs or SDKs.
+- [`deferred-apps savings`](docs/cli.md#what-would-i-save) shows what deferring your installed apps would free, and [`deferred-apps rescue`](docs/cli.md#one-app-stops-the-rebuild) builds your system once without the one app that fails.
+
 ## Is it for you?
 
-To see what it would free on your computer, run `nix run github:WitteShadovv/deferred-apps#savings`. It changes nothing. Experimental, needs v0.5.0; see [What would I save?](docs/cli.md#what-would-i-save)
+To see what it would free on your computer, run `nix run github:WitteShadovv/deferred-apps/development#savings`. It changes nothing. Experimental, planned for v0.5.0 and not released yet; see [What would I save?](docs/cli.md#what-would-i-save)
 
 **A good fit:**
 
@@ -168,7 +178,7 @@ Deferred Apps takes a list of packages from your own nixpkgs and generates the m
 
 ### Home Manager
 
-Import `deferred-apps.homeManagerModules.default` instead of the NixOS module; the options are the same, except [two for restricted users](docs/selinux.md) that only NixOS has. Complete flakes: [standalone](docs/home-manager.md#standalone), [as a NixOS module](docs/home-manager.md#as-a-nixos-module).
+Import `deferred-apps.homeManagerModules.default` instead of the NixOS module; the options are the same, except those for [restricted users](docs/selinux.md) and [folders](docs/deferred-folders.md), which only NixOS has. Complete flakes: [standalone](docs/home-manager.md#standalone), [as a NixOS module](docs/home-manager.md#as-a-nixos-module).
 
 ### Unfree apps
 
@@ -217,8 +227,6 @@ Garbage collection removes downloaded apps by default. If yours runs automatical
 ```nix
 programs.deferredApps.gcRoot = true;
 ```
-
-The experimental `keepFor = "60d"` (v0.5.0) keeps an app only [as long as you use it](docs/options.md#keep-apps-as-long-as-you-use-them).
 
 Nothing removes the protection when you remove an app from your configuration, and v0.3.0 keeps protecting the old version after an update: see [Garbage collection](docs/options.md#garbage-collection).
 
@@ -278,7 +286,7 @@ in {
 
 ## Reference
 
-- [Options](docs/options.md): all options except the experimental ones, `packages` or `apps`, per-app settings, file associations, rules for downloads, another nixpkgs, icons, notifications, garbage collection
+- [Options](docs/options.md): all options except those for flatnix, restricted users and folders, `packages` or `apps`, per-app settings, file associations, rules for downloads, another nixpkgs, icons, notifications, garbage collection
 - [Home Manager](docs/home-manager.md): complete flakes
 - [The `deferred-apps` command](docs/cli.md) (v0.4.0): see, fetch and clean up deferred apps
 - [Library and flake outputs](docs/library.md): build wrappers without the module
@@ -287,7 +295,7 @@ in {
 - [FAQ and trust](docs/faq-and-trust.md): what runs, what is downloaded and verified, how to remove it
 - [Templates](templates/README.md) and [examples](examples/README.md): files to start from
 - Experimental, v0.4.0: [flatnix sandbox](docs/flatnix.md), [users who may not use Nix](docs/selinux.md)
-- Experimental, needs v0.5.0: [folders that download themselves](docs/deferred-folders.md), for LaTeX, JDKs or SDKs on NixOS
+- Experimental, needs v0.5.0: [background updates, `keepFor`, folders that download themselves and more](#planned-for-v050)
 - [Measurements](docs/measurements.md): the numbers on this page and how to repeat them
 
 ## FAQ
@@ -305,7 +313,7 @@ nix-store -r "$(sed -n 's/^ *\(_deferred_\)\{0,1\}OUT_PATH="\(.*\)"$/\2/p' "$(co
 The app stays in the store until the next garbage collection. For apps no cache has, [build them instead](docs/limits.md#unfree-and-custom-packages-can-lose-their-build-recipe).
 
 **NixOS module or Home Manager module?**
-The NixOS module adds the apps for all users, the Home Manager module for one user and without root access. The wrappers are the same, and so are the options, except those for [restricted users](docs/selinux.md).
+The NixOS module adds the apps for all users, the Home Manager module for one user and without root access. The wrappers are the same, and so are the options, except those for [restricted users](docs/selinux.md) and [folders](docs/deferred-folders.md).
 
 **A clicked entry does nothing. What now?**
 It may still be downloading, which is easy to miss, above all with v0.3.0. Otherwise see [When a launch fails](docs/limits.md#when-a-launch-fails).

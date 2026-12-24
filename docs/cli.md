@@ -10,15 +10,34 @@ NAME     STATE                  ON DISK
 blender  not downloaded         -
 hello    downloaded, protected  36.3 MiB
 
-Together 36.3 MiB. Sizes include dependencies, which apps can share.
+Together 36.3 MiB. Sizes include dependencies, which can be shared.
 ```
 
-"Protected" means that a GC root made by Deferred Apps (`gcRoot = true`, or
-[`keepFor`](options.md#keep-apps-as-long-as-you-use-them)) keeps the package. Everything else is removed by the next garbage collection, unless
-something else on your system uses it. With
-[`updates = "background"`](options.md#updates-in-the-background) (v0.5.0), "update
-downloading" or "update waiting" means that the app still starts in an older
-version.
+"Protected" means that a GC root made by Deferred Apps (`gcRoot = true`) keeps the
+package. Everything else is removed by the next garbage collection, unless something
+else on your system uses it.
+
+The experimental options of v0.5.0 add these states:
+
+| State | Meaning |
+|-------|---------|
+| `downloaded, protected for 43 more days` | [`keepFor`](options.md#keep-apps-as-long-as-you-use-them): the time that is left if you do not start the app |
+| `update downloading` | [`updates = "background"`](options.md#updates-in-the-background): the update is downloading, and the version you used last is still there |
+| `update waiting` | The same, but nothing is downloading it now. The next launch tries again. |
+
+[Folders that download themselves](deferred-folders.md) (v0.5.0, NixOS) have a table
+of their own, unless you give names of apps:
+
+```console
+FOLDER             STATE                                     ON DISK
+/deferred/jdk      downloaded, protected                     612.3 MiB
+/deferred/texlive  downloading                               -
+/deferred/voices   not downloaded, the last download failed  -
+```
+
+A folder is protected while it is in use, or always with `pathSettings.gcRoot`. With
+"update waiting", it is in use and still shows the version from before the update.
+`status` does not touch the folders, so it starts no download and does not hang.
 
 ## Install
 
@@ -33,10 +52,10 @@ $ nix run github:WitteShadovv/deferred-apps/development#deferred-apps -- status
 
 | Command | What it does | Network |
 |---------|--------------|---------|
-| `status [NAME...] [--json]` | Downloaded or not, protected or not, size on disk. `list` is the same. | no, unless `--online` |
+| `status [NAME...] [--json]` | Downloaded or not, protected or not, updates, size on disk. `list` is the same. | no, unless `--online` |
 | `size [NAME...\|--all] [--json]` | Download size, asked from your binary caches. Downloads no package. | yes |
 | `savings [NAME...] [--json]` | What deferring your installed apps would free. Needs v0.5.0. | no, unless `--check-cache` |
-| `fetch NAME...\|--all` | Downloads apps now, for example before a trip. Creates the GC root of apps with `gcRoot = true`. | yes |
+| `fetch NAME...\|--all` | Downloads apps now, for example before a trip. Creates the GC root of apps with `gcRoot = true` or `keepFor`. | yes |
 | `clean NAME...\|--stale\|--all` | Removes GC root links. | no |
 | `rescue FLAKE#NAME` | Builds your system without the one app that fails to build. Needs v0.5.0. | yes |
 | `doctor [--json]` | Looks for problems with Nix, the manifests and the GC roots. | no, unless `--online` |
@@ -51,7 +70,7 @@ you use Deferred Apps. It does not need the module, root or a configuration. The
 output looks like this, with made-up numbers:
 
 ```console
-$ nix run github:WitteShadovv/deferred-apps#savings
+$ nix run github:WitteShadovv/deferred-apps/development#savings
 NAME        WOULD FREE  ADVICE
 blender     1.1 GiB     defer if you rarely open it
 obs-studio  350.0 MiB   defer if you rarely open it
@@ -94,8 +113,9 @@ nothing unless you add `--yes`. It never deletes a package and never starts a
 garbage collection. To free the space, run `nix-collect-garbage` afterwards.
 
 `--stale` picks links that have no use any more: the package is gone, the app is
-not installed, it is another version than the installed one, or `gcRoot` is off. An older version
-that still starts because its update is missing is not one of them.
+not installed, it is another version than the installed one, or neither `gcRoot` nor
+`keepFor` is set. An older version that still starts because its update is missing is
+not one of them.
 If a manifest cannot be read, links of unknown apps are kept.
 
 ### One app stops the rebuild
@@ -150,7 +170,7 @@ Nix refuses the package because it is marked as broken, insecure or unfree.
   can download more than shown, such as an installer of the vendor.
 - `fetch` always downloads. The options `offline`, `preDownloadCheck`,
   `confirmDownload` and `minFreeSpaceMb` are only about launches.
-- An app fetched without `gcRoot = true` is only there until the next garbage
+- An app fetched without `gcRoot = true` or `keepFor` is only there until the next garbage
   collection.
 - Launchers from v0.3.0 and older have no manifest and are not seen: `status` then
   says "found no apps".
@@ -174,11 +194,15 @@ Nix refuses the package because it is marked as broken, insecure or unfree.
 The output has `"schema": 1`. Fields may be added, but not changed or removed
 without a new number. Sizes are in bytes, unknown values are `null`.
 
-- `status`: `apps`, `totalDiskSize` and `problems`. Each app has `name`,
+- `status`: `apps`, `folders` (v0.5.0), `totalDiskSize` and `problems`. Each app has `name`,
   `displayName`, `mode`, `state` (`downloaded`, `not-downloaded`, `unknown`),
   `update` (`downloading`, `waiting` or `null`; v0.5.0),
-  `protected`, `gcRoot`, `diskSize`, `storePaths`, `installable`, `exe`,
+  `protected`, `protectedUntil` (with `keepFor`, in seconds since 1970; v0.5.0),
+  `gcRoot`, `diskSize`, `storePaths`, `installable`, `exe`,
   `desktopId`, `cliOnly`, `manifest` and `reason` (why the state is unknown).
+  Each folder has `name`, `path`, `state` (`downloaded`, `not-downloaded`),
+  `download` (`downloading`, `failed` or `null`), `update` (`waiting` or `null`),
+  `protected`, `diskSize` and `storePath`.
 - `size`: `apps`, `totalDownloadSize`, `totalUnpackedSize` and `problems`. Each
   app has `name`, `state` (`downloaded`, `download`, `build`, `unavailable`,
   `unknown`), `downloadSize`, `unpackedSize` and `reason`.

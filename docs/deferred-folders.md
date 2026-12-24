@@ -31,10 +31,9 @@ A waiting program cannot tell you that it is waiting. So do not use it
 
 **During the download: nothing.** The program hangs, for as long as the download takes. In our test, `cat`, `ls`, Python, Vim, Java and Make waited three minutes and then went on as usual. We did not try LaTeX or a graphical program. Ctrl+C ends a waiting terminal program; the download goes on.
 
-There is no notification, no progress and no message in the terminal. The program that reads knows nothing about the download, and the service that downloads does not know who is reading. If something hangs, ask systemd, also as an ordinary user:
+There is no notification, no progress and no message in the terminal. The program that reads knows nothing about the download, and the service that downloads does not know who is reading. If something hangs, ask [`deferred-apps status`](cli.md), which lists the folders and says "downloading", or ask systemd, also as an ordinary user:
 
 ```console
-$ systemctl list-units 'deferred-path-*'
 $ systemctl status deferred-path-texlive
      Active: activating (start) since ...; 8s ago
 ```
