@@ -15,6 +15,23 @@
 _deferred_LONG_DOWNLOAD=45 # seconds. After a shorter one, the app opens by itself
 _deferred_QUESTION_TIMEOUT=1800
 
+# notify-send reports the ID of the question before it handles SIGINT. A signal in
+# between ends it, but leaves the question on the screen. So wait until it is ready.
+# shellcheck disable=SC2329 # called by a trap
+withdraw_question() {
+  local try key caught
+  for ((try = 0; try < 30; try++)); do
+    caught=""
+    while read -r key caught; do
+      [ "$key" != "SigCgt:" ] || break
+    done 2>/dev/null <"/proc/$1/status" || break
+    # A mask of signals in hexadecimal, SIGINT is the second bit
+    case "$caught" in "" | *[2367abef]) break ;; esac
+    sleep 0.1
+  done
+  kill -INT "$1"
+}
+
 # Runs in the background and writes to the pipe. SIGTERM withdraws the question.
 # shellcheck disable=SC2329 # called by ask_to_open
 show_question() {
@@ -34,7 +51,7 @@ show_question() {
     notify-send "${options[@]}" --id-fd=3 --selected-action-fd=3 --activation-token-fd=3 \
     -- "$title" "Open it when it suits you." 3>&1 >/dev/null &
   pid=$!
-  trap 'kill -INT "$pid"' TERM
+  trap 'withdraw_question "$pid"' TERM
   if wait "$pid"; then echo closed; else echo failed; fi
 }
 
