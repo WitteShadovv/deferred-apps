@@ -1,6 +1,6 @@
 # Options
 
-The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. The experimental ones are on their own pages: [`flatnix.*`](flatnix.md), and [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md), which only the NixOS module has.
+The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. The experimental ones are on their own pages: [`flatnix.*`](flatnix.md), and [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md), which only the NixOS module has. So has only NixOS [`paths` and `pathSettings.*`](deferred-folders.md), which need v0.5.0.
 
 The latest release is v0.3.0. Options marked **v0.4.0** need the next release, which is not out yet; until then they are in the [development branch](../README.md#v030-and-v040).
 

@@ -31,7 +31,7 @@ With v0.4.0, step 2 first applies [your rules for downloads](options.md#when-an-
 
 The first launch waits for the whole download and needs a network. v0.3.0 shows neither size nor progress. v0.4.0 shows both, in the notification and in a terminal.
 
-There is no background service, no timer, no root helper and no automatic update of its own. One exception is off by default: the experimental [download service](selinux.md#the-fetch-service) of v0.4.0 for users who may not use Nix. It runs as a system user of its own, not as root.
+There is no background service, no timer, no root helper and no automatic update of its own. Exceptions are off by default: the experimental [download service](selinux.md#the-fetch-service) of v0.4.0 for users who may not use Nix. It runs as a system user of its own, not as root. The experimental [folders that download themselves](deferred-folders.md) (needs v0.5.0) add another: a service that downloads as its own user, and one that runs as root at a switch to unmount outdated folders.
 
 The project collects no data: the only network traffic comes from the Nix commands in the script, and from commands that you put into `preDownloadCheck` (v0.4.0).
 

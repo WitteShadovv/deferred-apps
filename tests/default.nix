@@ -20,6 +20,7 @@
 #   wrapper-output - Manifest, desktop entry, icon and commands of a wrapper
 #   app-set      - How the module combines its lists, extraApps and global settings
 #   cli          - The "deferred-apps" command, with fake nix commands and a real Nix
+#   deferred-paths - Folders that download themselves
 #   templates    - Files in ./templates and ./examples
 #
 # Not covered by `nix flake check`: launches on a running system, see the VM tests in
@@ -62,6 +63,7 @@ let
   cliTests = import ./cli.nix { inherit pkgs helpers; };
   flatnixTests = import ./flatnix-recipe.nix { inherit pkgs lib helpers; };
   systemFetchTests = import ./system-fetch.nix { inherit pkgs lib helpers; };
+  deferredPathsTests = import ./deferred-paths.nix { inherit pkgs lib helpers; };
   templateTests = import ./templates.nix {
     inherit
       pkgs
@@ -95,4 +97,5 @@ in
 // cliTests
 // flatnixTests
 // systemFetchTests
+// deferredPathsTests
 // templateTests

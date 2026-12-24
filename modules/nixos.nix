@@ -14,6 +14,7 @@
   imports = [
     (import ./shared.nix { target = "nixos"; })
     ./system-fetch.nix
+    ./deferred-paths.nix
     ./confined-logins.nix
   ];
 }
