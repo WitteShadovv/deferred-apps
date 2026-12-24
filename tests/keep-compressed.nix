@@ -112,6 +112,8 @@ in
       && lib.any (
         mount:
         mount.what == "/var/lib/deferred-apps-compressed"
+        # A user who has it open cannot keep it mounted
+        && mount.mountConfig.LazyUnmount or false
         && mount.where == "/run/deferred-apps-compressed"
         && lib.all (option: lib.elem option (lib.splitString "," mount.options)) [
           "bind"
