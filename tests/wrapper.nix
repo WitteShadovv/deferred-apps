@@ -1997,7 +1997,9 @@ in
     [ -e "$DOWNLOAD" ] || fail "this should test an old file"
     ! flock --nonblock "$LOCK" true || fail "this should test a lock that is held"
     ${cli} stop --all > stdout || fail "exit status $?"
-    grep -q "No launcher is downloading anything" stdout || fail "stopped something"
+    grep -q "fake: no launcher is downloading it, but a download that was left behind" stdout ||
+      fail "should mention the download"
+    ! grep -q "stopped" stdout || fail "stopped something"
     go
     eventually flock --nonblock "$LOCK" true
 
@@ -2019,6 +2021,132 @@ in
     [ "$(cat stdout-waiting)" = "launched: " ] || fail "should start the app"
     kill -0 "$other" || fail "hit another process"
     kill "$other"
+  '';
+
+  # A stop also ends a launch that has not asked for the lock yet, but not one that
+  # starts after it
+  wrapper-click-stop-lookup = mkRuntimeCheck "wrapper-click-stop-lookup" (pnameApp { }) ''
+    {
+      head -n 1 fakes/nix
+      echo 'if [[ $* == *--dry-run* ]]; then'
+      echo '  [ -z "''${HOLD:-}" ] || { touch resolving; until [ -e resolved ]; do sleep 0.05; done; }'
+      echo 'else until [ -e go ]; do sleep 0.05; done; fi'
+      tail -n +2 fakes/nix
+    } > tmp-fake
+    cat tmp-fake > fakes/nix
+    ./wrapper > stdout-first 2> stderr-first < /dev/null &
+    first=$!
+    eventually grep -qsx download "$XDG_RUNTIME_DIR/deferred-apps/hello.download"
+    HOLD=1 ./wrapper file > stdout-second 2> stderr-second < /dev/null &
+    second=$!
+    eventually test -e resolving
+    ${cli} stop hello > stdout || fail "exit status $?"
+    grep -qx "hello: stopped" stdout || fail "should say so"
+    ! wait "$first" || fail "the first launch started"
+    touch resolved go
+    status=0
+    wait "$second" || status=$?
+    [ "$status" = 1 ] && [ ! -s stdout-second ] || fail "the second launch started, or exit status $status"
+    grep -q "its download was stopped" stderr-second || fail "should say why"
+    launch file
+    launched file
+  '';
+
+  # A launcher only ends when its notification has been sent. A click after Stop starts
+  # the app again.
+  wrapper-click-after-stop = mkClickCheck "wrapper-click-after-stop" { } ''
+    start_server
+    {
+      echo "#!$BASH"
+      echo 'if [ -e slow ]; then touch notifying; while [ -e slow ]; do sleep 0.05; done; fi'
+      echo 'exec ${pkgs.libnotify}/bin/notify-send "$@"'
+    } > fakes/notify-send
+    chmod +x fakes/notify-send
+    rm -f go
+    touch slow
+    ./libexec/deferred-fake > stdout-first 2> stderr-first < /dev/null &
+    first=$!
+    eventually test -e notifying
+    ${cli} stop fake > stdout-stop &
+    stop=$!
+    eventually test -e "''${DOWNLOAD%.download}.stopped"
+    ./libexec/deferred-fake > stdout-second 2> stderr-second < /dev/null &
+    second=$!
+    # On a busy computer, the first one may have ended already
+    went_on() { grep -q "Waiting for another launch" stderr-second || gone "$second" || downloaded_twice; }
+    eventually went_on
+    rm slow
+    go
+    wait "$stop" || fail "could not stop it"
+    end_first
+    [ "$first_status" = 143 ] && [ ! -s stdout-first ] || fail "started, or exit status $first_status"
+    wait "$second" || fail "exit status $?"
+    [ "$(cat stdout-second)" = "launched: " ] || fail "the new click was lost"
+    nothing_running
+  '';
+
+  # The app is there, but the first launch has not opened it yet
+  wrapper-click-finishing = mkClickCheck "wrapper-click-finishing" { } ''
+    start_server
+    {
+      echo "#!$BASH"
+      echo 'case "$*" in *"is ready"*) touch finishing; while [ -e slow ]; do sleep 0.05; done ;; esac'
+      echo 'exec ${pkgs.libnotify}/bin/notify-send "$@"'
+    } > fakes/notify-send
+    chmod +x fakes/notify-send
+    finish_first() {
+      uninstall
+      rm -f finishing
+      touch slow
+      start_first
+      go
+      eventually test -e finishing
+    }
+    click_in_background() {
+      ./libexec/deferred-fake "$@" > stdout-second 2> stderr-second < /dev/null &
+      second=$!
+    }
+
+    finish_first
+    click_in_background
+    sleep 0.5
+    rm slow
+    end_first
+    wait "$second" || fail "exit status $?"
+    [ "$(cat stdout-first)" = "launched: " ] || fail "first click"
+    [ ! -s stdout-second ] || fail "opened it twice"
+
+    # With a file, it is another start
+    finish_first
+    click_in_background file
+    wait "$second" || fail "exit status $?"
+    [ "$(cat stdout-second)" = "launched: file" ] || fail "should open the file"
+    rm slow
+    end_first
+
+    # The first launch does not get that far
+    finish_first
+    click_in_background
+    sleep 0.5
+    kill -KILL "$first"
+    rm slow
+    end_first
+    [ ! -s stdout-first ] || fail "this should test a launch that was killed"
+    wait "$second" || fail "exit status $?"
+    [ "$(cat stdout-second)" = "launched: " ] || fail "the click was lost"
+  '';
+
+  # Ctrl+Z
+  wrapper-click-suspended = mkClickCheck "wrapper-click-suspended" { } ''
+    start_server
+    start_first
+    child=$(tr -d ' ' < "/proc/$first/task/$first/children")
+    kill -STOP "$first" $child
+    timeout 10 ${cli} stop fake > stdout || fail "exit status $?"
+    end_first
+    [ "$first_status" = 143 ] && [ ! -s stdout-first ] || fail "started, or exit status $first_status"
+    eventually flock --nonblock "$LOCK" true
+    nothing_running
   '';
 
   # What the first launch does before, during and after the download

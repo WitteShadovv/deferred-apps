@@ -155,6 +155,8 @@ It only stops launchers of your own user, and only while they download. It does 
 stop `deferred-apps fetch` (press Ctrl+C there), the
 [fetch service](selinux.md#the-fetch-service),
 [folders](deferred-folders.md) or apps in [flatnix's recipe mode](flatnix.md).
+If a launcher was killed, its download can go on without it. `stop` says so, but does
+not end that download.
 
 ### Free space
 

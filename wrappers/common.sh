@@ -258,13 +258,19 @@ clean_temp_roots() {
   done
 }
 
+# shellcheck disable=SC2329 # called by traps
+stop_child() {
+  [ -n "$_deferred_CHILD" ] || return 0
+  kill -TERM "$_deferred_CHILD" 2>/dev/null || true
+  # Ctrl+Z suspends it, too, and then it only ends once it goes on
+  kill -CONT "$_deferred_CHILD" 2>/dev/null || true
+}
+
 # Whoever stops the launcher also stops the download
 # shellcheck disable=SC2329 # called by the traps at the end of this file
 stop_launch() {
   trap '' HUP INT TERM
-  if [ -n "$_deferred_CHILD" ]; then
-    kill -TERM "$_deferred_CHILD" 2>/dev/null || true
-  fi
+  stop_child
   clean_up
   say "deferred-apps: Stopped before $_deferred_PNAME was started"
   record_result "stopped"
@@ -581,21 +587,24 @@ is_present() {
   _deferred_STORE_UNREACHABLE=1
 }
 
+# Result: _deferred_LOCK_FILE, which may not exist yet. Fails if there can be no lock.
+find_lock_file() {
+  local dir="${_deferred_SESSION_DIR:-${_deferred_DATA_DIR:+$_deferred_DATA_DIR/locks}}"
+  [ -n "$dir" ] && command -v flock >/dev/null 2>&1 || return 1
+  _deferred_LOCK_FILE="$dir/$_deferred_PNAME.lock"
+}
+
 # Only one launch of an app downloads at a time, the others wait for it. Without
 # flock they all ask Nix, which is correct but shows every message twice.
 #
 # Returns 1 if another launch holds the lock.
 try_lock() {
-  local dir="${_deferred_SESSION_DIR:-${_deferred_DATA_DIR:+$_deferred_DATA_DIR/locks}}" file
-  if [ -z "$dir" ] || ! command -v flock >/dev/null 2>&1; then
+  find_lock_file || return 0
+  if ! (umask 077 && mkdir -p "${_deferred_LOCK_FILE%/*}" && : >>"$_deferred_LOCK_FILE") 2>/dev/null; then
+    _deferred_LOCK_FILE=""
     return 0
   fi
-  file="$dir/$_deferred_PNAME.lock"
-  if ! (umask 077 && mkdir -p "$dir" && : >>"$file") 2>/dev/null; then
-    return 0
-  fi
-  _deferred_LOCK_FILE="$file"
-  exec {_deferred_LOCK_FD}>>"$file"
+  exec {_deferred_LOCK_FD}>>"$_deferred_LOCK_FILE"
   flock --nonblock "$_deferred_LOCK_FD"
 }
 
@@ -1055,6 +1064,7 @@ Available: $_deferred_programs"
 
   clear_progress
   [ "$_deferred_OPEN_AFTER_DOWNLOAD" != "ask" ] || ask_to_open
+  note_progress opens
   release_lock
   record_start
   trap - HUP INT TERM EXIT

@@ -838,7 +838,7 @@ in
     refused() {
       run stop alpha
       expect 0
-      grep -qx "alpha: no launcher is downloading it" stdout || fail "$1: believed it"
+      grep -q "^alpha: no launcher is downloading it" stdout || fail "$1: believed it"
       kill -0 "$victim" || fail "$1: hit a process"
       [ ! -e "$base.stopped" ] || fail "$1: told others that it was stopped"
       rm -f "$base.download"

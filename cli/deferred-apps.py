@@ -13,6 +13,7 @@ And one for `rescue`: it changes no file and switches to nothing.
 """
 
 import argparse
+import contextlib
 import fcntl
 import json
 import os
@@ -1313,6 +1314,9 @@ def signal_download(name):
                 stopped.write(f"{match[1]}\n")
             os.replace(f"{base}.stopped.new", f"{base}.stopped")
             signal.pidfd_send_signal(process, signal.SIGTERM)
+            # A suspended launcher only ends once it goes on
+            with contextlib.suppress(ProcessLookupError):
+                signal.pidfd_send_signal(process, signal.SIGCONT)
         except OSError as error:
             os.close(process)
             raise CliError(f"could not be stopped: {error.strerror}") from None
@@ -1344,7 +1348,15 @@ def cmd_stop(args):
         try:
             process = signal_download(name)
             if process is None:
-                if not args.all:
+                base = f"{lock_dir()}/{name}"
+                if os.path.lexists(f"{base}.download") and is_locked(f"{base}.lock"):
+                    # The launcher was killed, but not Nix
+                    found = True
+                    say(
+                        f"{name}: no launcher is downloading it, but a download that was "
+                        "left behind may still run. The next start waits until it ends"
+                    )
+                elif not args.all:
                     say(f"{name}: no launcher is downloading it")
                 continue
             found = True

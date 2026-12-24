@@ -238,7 +238,7 @@ start_old_version() {
 # shellcheck disable=SC2329 # called by a trap
 stop_update() {
   trap '' HUP INT TERM
-  [ -z "$_deferred_CHILD" ] || kill -TERM "$_deferred_CHILD" 2>/dev/null || true
+  stop_child
   # Too late: the update is there, and there is nothing to report
   if is_present "$_deferred_OUT_PATH" && [ -z "$_deferred_STORE_UNREACHABLE" ]; then
     note_failed_update ""
@@ -250,6 +250,8 @@ stop_update() {
     say "deferred-apps: The download of the update of $_deferred_PNAME was stopped"
     note_failed_update ""
     record_result "update-stopped"
+    # The next launch does not have to wait for the notification
+    release_lock
     notify low "Stopped: the update of {app}" "It downloads the next time you open {app}." --expire-time=2000
     exit 1
   fi
