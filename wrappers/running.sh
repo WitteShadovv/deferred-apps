@@ -289,6 +289,24 @@ answer_click() {
   exit 0
 }
 
+# notify-send reports the ID of a notification before it handles SIGINT. A signal in
+# between ends it, but leaves the notification on the screen. So wait until it is ready.
+#
+# Usage: withdraw_notification <process ID of a notify-send that waits>
+withdraw_notification() {
+  local try key caught
+  for ((try = 0; try < 30; try++)); do
+    caught=""
+    while read -r key caught; do
+      [ "$key" != "SigCgt:" ] || break
+    done 2>/dev/null <"/proc/$1/status" || break
+    # A mask of signals in hexadecimal, SIGINT is the second bit
+    case "$caught" in "" | *[2367abef]) break ;; esac
+    sleep 0.1
+  done
+  kill -INT "$1"
+}
+
 # Show the notification with the Stop button, until the download ends or the next
 # click shows a newer one. Runs in the background.
 #
@@ -332,7 +350,7 @@ show_answer() {
       newest=""
       { IFS= read -r newest <"$notice"; } 2>/dev/null || true
       if [ "$newest" != "$self" ] || ! read_download || [ "$_deferred_RUNNING_ID" != "$1" ]; then
-        kill -INT "$pid" 2>/dev/null || true
+        withdraw_notification "$pid" 2>/dev/null || true
         return 0
       fi
     fi

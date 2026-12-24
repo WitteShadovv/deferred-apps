@@ -34,7 +34,7 @@ show_question() {
     notify-send "${options[@]}" --id-fd=3 --selected-action-fd=3 --activation-token-fd=3 \
     -- "$title" "Open it when it suits you." 3>&1 >/dev/null &
   pid=$!
-  trap 'kill -INT "$pid"' TERM
+  trap 'withdraw_notification "$pid"' TERM
   if wait "$pid"; then echo closed; else echo failed; fi
 }
 
