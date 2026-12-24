@@ -80,7 +80,10 @@ let
 
   # alpha and gamma have gcRoot, beta does not
   profile = mkProfile [
-    { gcRoot = true; }
+    {
+      gcRoot = true;
+      updates = "background";
+    }
     {
       name = "beta";
       outPath = paths.BETA;
@@ -840,8 +843,34 @@ in
     ! grep -q "not made by Deferred Apps.*update-alpha" stderr || fail "does not know the link"
     run clean alpha --yes
     [ ! -e "$ROOTS/.update-alpha" ] && [ ! -L "$ROOTS/.update-alpha" ] || fail "left the root of the update"
+
+    # The same after a rebuild, before the first launch: no file says that an update is
+    # missing, or it is about an update that was replaced before it was opened
     root alpha "$ALPHA_OLD"
+    grep -vxF "$ALPHA" "$VALID" > tmp && cp tmp "$VALID"
+    root .update-alpha "$OTHER"
+    echo "$OTHER|1.5|1700000000" > "$updates/alpha.waiting"
+    run clean --stale --yes
+    [ -L "$ROOTS/alpha" ] || fail "removed the root of the version that starts next"
+    [ ! -L "$ROOTS/.update-alpha" ] || fail "kept an update that nobody will open"
     rm "$updates/alpha.waiting"
+    run clean --stale --yes
+    [ -L "$ROOTS/alpha" ] || fail "removed the root of the version that starts next"
+    # Without updates = "background", the launcher never starts it
+    mkdir -p waits/deferred-apps/apps.d
+    for file in ${profile}/share/deferred-apps/apps.d/*.json; do
+      jq -c '.updates = "wait"' "$file" > "waits/deferred-apps/apps.d/''${file##*/}"
+    done
+    echo "$ALPHA|2.0|1700000000" > "$updates/alpha.waiting"
+    XDG_DATA_DIRS="$PWD/waits" run clean --stale
+    grep -q "alpha -> $ALPHA_OLD.*not the installed version" stdout || fail "kept an unused version"
+    rm "$updates/alpha.waiting"
+    # A version that ran before is no update
+    echo "$ALPHA|0.8" >> "$updates/alpha"
+    run clean --stale
+    grep -q "alpha -> $ALPHA_OLD.*not the installed version" stdout || fail "kept a version after a rollback"
+    echo "$ALPHA_OLD|1.0" > "$updates/alpha"
+    echo "$ALPHA" >> "$VALID"
     grep -vxF "$GAMMA_MAN" "$VALID" > tmp && cp tmp "$VALID"
     run clean --stale --yes
     [ "$(links)" = "file foreign gamma" ] || fail "links: $(links)"

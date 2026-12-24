@@ -149,6 +149,8 @@ class App:
     gc_root: bool
     # With keepFor: how long after the last start the GC root stays
     keep_for_hours: int | None
+    # If an update is missing, the launcher starts the version that ran last
+    updates_in_background: bool
     manifest: str
 
     @property
@@ -233,6 +235,7 @@ def parse_manifest(data, file_name):
         cli_only=flag("cliOnly"),
         gc_root=flag("gcRoot"),
         keep_for_hours=keep_for_hours,
+        updates_in_background=text("updates") == "background",
         manifest="",
     )
 
@@ -712,7 +715,10 @@ def stale_roots(manifests, roots, nix):
             continue
         else:
             paths = nix.evaluate(owner).paths
-            if paths is not None and not root_keeps(root, owner, nix) & set(paths):
+            if paths is not None and not root_keeps(root, owner, nix) & {
+                *paths,
+                version_until_update(owner, nix),
+            }:
                 stale.append((root, "not the installed version"))
     return stale
 
@@ -730,13 +736,36 @@ def report_problems(manifests, need_apps=True):
         warn("found no apps")
 
 
-def waiting_update(app, nix):
-    """The update that is missing while the launcher starts an older version, or None.
-    See wrappers/update.sh for the files."""
+def update_record(app):
+    """The file with the versions that ran, see wrappers/update.sh."""
     state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
         "~/.local/state"
     )
-    record = f"{state_home}/deferred-apps/updates/{app.name}"
+    return f"{state_home}/deferred-apps/updates/{app.name}"
+
+
+def version_until_update(app, nix):
+    """The older version that the launcher starts because the installed one is missing,
+    or None. Also right after a rebuild, before a launch has noticed the update."""
+    if not app.updates_in_background:
+        return None
+    try:
+        with open(update_record(app), errors="replace") as file:
+            ran = [line.partition("|")[0] for line in file.read(20000).splitlines()]
+    except OSError:
+        return None
+    # A version that ran before is no update, so the launcher waits for it
+    if not ran or set(ran) & set(app.out_paths) or not nix.invalid(app.out_paths):
+        return None
+    return ran[0]
+
+
+def waiting_update(app, nix):
+    """The update that is missing while the launcher starts an older version, or None.
+    Only known after the first launch without it."""
+    if not app.updates_in_background:
+        return None
+    record = update_record(app)
     try:
         with open(f"{record}.waiting", errors="replace") as file:
             waiting = file.readline(1000).rstrip("\n").split("|")

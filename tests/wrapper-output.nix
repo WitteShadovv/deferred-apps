@@ -133,6 +133,7 @@ in
         cliOnly = false;
         gcRoot = true;
         keepForHours = null;
+        updates = "wait";
       };
 
   # Other names than the package has, and characters that JSON has to escape
@@ -159,6 +160,7 @@ in
         cliOnly = false;
         gcRoot = false;
         keepForHours = null;
+        updates = "wait";
       };
 
   output-manifest-pname =
@@ -182,6 +184,7 @@ in
         cliOnly = true;
         gcRoot = false;
         keepForHours = null;
+        updates = "wait";
       };
 
   # ===========================================================================
