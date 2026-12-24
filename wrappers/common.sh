@@ -465,6 +465,9 @@ run_nix() {
       "") ;;
       $'\001S'*)
         line="${line#??}"
+        # Errors from a cache can contain any text, and Bash runs commands in what it
+        # calculates with
+        [[ $line =~ ^[0-9]+(\.[0-9]+)?\ [KMGT]iB\|[0-9]+(\.[0-9]+)?\ [KMGT]iB$ ]] || continue
         _deferred_DOWNLOAD_SIZE="${line%%|*}"
         _deferred_UNPACKED_SIZE="${line#*|}"
         [ -z "$show" ] || show_size
@@ -700,6 +703,7 @@ make_temp_roots() {
 # "1.5 GiB" -> 1639, rounded up
 to_mib() {
   local whole="${1%%[. ]*}" tenth=0
+  [[ $1 =~ ^[0-9]+(\.[0-9]+)?\ [KMGT]iB$ ]] || { echo 1 && return; }
   case "$1" in *.*) tenth="${1#*.}" && tenth="${tenth:0:1}" ;; esac
   case "$1" in
     *TiB) echo $((whole * 1048576 + (tenth + 1) * 104858)) ;;
