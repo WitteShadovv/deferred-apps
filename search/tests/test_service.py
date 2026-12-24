@@ -244,7 +244,7 @@ class BusTest(test_run.Case):
         self.write("zenity", f"#!{sys.executable}\n{test_open.ZENITY}", 0o755)
         program = Path(self.path("program"))
         program.mkdir()
-        for name in ("main", "open", "run", "search", "service"):
+        for name in ("main", "open", "run", "search", "service", "window"):
             text = (HERE / f"{name}.py").read_text()
             for old, new in (
                 ('STORE_DIR = "/nix/store"', f"STORE_DIR = {self.store!r}"),

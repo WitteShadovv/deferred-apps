@@ -54,6 +54,7 @@ class Index(unittest.TestCase):
                     self.assertIsInstance(entry[key], str)
                     self.assertTrue(entry[key])
                     self.assertTrue(entry[key].isprintable())
+                    self.assertNotRegex(entry[key], r"^-|[<>\\\\]")
                 self.assertRegex(entry["program"], r"^[A-Za-z0-9._+-]+$")
                 self.assertRegex(entry["icon_name"], r"^[A-Za-z0-9._+-]+$")
                 self.assertIsInstance(entry["unfree"], bool)

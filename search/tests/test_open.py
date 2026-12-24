@@ -1,4 +1,4 @@
-"""Tests of open.py and main.py, with a fake zenity and a fake `run`.
+"""Tests of open.py, window.py and main.py, with a fake zenity and a fake `run`.
 
 Run with: python3 -m unittest discover -s search/tests
 """
@@ -123,13 +123,14 @@ class OpenTest(unittest.TestCase):
         for number in run.STOP_SIGNALS:
             self.addCleanup(signal.signal, number, signal.getsignal(number))
         self.addCleanup(signal.set_wakeup_fd, -1)
-        self.open = load("search_window", "open.py")
+        self.window = load("window", "window.py")
+        self.open = load("search_open", "open.py")
 
         zenity = self.fake / "zenity"
         zenity.write_text(f"#!{sys.executable}\n{ZENITY}")
         zenity.chmod(0o755)
         (self.fake / "fake_run.py").write_text(RUN)
-        self.open.ZENITY = str(zenity)
+        self.window.ZENITY = str(zenity)
         self.open.SHOW_AFTER = 0
         self.open.EARLY_EXIT = 0.5
         self.open.run_command = lambda *arguments: [
@@ -224,7 +225,7 @@ class OpenTest(unittest.TestCase):
             return len(asked) < 2
 
         asked = []
-        self.open.confirm = confirm
+        self.window.confirm = confirm
         self.assertEqual(self.start(), 130)
         self.assertEqual(asked, ["/nix/store/x-kdenlive", "/nix/store/y-kdenlive"])
 
@@ -389,8 +390,8 @@ class OpenTest(unittest.TestCase):
         (self.fake / "main.py").write_text(
             "import sys, time\n"
             f"sys.path.insert(0, {str(HERE)!r})\n"
-            "import open as window\n"
-            f"window.ZENITY = {self.open.ZENITY!r}\n"
+            "import window\n"
+            f"window.ZENITY = {self.window.ZENITY!r}\n"
             "question = window.Window('--question')\n"
             "print(question.process.pid, flush=True)\n"
             "time.sleep(60)\n"
@@ -426,7 +427,7 @@ class OpenTest(unittest.TestCase):
     # Texts
 
     def question(self, **changes):
-        text = self.open.question_text(
+        text = self.window.question_text(
             "kdePackages.kdenlive", {**PLAN, **changes}, "Kdenlive"
         )
         return text.replace("\u200b", "")
@@ -443,7 +444,7 @@ class OpenTest(unittest.TestCase):
             self.assertIn("· kdenlive 26.1</small>", self.question(homepage=homepage))
 
     def test_long_texts(self):
-        text = self.open.question_text(
+        text = self.window.question_text(
             "a", {**PLAN, "version": "9" * 4000, "description": "W" * 5000}, "A"
         )
         self.assertIn("kdenlive.org", text)
@@ -454,11 +455,11 @@ class OpenTest(unittest.TestCase):
         self.assertIn(">nixpkgs: /home/x<", self.question(nixpkgs="/home/x"))
 
     def test_the_name_is_not_repeated(self):
-        text = self.open.question_text("kdenlive", PLAN, "Kdenlive")
+        text = self.window.question_text("kdenlive", PLAN, "Kdenlive")
         self.assertIn("<small>kdenlive 26.1 · kdenlive.org</small>", text)
 
     def test_button_texts(self):
-        label = self.open.accept_label
+        label = self.window.accept_label
         self.assertEqual(label(PLAN), "Download and start")
         self.assertEqual(label({**PLAN, "download_bytes": 0}), "Start")
 
@@ -485,11 +486,11 @@ class WithRunTest(test_run.Case):
             "import os, sys\n"
             "base = os.environ['FAKE_BASE']\n"
             f"sys.path.insert(0, {str(HERE)!r})\n"
-            "import open as window\n"
+            "import open as opener, window\n"
             "window.search.INDEX = base + '/index.json'\n"
             "window.ZENITY = base + '/zenity'\n"
-            "window.EARLY_EXIT = 0.5\n"
-            "window.run_command = lambda *arguments: [\n"
+            "opener.EARLY_EXIT = 0.5\n"
+            "opener.run_command = lambda *arguments: [\n"
             f"    sys.executable, base + '/driver.py', {str(HERE)!r},"
             " *arguments, '--events']\n"
             "confirm = window.confirm\n"
@@ -500,7 +501,7 @@ class WithRunTest(test_run.Case):
             "        os.replace(base + '/registry', base + '/conf/registry.json')\n"
             "    return answer\n"
             "window.confirm = confirm_and_change\n"
-            "sys.exit(window.open_app(sys.argv[1]))\n",
+            "sys.exit(opener.open_app(sys.argv[1]))\n",
         )
         self.environment |= {
             "FAKE": self.base,
@@ -556,17 +557,20 @@ class PickTest(unittest.TestCase):
     """The search window. Each test gives the answers of its windows in order."""
 
     def setUp(self):
-        self.open = load("search_window", "open.py")
-        self.addCleanup(sys.modules.pop, "search_window")
+        modules = mock.patch.dict(sys.modules)
+        modules.start()
+        self.addCleanup(modules.stop)
+        self.window = load("window", "window.py")
+        self.open = load("search_open", "open.py")
         self.windows = []
         self.opened = []
         self.answers = []
 
         def dialog(*arguments, text=None):
-            self.windows.append(arguments)
+            self.windows.append((*arguments, text))
             return self.answers.pop(0)
 
-        self.open.dialog = dialog
+        self.window.dialog = dialog
         self.open.open_app = lambda attribute: self.opened.append(attribute) or 0
         for number in self.open.run.STOP_SIGNALS:
             self.addCleanup(signal.signal, number, signal.getsignal(number))
@@ -595,7 +599,28 @@ class PickTest(unittest.TestCase):
         result = self.pick("qqqqqqqq <qqqqqqqq>", (0, "gimp"), (1, ""))
         self.assertEqual(result, (130, ["--entry", "--list"]))
         text = self.windows[0][2]
-        self.assertIn("No app found for “qqqqqqqq &lt;qqqqqqqq&gt;”", text)
+        self.assertIn("No app found for “qqqqqqqq <qqqqqqqq>”", text)
+
+    def test_names_are_no_options_and_no_markup(self):
+        app = {
+            "attribute": "gimp",
+            "name": "--title=<b>x</b>\n\x1b[2J",
+            "generic": "",
+            "state": "new",
+            "needs_module": None,
+            "unfree": True,
+            "size_upto": None,
+        }
+        self.answers = [(0, "gimp"), (1, "")]
+        self.assertEqual(self.window.choose("--help <b>\\n", [app]), "gimp")
+        *arguments, cells = self.windows[0]
+        self.assertEqual(
+            cells.split("\n"), ["gimp", "--title=<b>x</b> [2J", " ", "Proprietary", ""]
+        )
+        self.assertIn("--text=Apps for “--help &lt;b&gt;\\\\n”", arguments)
+        self.assertNotIn("x</b>", " ".join(arguments))
+        self.window.ask_words("a_b")
+        self.assertIn("--text=a__b", self.windows[1])
 
     def test_ok_without_a_choice_shows_the_list_again(self):
         result = self.pick("gimp", (0, ""), (0, "hello"), (0, "gimp"))

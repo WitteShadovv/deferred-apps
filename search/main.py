@@ -48,14 +48,14 @@ def main(arguments):
         print(USAGE, end="")
         return 0
     if command == "open" and (not arguments or arguments[0] == "--search"):
-        import open as window
+        import open as opener
 
         words = arguments[1:]
-        return window.pick(" ".join(words[1:] if words[:1] == ["--"] else words))
+        return opener.pick(" ".join(words[1:] if words[:1] == ["--"] else words))
     if command == "open" and len(arguments) == 1:
-        import open as window
+        import open as opener
 
-        return window.open_app(arguments[0])
+        return opener.open_app(arguments[0])
 
     print(USAGE, end="", file=sys.stderr)
     return 2

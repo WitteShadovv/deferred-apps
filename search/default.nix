@@ -71,6 +71,7 @@ let
             ./search.py
             ./service.py
             ./tests
+            ./window.py
           ];
         };
       }
@@ -144,6 +145,7 @@ let
     install -Dm644 ${./run.py} "$program/run.py"
     install -Dm644 ${./search.py} "$program/search.py"
     install -Dm644 ${./service.py} "$program/service.py"
+    install -Dm644 ${./window.py} "$program/window.py"
     install -Dm644 ${./index.json} "$program/index.json"
 
     # -I: ignore PYTHONPATH and the like, the command must not run foreign code
@@ -151,7 +153,7 @@ let
     substituteInPlace "$program/main.py" \
       --replace-fail '#!/usr/bin/env python3' '#!${python} -I' \
       --replace-fail 'ICONS = ""' 'ICONS = "${icons}"'
-    substituteInPlace "$program/open.py" \
+    substituteInPlace "$program/window.py" \
       --replace-fail 'ZENITY = "zenity"' 'ZENITY = "${lib.getExe zenity}"'
     substituteInPlace "$program/service.py" \
       --replace-fail 'JEEPNEY = ""' 'JEEPNEY = "${jeepney}"'
