@@ -112,7 +112,8 @@ pkgs.testers.runNixOSTest {
 
 
     def launchers() -> str:
-        return machine.execute("pgrep -f libexec/deferred-")[1].strip()
+        # The brackets keep pgrep from finding the shell that runs it
+        return machine.execute("pgrep -f libexec/[d]eferred-")[1].strip()
 
 
     machine.wait_for_unit("display-manager.service")
