@@ -7,7 +7,7 @@
 # Example: obs-studio -> "obs", discord -> "discord", vscode -> "code"
 #
 # Nested Packages: Supports dot-notation for nested package sets.
-# Example: python313Packages.numpy, haskellPackages.pandoc, nodePackages.typescript
+# Example: python313Packages.numpy, haskellPackages.pandoc
 #
 # Direct Package References: Pass actual package derivations instead of names.
 # This enables using packages from custom nixpkgs instances with overlays,
