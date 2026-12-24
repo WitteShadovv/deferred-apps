@@ -71,7 +71,14 @@ pkgs.testers.runNixOSTest {
         cli.enable = true;
       };
 
-      environment.etc = lib.mkIf (config.specialisation != { }) { "vm-shared".source = shared; };
+      environment.etc = {
+        "vm-shared" = lib.mkIf (config.specialisation != { }) { source = shared; };
+        # The cache wants a password, which only root can read
+        "nix/netrc" = {
+          text = "machine 127.0.0.1 login vm password secret\n";
+          mode = "0600";
+        };
+      };
 
       # Neither contains the shared file
       specialisation = {
@@ -96,7 +103,7 @@ pkgs.testers.runNixOSTest {
 
       # Not started at boot: the test switches it on and off.
       systemd.services.binary-cache.serviceConfig.ExecStart =
-        "${lib.getExe pkgs.darkhttpd} /var/lib/cache --addr 127.0.0.1 --port ${toString cachePort}";
+        "${lib.getExe pkgs.darkhttpd} /var/lib/cache --addr 127.0.0.1 --port ${toString cachePort} --auth vm:secret";
       environment.systemPackages = [ pkgs.darkhttpd ];
       system.extraDependencies = [ binaryCache ];
 
@@ -114,7 +121,7 @@ pkgs.testers.runNixOSTest {
     SHARED = "${plain shared}"
     LIBRARY = "${plain library}"
     KEPT = "/var/lib/deferred-apps-compressed"
-    ROOTS = "/nix/var/nix/gcroots/deferred-apps-compressed"
+    ROOTS = f"{KEPT}/roots"
     UNIT = "deferred-apps-compressed.service"
 
 
@@ -202,7 +209,10 @@ pkgs.testers.runNixOSTest {
         assert is_file(archive(LIBRARY)) and not is_file(archive(SHARED))
         machine.succeed(f"test $(readlink {ROOTS}/{SHARED.split('/')[-1]}) = {SHARED}")
         assert state("vm-demo")["compressedCopy"] == "ready"
-        # Only root can change them, and other Nix commands do not use them
+        # Nothing of the service runs as root, and all of it belongs to its user
+        assert machine.succeed(f"systemctl show -P User {UNIT}").strip() == "deferred-apps-compressed"
+        machine.succeed(f"test -z \"$(find {KEPT} ! -user deferred-apps-compressed)\"")
+        # Other users cannot change them, and other Nix commands do not use them
         machine.fail(as_alice(f"touch {KEPT}/x"), as_alice(f"touch {KEPT}/nar/x"))
         machine.fail("nix config show substituters --extra-experimental-features nix-command | grep file:")
 
@@ -214,6 +224,24 @@ pkgs.testers.runNixOSTest {
         assert "ownload" not in out, out
         assert valid(APPS["vm-demo"])
         assert not is_file("${plain demo.drvPath}")
+
+    with subtest("A damaged archive is replaced after a launch that could not use it"):
+        machine.succeed("nix-collect-garbage >&2")
+        # The size stays the same
+        machine.succeed(
+            f"printf X | dd of={archive(LIBRARY)} bs=1 seek=20 conv=notrunc",
+            f"touch -d '1 hour ago' {KEPT}/checked",
+        )
+        cache_on()
+        machine.succeed(f"cp {archive(LIBRARY)} /root/damaged")
+        launch("vm-demo")
+        machine.wait_until_succeeds(
+            f"journalctl -o cat -u {UNIT} | grep 'The archive of {LIBRARY} is damaged'", timeout=300
+        )
+        machine.wait_until_succeeds(f"test -e {archive(LIBRARY)} && ! cmp {archive(LIBRARY)} /root/damaged", timeout=300)
+        wait_until_ready("vm-demo")
+        machine.wait_until_fails(f"systemctl is-active {UNIT}", timeout=300)
+        cache_off()
 
     with subtest("It works again after a garbage collection"):
         machine.succeed("nix-collect-garbage >&2")
@@ -266,7 +294,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("Without any name, nothing is left"):
         switch("/nix/var/nix/gcroots/test-none")
-        machine.wait_until_fails(f"test -e {KEPT} || test -e {ROOTS}", timeout=300)
+        machine.wait_until_fails(f"test -e {KEPT}", timeout=300)
         assert not is_file(f"/etc/systemd/system/{UNIT}")
   '';
 }
