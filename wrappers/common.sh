@@ -744,8 +744,9 @@ selinux_hint() {
 
 _deferred_NETWORK_ERROR="Could( not|n't) (resolve|connect)|Failed to connect|Network is unreachable|"
 _deferred_NETWORK_ERROR+="Temporary failure in name resolution|Timeout was reached|Connection timed out"
-# The address of a cache in a message about its metadata
-_deferred_CACHE_URL="'([a-z0-9+]+://[^']*)/([a-z0-9]+\\.narinfo|nix-cache-info)"
+# The address of a cache in a message about its metadata. Some versions of Nix print it
+# with the password, which must not get into a notification.
+_deferred_CACHE_URL="'([a-z0-9+]+://)([^/']*@)?([^']*)/([a-z0-9]+\\.narinfo|nix-cache-info)"
 # Nix does not even try to use the network
 _deferred_NO_NETWORK="have Internet access"
 
@@ -806,8 +807,8 @@ split_messages() {
     fi
     _deferred_WARNINGS+="$line"$'\n'
     if [[ $line =~ $_deferred_NETWORK_ERROR && $line != *"retrying in"* && $line =~ $_deferred_CACHE_URL ]] &&
-      [[ " $_deferred_UNREACHABLE " != *" ${BASH_REMATCH[1]} "* ]]; then
-      _deferred_UNREACHABLE+="${_deferred_UNREACHABLE:+ }${BASH_REMATCH[1]}"
+      [[ " $_deferred_UNREACHABLE " != *" ${BASH_REMATCH[1]}${BASH_REMATCH[3]} "* ]]; then
+      _deferred_UNREACHABLE+="${_deferred_UNREACHABLE:+ }${BASH_REMATCH[1]}${BASH_REMATCH[3]}"
     fi
   done <<<"$1"
 }

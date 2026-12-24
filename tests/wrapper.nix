@@ -1836,6 +1836,9 @@ in
     FAKE_UNCACHED=1 FAKE_WARNING="$dead" launch
     expect "no binary cache that could be reached has it. No connection to: http://dead:9"
     grep -q keepDrv stderr || fail "should give advice"
+    # A notification must not contain the password of a cache
+    FAKE_UNCACHED=1 FAKE_WARNING="''${dead/dead:9/me:se%40cret@dead:9}" launch
+    expect "no binary cache that could be reached has it. No connection to: http://dead:9"
     export FAKE_FAIL=1
     export FAKE_ERROR="$failed\\n       > curl: (6) Could not resolve host: example.org"
     launch
