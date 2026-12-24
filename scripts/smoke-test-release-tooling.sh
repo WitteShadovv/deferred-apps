@@ -49,9 +49,10 @@ expect_note() {
     || fail "the notes of $1 do not hold once: $2"
 }
 
-# Preparing without anything to release changes no file
-git rm --quiet -- 'changelog.d/*.md' ':(exclude)changelog.d/README.md'
-git commit --quiet --message 'no fragments'
+# Preparing without anything to release changes no file. In the pull request of a
+# release and on its tag, there are no fragments to begin with.
+git rm --quiet --ignore-unmatch -- 'changelog.d/*.md' ':(exclude)changelog.d/README.md'
+git commit --quiet --allow-empty --message 'no fragments'
 if ./scripts/prepare-release.sh --version "$version" > /dev/null 2>&1; then
   fail 'a release without changes was prepared'
 fi
