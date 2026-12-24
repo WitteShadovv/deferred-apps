@@ -536,6 +536,29 @@ in
       ]
   );
 
+  # flatnix wraps installed packages and launchers. Only the first are the app itself.
+  flatnix-module-installed-twice = mkCheck "flatnix-module-installed-twice" (
+    lib.all
+      (
+        module:
+        let
+          twice =
+            installed:
+            lib.filter (lib.hasInfix "also installed normally")
+              (nixos {
+                imports = [ module ];
+                programs.deferredApps.packages = [ app ];
+                environment.systemPackages = installed;
+              }).warnings;
+        in
+        twice [ ] == [ ] && lib.length (twice [ app ]) == 1
+      )
+      [
+        { }
+        recipeOn
+      ]
+  );
+
   # A launcher that the user took out of flatnix runs without a sandbox
   flatnix-module-guard-excluded = mkCheck "flatnix-module-guard-excluded" (
     let

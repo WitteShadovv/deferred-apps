@@ -686,6 +686,61 @@ let
       programs.deferredApps: updates = "background" has no effect together with confirmDownload = "ask": ${lib.concatStringsSep ", " askingApps}
       These apps ask first and then wait for the download, as with updates = "wait".'';
 
+  # Apps that are deferred and also installed normally: the real one wins
+  installedTwice =
+    let
+      program =
+        package:
+        let
+          name = baseLib.getMainProgramFromPackage package;
+        in
+        # Nothing else needs this value of an installed package, so it can be anything
+        if lib.isString name then lib.toLower (builtins.unsafeDiscardStringContext name) else "";
+      isLauncher =
+        package: package ? deferred || package.flatnixWrapped or false && package.unwrapped ? deferred;
+      # Not something like pkgs.git.doc
+      hasProgram =
+        package:
+        !(package.outputSpecified or false)
+        || lib.elem package.outputName [
+          "out"
+          "bin"
+        ];
+      installed = builtins.groupBy program (
+        lib.filter (package: hasProgram package && !isLauncher package) (
+          import ../lib/installed-packages.nix { inherit lib target config; }
+        )
+      );
+      # Variants of an app, such as one with plugins, often have another name.
+      # Another app can have a program of the same name, but not the same version.
+      # Without a version it is probably a script of the user that starts the app.
+      isSame =
+        package: other:
+        !lib.elem (lib.getVersion other) [
+          null
+          ""
+        ]
+        && (lib.getName other == lib.getName package || lib.getVersion other == lib.getVersion package);
+      check =
+        name: app:
+        let
+          package = app.package or (baseLib.getPackage app.pname);
+          # An app with a name of its own is a second one on purpose
+          isRenamed = app ? package && name != baseLib.getPnameFromPackage package;
+          inherit (baseLib.getAppNames app) terminalCommand;
+          found = lib.findFirst (isSame package) null (installed.${terminalCommand} or [ ]);
+        in
+        lib.optional (
+          package != null && !isRenamed && !lib.elem name cfg.preload && found != null
+        ) "  - ${name} (${found.name})";
+    in
+    lib.concatLists (lib.mapAttrsToList check finalApps);
+  installedTwiceWarnings = lib.optional (installedTwice != [ ]) ''
+    programs.deferredApps: these apps are also installed normally, so deferring them saves nothing:
+    ${lib.concatStringsSep "\n" installedTwice}
+    Remove them from one of the two. An option such as programs.firefox.enable installs
+    an app as well.'';
+
   misnamedWarnings = lib.optional (misnamedApps != [ ]) "programs.deferredApps: ${misnamedText}";
 
 in
@@ -1199,7 +1254,9 @@ in
         }) finalApps;
       }
       # The tests evaluate the Home Manager module without all of Home Manager
-      (lib.optionalAttrs (options ? warnings) { warnings = misnamedWarnings ++ updateWarnings; })
+      (lib.optionalAttrs (options ? warnings) {
+        warnings = misnamedWarnings ++ installedTwiceWarnings ++ updateWarnings;
+      })
       (
         if target == "nixos" then
           # -------------------------------------------------------------------------

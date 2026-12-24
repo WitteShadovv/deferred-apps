@@ -67,13 +67,7 @@ let
 
   # What ends up installed, after flatnix has replaced packages by wrappers.
   # Only for warnings and assertions.
-  installed = lib.filter lib.isDerivation (
-    if target == "nixos" then
-      config.environment.systemPackages
-      ++ lib.concatMap (u: u.packages) (lib.attrValues config.users.users)
-    else
-      config.home.packages
-  );
+  installed = import ../lib/installed-packages.nix { inherit lib target config; };
 
   # ===========================================================================
   # Recipe mode off: say what will go wrong

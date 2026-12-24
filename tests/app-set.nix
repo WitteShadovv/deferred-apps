@@ -13,7 +13,12 @@
 }:
 
 let
-  inherit (helpers) evalHomeModule mkCheck mkClosureCheck;
+  inherit (helpers)
+    deferredAppsLib
+    evalHomeModule
+    mkCheck
+    mkClosureCheck
+    ;
 
   evalApps =
     modules:
@@ -230,6 +235,65 @@ in
             flakeRef = "github:example/tools";
           };
         }) == [ ]
+    );
+
+  # An app that is deferred and also installed normally
+  app-set-installed-twice =
+    let
+      tool =
+        pname: version:
+        pkgs.hello.overrideAttrs {
+          inherit pname version;
+          meta.mainProgram = "Tool";
+        };
+      app = tool "tool" "1.0";
+      # The installed package that the warning names, null without a warning
+      warned =
+        installed: deferredApps:
+        let
+          warnings =
+            (evalHomeModule {
+              options.warnings = lib.mkOption { type = lib.types.listOf lib.types.str; };
+              config = {
+                home.packages = installed;
+                programs.deferredApps = {
+                  enable = true;
+                }
+                // deferredApps;
+              };
+            }).config.warnings;
+        in
+        if warnings == [ ] then
+          null
+        else
+          assert lib.length warnings == 1;
+          lib.head (builtins.match ".*  - [^ ]+ \\(([^)]*)\\)\n.*" (lib.head warnings));
+      packages.packages = [ app ];
+    in
+    mkCheck "app-set-installed-twice" (
+      warned [ app ] packages == "tool-1.0"
+      && warned [ app ] { cliPackages = [ app ]; } == "tool-1.0"
+      && warned [ pkgs.hello ] { apps = [ "hello" ]; } == pkgs.hello.name
+      # Another version, or a variant with another name
+      && warned [ (tool "tool" "2.0") ] packages == "tool-2.0"
+      && warned [ (tool "wrapped-tool" "1.0") ] packages == "wrapped-tool-1.0"
+      # Another app, and only launchers
+      && warned [ pkgs.hello ] packages == null
+      && warned [ (tool "tool-of-others" "3.0") ] packages == null
+      && warned [ ] packages == null
+      && warned [ (deferredAppsLib.mkDeferredApp { package = app; }) ] packages == null
+      # On purpose
+      && warned [ app ] (packages // { preload = [ "tool" ]; }) == null
+      && warned [ app ] { extraApps.tool-unstable.package = tool "tool" "2.0"; } == null
+      && warned [ (pkgs.writeShellScriptBin "tool" "exec tool --quiet") ] packages == null
+      # Not the program
+      && warned [ pkgs.bash.man ] { packages = [ pkgs.bash ]; } == null
+      # Values that only this check reads
+      &&
+        warned [
+          (app // { meta.mainProgram = null; })
+          (app // { meta.mainProgram = "${pkgs.hello}/bin/hello"; })
+        ] packages == null
     );
 
   # An explicit value wins even if it equals the default of the option

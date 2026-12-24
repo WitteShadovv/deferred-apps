@@ -175,6 +175,40 @@ in
         ) == [ ]
     );
 
+  # On NixOS, an app can also be installed for a user or by an option
+  module-installed-twice =
+    let
+      warnings =
+        installed:
+        lib.filter (lib.hasInfix "also installed normally")
+          (evalModule {
+            imports = [ installed ];
+            programs.deferredApps = {
+              enable = true;
+              packages = [
+                pkgs.hello
+                pkgs.git
+              ];
+            };
+          }).config.warnings;
+      mentions = text: list: lib.length list == 1 && lib.hasInfix "\n  - ${text}\n" (lib.head list);
+    in
+    mkCheck "module-installed-twice" (
+      warnings { } == [ ]
+      && mentions "hello (${pkgs.hello.name})" (warnings {
+        environment.systemPackages = [ pkgs.hello ];
+      })
+      && mentions "hello (${pkgs.hello.name})" (warnings {
+        users.users.alice = {
+          isNormalUser = true;
+          packages = [ pkgs.hello ];
+        };
+      })
+      && mentions "git (${pkgs.git.name})" (warnings {
+        programs.git.enable = true;
+      })
+    );
+
   # ===========================================================================
   # EXTRA APPS TESTS
   # ===========================================================================
