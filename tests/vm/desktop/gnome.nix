@@ -172,6 +172,12 @@ pkgs.testers.runNixOSTest {
         machine.sleep(3)
         machine.screenshot("window")
         assert len(windows()) == 1, windows()
+        # Its icon in the dock is the one of the launcher
+        app = shell(
+            "Shell.WindowTracker.get_default().get_window_app("
+            "global.get_window_actors()[0].meta_window).get_id()"
+        )
+        assert app == f"{APP}.desktop", app
 
     with subtest("Later it starts without the cache and without a popup"):
         machine.succeed("pkill gnome-calculat")
