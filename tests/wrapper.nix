@@ -3824,10 +3824,11 @@ in
         nativeBuildInputs = [
           pkgs.nix
           pkgs.python3Minimal
+          pkgs.util-linux
         ];
         drvPath = packageApp { };
         server = pkgs.writeText "server.py" ''
-          import http.server, pathlib
+          import http.server, pathlib, time
 
           class Handler(http.server.BaseHTTPRequestHandler):
               def do_GET(self):
@@ -3847,6 +3848,11 @@ in
                   self.send_response(200)
                   self.send_header("Content-Length", str(size))
                   self.end_headers()
+                  if self.path.startswith("/nar/") and mode == "slow":
+                      # Lix says only after a moment how much it expects
+                      self.wfile.write(data[: size // 2])
+                      time.sleep(1)
+                      data = data[size // 2 :]
                   self.wfile.write(data)
 
           server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
@@ -3871,6 +3877,8 @@ in
         # Put a package into the cache and forget it
         printf '#!%s\necho started\n' "$BASH" > app/bin/fake
         chmod +x app/bin/fake
+        # Large enough for messages about the progress
+        head -c 1000000 /dev/zero > app/data
         path=$(nix-store --add app)
         nix copy --to "file://$PWD/cache?compression=none" "$path"
         nix-store --delete "$path"
@@ -3907,8 +3915,10 @@ in
 
         # And everything in order
         mv ./*.narinfo cache/
-        echo fine > mode
-        [ "$(./wrapper 2> log)" = started ] || fail "app did not start"
+        echo slow > mode
+        TERM=xterm script -qec ./wrapper /dev/null < /dev/null > log || fail "exit status $?"
+        grep -q started log || fail "app did not start"
+        grep -q "fake: [1-9][0-9]*%" log || fail "shows no progress"
         kill %1
         touch $out
       '';
