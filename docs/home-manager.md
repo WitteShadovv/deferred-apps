@@ -1,6 +1,6 @@
 # Home Manager
 
-Two complete flakes, one for each way to use Home Manager. They pin v0.4.0, the latest release. The [options](options.md) are the same as in the NixOS module, except those for [restricted users](selinux.md), [folders](deferred-folders.md) and [compressed copies](options.md#compressed-copies), which only NixOS has.
+Two complete flakes, one for each way to use Home Manager. They pin v0.5.0, the latest release. The [options](options.md) are the same as in the NixOS module, except those for [restricted users](selinux.md), [folders](deferred-folders.md) and [compressed copies](options.md#compressed-copies), which only NixOS has.
 
 If you start from nothing, a [template](../templates/README.md#home-manager) creates the files for the standalone version.
 
@@ -15,7 +15,7 @@ If you start from nothing, a [template](../templates/README.md#home-manager) cre
       inputs.nixpkgs.follows = "nixpkgs";
     };
     deferred-apps = {
-      url = "github:WitteShadovv/deferred-apps/v0.4.0";
+      url = "github:WitteShadovv/deferred-apps/v0.5.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -60,7 +60,7 @@ On distributions other than NixOS, your desktop only shows the entries if its se
       inputs.nixpkgs.follows = "nixpkgs";
     };
     deferred-apps = {
-      url = "github:WitteShadovv/deferred-apps/v0.4.0";
+      url = "github:WitteShadovv/deferred-apps/v0.5.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };

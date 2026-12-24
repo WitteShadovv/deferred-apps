@@ -33,7 +33,7 @@
     # its link in ~/.local/share/deferred-apps/gcroots/.
     gcRoot = true;
 
-    # Garbage collection also keeps the build recipes, about 20 MiB. After v0.4.0 this
+    # Garbage collection also keeps the build recipes, about 20 MiB. Since v0.5.0 this
     # is the default for unfree apps.
     keepDrv = true;
   };

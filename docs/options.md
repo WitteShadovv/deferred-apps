@@ -2,7 +2,7 @@
 
 The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. Some experimental ones are on their own pages: [`flatnix.*`](flatnix.md), and, only for NixOS, [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md), [`paths` and `pathSettings.*`](deferred-folders.md) (v0.4.0) and [`keepCompressed`](#compressed-copies) (v0.4.0).
 
-The latest release is v0.4.0. Options marked **v0.4.0** do not exist in [v0.3.0](../README.md#v030-and-v040). Those described as **experimental** can still change.
+The latest release is v0.5.0. Options marked **v0.4.0** do not exist in [v0.3.0](../README.md#differences-between-versions). Those described as **experimental** can still change.
 
 - [All options](#all-options)
 - [`packages` or `apps`](#packages-or-apps)
@@ -227,7 +227,7 @@ We have tested this with a stand-in for `busctl`, not on a real hotspot.
 
 Packages that are in no binary cache, such as Spotify and Discord or packages you changed, are built at first launch. That needs their build recipe, the `.drv` files, and [garbage collection may delete those](limits.md#unfree-and-custom-packages-can-lose-their-build-recipe). `keepDrv` keeps them.
 
-The version after v0.4.0, which is not released yet, does so for unfree packages without any setting. Set it yourself for a free package that you changed, and with v0.4.0 also for unfree ones:
+Since v0.5.0, it does so for unfree packages without any setting. Set it yourself for a free package that you changed, and with v0.4.0 also for unfree ones:
 
 ```nix
 programs.deferredApps = {

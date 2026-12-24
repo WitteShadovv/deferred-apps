@@ -1,6 +1,6 @@
 # Deferred Apps and the alternatives
 
-This page is written by the Deferred Apps project, so read it with that in mind. It describes v0.4.0, the latest release, and names some [differences to v0.3.0](../README.md#v030-and-v040). We checked the other tools against their own documentation, and Lazy Apps and comma also against their source code, on 2026-12-23. If something is wrong or out of date, please [open an issue](https://github.com/WitteShadovv/deferred-apps/issues).
+This page is written by the Deferred Apps project, so read it with that in mind. It describes v0.5.0, the latest release, and names some [differences to v0.3.0](../README.md#differences-between-versions). We checked the other tools against their own documentation, and Lazy Apps and comma also against their source code, on 2026-12-23. If something is wrong or out of date, please [open an issue](https://github.com/WitteShadovv/deferred-apps/issues).
 
 ## Short answer
 

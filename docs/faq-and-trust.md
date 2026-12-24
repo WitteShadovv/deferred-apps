@@ -2,7 +2,7 @@
 
 What Deferred Apps runs on your machine, what it downloads, what is checked, what can go wrong and how to get rid of it.
 
-This page describes v0.4.0, the latest release, and names some [differences to v0.3.0](../README.md#v030-and-v040). It is about the `packages` option, unless it says otherwise. The `apps` option takes names and works differently; the differences are marked. Sizes and tests are from 2026-12-23.
+This page describes v0.5.0, the latest release, and names some [differences to v0.3.0](../README.md#differences-between-versions). It is about the `packages` option, unless it says otherwise. The `apps` option takes names and works differently; the differences are marked. Sizes and tests are from 2026-12-23.
 
 - [What runs on your machine](#what-runs-on-your-machine)
 - [What is downloaded, from where and when](#what-is-downloaded-from-where-and-when)
@@ -62,7 +62,7 @@ To look at a script before you change your configuration, build one for the smal
 ```bash
 nix build --impure -o hello-wrapper --expr '
   let
-    f = builtins.getFlake "github:WitteShadovv/deferred-apps/v0.4.0";
+    f = builtins.getFlake "github:WitteShadovv/deferred-apps/v0.5.0";
     s = builtins.currentSystem;
   in f.lib.${s}.mkDeferredApp {
     package = f.inputs.nixpkgs.legacyPackages.${s}.hello;
@@ -182,7 +182,7 @@ What stays is not ours: settings and files the apps wrote to your home folder, i
 
 ## Project status
 
-- **One maintainer.** The first release was on 2025-12-25, and v0.4.0 is the fourth minor version. The version number is below 1.0, and options can still change.
+- **One maintainer.** The first release was on 2025-12-25, and v0.5.0 is the fifth minor version. The version number is below 1.0, and options can still change.
 - **AI help.** Much of the code, tests and documentation was written with AI agents. I decide what goes in.
 - **We do not know how many people use it.** It collects no data.
 - **Tested automatically:** the CI covers evaluation and the generated files on x86_64 and aarch64, each with nixos-unstable and with the stable NixOS release. On x86_64 it also boots virtual machines in which wrappers download and start small test programs. A separate workflow tests the flatnix option. The [Actions tab](https://github.com/WitteShadovv/deferred-apps/actions) shows the current results.
@@ -214,7 +214,7 @@ By default, yes, and the next launch downloads them again. With automatic garbag
 
 ### 5. "It is bad at Spotify and Discord."
 
-Yes. The public cache does not have unfree apps, so they are built on your machine at first launch. That needs a build recipe which garbage collection can delete, and which is missing if your system was built on another machine. `keepDrv` [keeps the recipe](options.md#packages-that-no-cache-has) (12 to 19 MiB for one app, about 20 MiB for several); after v0.4.0 it is on for unfree apps by default. But the vendor's files are still downloaded at first launch and can disappear. Installing these apps normally is the safer choice.
+Yes. The public cache does not have unfree apps, so they are built on your machine at first launch. That needs a build recipe which garbage collection can delete, and which is missing if your system was built on another machine. `keepDrv` [keeps the recipe](options.md#packages-that-no-cache-has) (12 to 19 MiB for one app, about 20 MiB for several); since v0.5.0 it is on for unfree apps by default. But the vendor's files are still downloaded at first launch and can disappear. Installing these apps normally is the safer choice.
 
 ### 6. "A rebuild should prove that my system works."
 
