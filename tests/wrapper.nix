@@ -2021,7 +2021,7 @@ in
 
     # Slow is not stalled: bytes arrive, but the percentage stays the same
     uninstall
-    { echo "$start"; expected 1000000000; for n in 1 2 3 4 5; do copied $((n * 300000)); echo "pause 0.6"; done; } > log
+    { echo "$start"; expected 1000000000; for n in 1 2 3 4 5; do copied $((n * 20000)); echo "pause 0.6"; done; } > log
     launch
     launched ""
     [ -z "$(texts)" ] || fail "wrong texts: $(texts)"
@@ -2040,6 +2040,21 @@ in
     launch
     launched ""
     [ "$(texts)" = "Nix is building it on this computer or gets files for that. This can take long." ] || fail "wrong texts: $(texts)"
+
+    # After the last build, a download can stand still again
+    uninstall
+    {
+      for id in 31 32; do echo '@nix {"action":"start","id":'$id',"type":105,"text":"building x.drv"}'; done
+      echo '@nix {"action":"stop","id":31}'
+      echo "$start"; expected 1000; copied 420; echo "pause 1.5"
+      echo '@nix {"action":"stop","id":32}'
+      copied 430; echo "pause 1.5"
+    } > log
+    launch
+    launched ""
+    [ "$(texts)" = "Nix is building it on this computer or gets files for that. This can take long.
+    43% done, download size: 8.1 MiB
+    43% done. $stall" ] || fail "wrong texts: $(texts)"
 
     # The beginning of a line that arrives before the pause is not lost
     uninstall

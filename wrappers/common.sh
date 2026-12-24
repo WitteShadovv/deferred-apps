@@ -234,6 +234,7 @@ unlocked() {
 #   P<percent>              share of the unpacked bytes that is in the store. Comes
 #                           again after some more bytes if the number is the same
 #   B<text>                 a build starts
+#   E                       no build is running any more
 #   W                       something has to be built
 # All other lines are warnings, errors, or the output of the command.
 #
@@ -286,7 +287,7 @@ _deferred_NIX_LOG_FILTER='
     percent = expected > 0 ? int(100 * done / expected) : 0
     if (percent > 99) percent = 99
     if (percent > last) last = percent
-    else if (done - told < 262144) next
+    else if (done - told < 16384) next
     told = done
     emit("\001P" (last + 0))
     next
@@ -294,7 +295,18 @@ _deferred_NIX_LOG_FILTER='
   /"action":"start"/ {
     type = number("type")
     if (type == 100) copied[number("id")] = 0
-    if (type == 105) emit("\001B" text("text"))
+    if (type == 105) {
+      builds[number("id")]
+      running++
+      emit("\001B" text("text"))
+    }
+    next
+  }
+  /"action":"stop"/ {
+    id = number("id")
+    if (!(id in builds)) next
+    delete builds[id]
+    if (--running == 0) emit("\001E")
     next
   }
   /"action":"msg"/ {
@@ -370,6 +382,7 @@ run_nix() {
         _deferred_BUILDING=1
         [ -z "$show" ] || say "${line#??}"
         ;;
+      $'\001E') _deferred_BUILDING="" ;;
       # Not a problem: with gcRoot = false, nobody expects the app to stay
       *"you did not specify '--add-root'"*) ;;
       "[{"* | /*) _deferred_NIX_OUTPUT+=("$line") ;;
