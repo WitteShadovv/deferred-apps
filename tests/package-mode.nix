@@ -437,6 +437,14 @@ in
     }
   );
 
+  # Test: An app by name cannot have another name, because the launcher looks it up
+  pkg-validation-override-needs-package = testShouldFail "pkg-validation-override-needs-package" (
+    deferredAppsLib.mkDeferredApp {
+      pname = "hello";
+      pnameOverride = "cowsay";
+    }
+  );
+
   # Test: Must provide at least one of pname or package
   pkg-validation-neither-fail = testShouldFail "pkg-validation-neither-fail" (
     deferredAppsLib.mkDeferredApp { }

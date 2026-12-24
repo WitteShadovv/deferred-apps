@@ -685,6 +685,10 @@ let
         assert lib.assertMsg (
           !(hasPackage && hasPname)
         ) "deferred-apps: Cannot provide both 'pname' and 'package'. Use one or the other.";
+        # The launcher looks the app up by its name
+        assert lib.assertMsg (
+          hasPackage || pnameOverride == null
+        ) "deferred-apps: 'pnameOverride' only works with 'package', not with 'pname'.";
         if hasPackage then "package" else "pname";
 
       # ===========================================================================
@@ -1305,7 +1309,7 @@ let
         Multiple packages would create a wrapper with the same name:
         ${duplicates}
         Fix: Remove one of them, or give it a name of its own: with 'extraApps.<name>.package' in the
-        modules, with 'pnameOverride' in mkDeferredApp.
+        modules, with 'package' and 'pnameOverride' in mkDeferredApp.
       '';
 
   # The same for .desktop files
