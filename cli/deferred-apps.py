@@ -1192,6 +1192,9 @@ def misses_update(nix, app, manifests):
     """Is another version of the app on this computer, but not the installed one?
     Known from its GC roots and, with updates in the background, from its launcher."""
     roots = roots_of(app, scan_roots()[0], manifests.apps)
+    if app.keep_for_hours and not roots:
+        # The timer has removed the root, and a new one would start the time again
+        return False
     versions = {root.target for root in roots} | set(versions_that_ran(app))
     if not versions or nix.invalid(versions) == versions:
         return False

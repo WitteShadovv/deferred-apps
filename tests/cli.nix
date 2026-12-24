@@ -492,6 +492,7 @@ in
             {
               gcRoot = true;
               keepForHours = 60 * 24;
+              updates = "background";
             }
           ])
         ];
@@ -541,6 +542,16 @@ in
         rm "$ROOTS/alpha"
         run status --json
         json '.apps[0] | .protected == false and .protectedUntil == null'
+
+        # The timer has removed the link. The launcher still knows the app.
+        mkdir -p "$HOME/.local/state/deferred-apps/updates"
+        echo "$ALPHA_OLD|0.9" > "$HOME/.local/state/deferred-apps/updates/alpha"
+        for present in "$ALPHA" "$ALPHA_OLD"; do
+          echo "$present" > "$VALID"
+          run fetch --updates
+          expect 0
+          [ ! -L "$ROOTS/alpha" ] || fail "protects an app again that nobody opened"
+        done
       '';
 
   # The folders of programs.deferredApps.paths, with a fake systemctl
