@@ -72,7 +72,7 @@ in
       expect ${launcher { package = pkgs.obs-studio; }}/obs-studio.desktop com.obsproject.Studio
       # Its pname is only kate
       expect ${launcher { package = pkgs.kdePackages.kate; }}/kate.desktop org.kde.kate
-      expect ${launcher { pname = "kdePackages.kate"; }}/kate.desktop org.kde.kate
+      expect ${launcher { pname = "kdePackages.kate"; }}/kdePackages.kate.desktop org.kde.kate
       # The usual program, but written down
       expect ${
         launcher {
