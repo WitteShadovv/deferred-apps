@@ -437,6 +437,14 @@ in
     }
   );
 
+  # Test: An app by name cannot have another name, because the launcher looks it up
+  pkg-validation-override-needs-package = testShouldFail "pkg-validation-override-needs-package" (
+    deferredAppsLib.mkDeferredApp {
+      pname = "hello";
+      pnameOverride = "cowsay";
+    }
+  );
+
   # Test: Must provide at least one of pname or package
   pkg-validation-neither-fail = testShouldFail "pkg-validation-neither-fail" (
     deferredAppsLib.mkDeferredApp { }
@@ -690,6 +698,42 @@ in
         echo "OK: DRV path is stored as plain string (no context)"
         echo "This keeps .drv files out of the system closure."
       '';
+
+  # Test: Names taken from a path of the package do not make the build of the launcher
+  # download it
+  pkg-names-without-context =
+    let
+      name = baseNameOf (lib.getExe pkgs.hello);
+      refersToPackage =
+        args:
+        let
+          launcher = deferredAppsLib.mkDeferredApp ({ package = pkgs.hello; } // args);
+          strings = lib.filter lib.isString (lib.attrValues launcher.drvAttrs);
+          context = builtins.getContext (lib.concatStrings (strings ++ [ launcher.wrapperScript.text ]));
+        in
+        context ? ${builtins.unsafeDiscardStringContext pkgs.hello.drvPath};
+    in
+    mkCheck "pkg-names-without-context" (
+      builtins.hasContext name
+      && !refersToPackage { exe = name; }
+      && !refersToPackage { desktopId = name; }
+      && !refersToPackage { icon = name; }
+      && !refersToPackage {
+        package = pkgs.hello // {
+          meta.mainProgram = name;
+        };
+      }
+      # An icon file is needed to build the launcher
+      && refersToPackage { icon = "${pkgs.hello}/icon.svg"; }
+      &&
+        deferredAppsLib.detectCollisions [
+          {
+            package = pkgs.hello;
+            exe = name;
+            desktopId = name;
+          }
+        ] == null
+    );
 
   # Test: Apps mode doesn't have any package references
   pkg-closure-apps-mode-no-refs =

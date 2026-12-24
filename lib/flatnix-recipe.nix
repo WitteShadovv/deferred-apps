@@ -125,7 +125,8 @@ let
         wrapper = recipeAttrs;
         appPaths = map plain (lib.attrValues outputPaths);
         check = {
-          inherit exe desktopId;
+          inherit desktopId;
+          exe = plain exe;
           launcher = plain spec.launcher;
           python = "${pkgs.python3}/bin/python3";
           system = pkgs.stdenv.hostPlatform.system;

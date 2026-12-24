@@ -64,7 +64,7 @@ If an app has several desktop entries, the launcher uses the one for its program
 
 - flatnix's report at the rebuild lists these launchers as excluded. You see the app ID, broad permissions and build errors after the first launch.
 - Launchers, recipes and downloads show which apps you have.
-- Downloads and builds only use the system's `nix.conf`. Set binary caches, keys and passwords in `nix.settings`. Your own `~/.config/nix/nix.conf` and `$NIX_CONFIG` are ignored, because they can name a library that Nix loads outside the sandbox.
+- Downloads and builds only use the system's `nix.conf`, or the one in `$NIX_CONF_DIR` if your session sets that. Set binary caches, keys and passwords in `nix.settings`. Your own `~/.config/nix/nix.conf` and `$NIX_CONFIG` are ignored, because they can name a library that Nix loads outside the sandbox.
 - The launcher does not protect your account from an app that can write to your home directory. Such an app can change `~/.bashrc` or hide this desktop entry with its own. With write access to `~/.config` or `~/.config/nix`, your next Nix command loads what the app put there. Do not give apps this access.
 - The recipes add up to [about 290 MiB](measurements.md#flatnix-recipe-mode) of build tools to the system. All recipes share them.
 - The Nix daemon has to build on this machine. `max-jobs = 0` and remote-only builders do not work.

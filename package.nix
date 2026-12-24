@@ -114,11 +114,15 @@ let
     # Force evaluation of all segment validations
     builtins.seq (builtins.deepSeq validatedSegments validatedSegments) pname;
 
+  # A name taken from a path, such as baseNameOf (lib.getExe pkgs.gimp), still refers to
+  # the package. The build of the launcher would download it.
+  plainName = name: if lib.isString name then builtins.unsafeDiscardStringContext name else name;
+
   # The ID may be given with or without the .desktop suffix
   validateDesktopId =
     desktopId:
     let
-      id = lib.removeSuffix ".desktop" desktopId;
+      id = plainName (lib.removeSuffix ".desktop" desktopId);
     in
     assert lib.assertMsg (
       builtins.match "[^-/[:space:]][^/[:space:]]*" id != null
@@ -142,6 +146,15 @@ let
       path = parsePname pname;
     in
     lib.attrByPath path null pkgs;
+
+  # The same for an app of another flake. That flake can still have a name that
+  # nixpkgs has removed, which is an error here.
+  findPackage =
+    pname:
+    let
+      result = builtins.tryEval (getPackage pname);
+    in
+    if result.success then result.value else null;
 
   # Validate package exists with helpful error
   requirePackage =
@@ -203,40 +216,22 @@ let
   # This is evaluated lazily - no package build is triggered
   # Without mainProgram, the last part of a nested name is the better guess:
   # kdePackages.kate -> "kate"
-  getMainProgram = pname: (requirePackage pname).meta.mainProgram or (lib.last (parsePname pname));
+  getMainProgram =
+    pname: plainName ((requirePackage pname).meta.mainProgram or (lib.last (parsePname pname)));
 
-  # Extract description from package meta
-  getDescription =
-    pname:
-    let
-      pkg = getPackage pname;
-    in
-    if pkg == null then "Application" else pkg.meta.description or "Application";
-
-  # Check if a package is unfree (requires --impure with NIXPKGS_ALLOW_UNFREE)
-  # Handles packages with single license or list of licenses (dual-licensed)
-  isPackageUnfree =
-    pname:
-    let
-      pkg = getPackage pname;
-      # Normalize to list - some packages have single license, some have a list
-      licenses = lib.toList (pkg.meta.license or [ ]);
-      # Package is unfree if ANY license is unfree
-      hasUnfreeLicense = lib.any (l: !(l.free or true)) licenses;
-    in
-    if pkg == null then
-      false # Assume free for unknown packages
+  # Whether a license is unfree, as nixpkgs decides it. nixpkgs can combine licenses:
+  # AND [ gpl3Plus unfree ] has no `free` of its own.
+  isLicenseUnfree =
+    license:
+    if license ? licenses then
+      (if license.operator or "AND" == "OR" then lib.all else lib.any) isLicenseUnfree license.licenses
+    else if license ? license then
+      isLicenseUnfree license.license || isLicenseUnfree (license.exception or { })
     else
-      hasUnfreeLicense;
+      !(license.free or true);
 
-  # Check if a direct package derivation is unfree
-  isDerivationUnfree =
-    pkg:
-    let
-      licenses = lib.toList (pkg.meta.license or [ ]);
-      hasUnfreeLicense = lib.any (l: !(l.free or true)) licenses;
-    in
-    hasUnfreeLicense;
+  # Check if a package is unfree. In a list of licenses, one unfree license is enough.
+  isDerivationUnfree = pkg: lib.any isLicenseUnfree (lib.toList (pkg.meta.license or [ ]));
 
   # What the setting keepDrv means for a package
   keepsRecipe = keepDrv: pkg: if keepDrv == "unfree" then isDerivationUnfree pkg else keepDrv;
@@ -295,7 +290,7 @@ let
     );
 
   # Extract mainProgram from a package derivation
-  getMainProgramFromPackage = pkg: pkg.meta.mainProgram or (getPnameFromPackage pkg);
+  getMainProgramFromPackage = pkg: plainName (pkg.meta.mainProgram or (getPnameFromPackage pkg));
 
   # Extract description from a package derivation
   getDescriptionFromPackage = pkg: pkg.meta.description or "Application";
@@ -460,6 +455,14 @@ let
       fallback = if lib.length entries == 1 then lib.head entries else { };
     in
     lib.findFirst startsExe fallback entries;
+
+  # The ID of an app in nixpkgs, such as org.gnome.Calculator, or null. Desktops find the
+  # entry of a window by it. Written by scripts/update-app-ids.py.
+  getAppId =
+    let
+      appIds = lib.importJSON ./lib/app-ids.json;
+    in
+    pname: appIds.${pname} or appIds.${lib.last (parsePname pname)} or null;
 
   # The arguments after the program of an Exec line, or null if the line starts
   # another program than exe
@@ -690,6 +693,10 @@ let
         assert lib.assertMsg (
           !(hasPackage && hasPname)
         ) "deferred-apps: Cannot provide both 'pname' and 'package'. Use one or the other.";
+        # The launcher looks the app up by its name
+        assert lib.assertMsg (
+          hasPackage || pnameOverride == null
+        ) "deferred-apps: 'pnameOverride' only works with 'package', not with 'pname'.";
         if hasPackage then "package" else "pname";
 
       # ===========================================================================
@@ -700,7 +707,10 @@ let
       # Guard these to avoid errors when package is null
       pkgPname = if hasPackage then getPnameFromPackage package else "";
       pkgExe =
-        if hasPackage then (if exe != null then exe else getMainProgramFromPackage package) else "";
+        if hasPackage then
+          (if exe != null then plainName exe else getMainProgramFromPackage package)
+        else
+          "";
       pkgDescription =
         if hasPackage then
           (if description != null then description else getDescriptionFromPackage package)
@@ -752,9 +762,18 @@ let
           pkgPname;
 
       # Get metadata from nixpkgs lookup
-      pnameExe = if exe != null then exe else getMainProgram validatedPname;
-      pnameDescription = if description != null then description else getDescription validatedPname;
-      pnameIsUnfree = if hasPname then isPackageUnfree validatedPname else false;
+      pnameExe = if exe != null then plainName exe else getMainProgram validatedPname;
+      pnamePackage =
+        if flakeRef == "nixpkgs" then getPackage validatedPname else findPackage validatedPname;
+      pnameDescription =
+        if description != null then
+          description
+        else if pnamePackage == null then
+          "Application"
+        else
+          getDescriptionFromPackage pnamePackage;
+      # Assume free for unknown packages
+      pnameIsUnfree = hasPname && pnamePackage != null && isDerivationUnfree pnamePackage;
 
       # ===========================================================================
       # Common Logic (both modes)
@@ -773,7 +792,7 @@ let
       # Desktop Entry
       # ===========================================================================
 
-      sourcePackage = if hasPackage then package else getPackage validatedPname;
+      sourcePackage = if hasPackage then package else pnamePackage;
       sourceEntry =
         if cliOnlyBool || sourcePackage == null then { } else getDesktopEntry finalExe sourcePackage;
       sourceMain = sourceEntry."Desktop Entry" or { };
@@ -784,6 +803,17 @@ let
         map fromDesktopString (lib.filter (x: x != "") (lib.splitString ";" (sourceMain.${key} or "")));
       # The first value that is not null
       firstOf = values: lib.findFirst (value: value != null) null values;
+
+      # Another flake can use the name for something else, and another program of the
+      # package has another ID
+      knownAppId =
+        if
+          flakeRef == "nixpkgs"
+          && (exe == null || sourcePackage != null && finalExe == getMainProgramFromPackage sourcePackage)
+        then
+          getAppId (if hasPackage then pkgPname else validatedPname)
+        else
+          null;
 
       # An app the user renamed (spotify-unstable) needs a name of its own
       isRenamed = pnameOverride != null && hasPackage && pnameOverride != pkgPname;
@@ -874,7 +904,7 @@ let
       iconNames =
         if icon != null then
           [
-            iconText
+            (plainName iconText)
             finalExe
           ]
         else
@@ -1024,6 +1054,7 @@ let
         startupWMClass = toDesktopString (firstOf [
           startupWMClass
           (sourceText "StartupWMClass")
+          knownAppId
           finalExe
         ]);
       };
@@ -1222,7 +1253,7 @@ let
       # explicit > package metadata > pname lookup
       exe =
         if (app.exe or null) != null then
-          app.exe
+          plainName app.exe
         else if hasPackage then
           getMainProgramFromPackage app.package
         else
@@ -1233,7 +1264,10 @@ let
       # The lowercase name. If the original spelling clashes, this clashes too.
       terminalCommand = lib.toLower exe;
       desktopId =
-        if (app.desktopId or null) != null then lib.removeSuffix ".desktop" app.desktopId else pname;
+        if (app.desktopId or null) != null then
+          plainName (lib.removeSuffix ".desktop" app.desktopId)
+        else
+          pname;
       source =
         app.source or (
           if hasPnameOverride && hasPackage then
@@ -1295,7 +1329,7 @@ let
         Multiple packages would create a wrapper with the same name:
         ${duplicates}
         Fix: Remove one of them, or give it a name of its own: with 'extraApps.<name>.package' in the
-        modules, with 'pnameOverride' in mkDeferredApp.
+        modules, with 'package' and 'pnameOverride' in mkDeferredApp.
       '';
 
   # The same for .desktop files
@@ -1345,6 +1379,7 @@ in
     # For the modules
     keepsRecipe
     getPackage
+    findPackage
     getAppNames
     durationToHours
     durationPattern
