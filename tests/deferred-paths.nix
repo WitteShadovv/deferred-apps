@@ -72,6 +72,7 @@ in
     && basic.systemd.services ? "deferred-path-a-b.c"
     # What is mounted is always protected, also in the middle of a switch
     && (unit "mounts").what == "/run/deferred-apps-paths/hello/root"
+    && (unit "mounts").mountConfig.LazyUnmount
     # Active, and with its directory, until the computer wakes up
     && sleep.wantedBy == [ "sleep.target" ]
     && sleep.unitConfig.StopWhenUnneeded

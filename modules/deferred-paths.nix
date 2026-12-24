@@ -129,6 +129,9 @@ let
     where = where name;
     type = "none";
     options = "bind,ro,nosuid,nodev";
+    # Only matters when the folder is removed from the configuration while it is in
+    # use: the switch would fail if systemd stops this unit before the automount.
+    mountConfig.LazyUnmount = true;
     requires = [ "${serviceName name}.service" ];
     after = [ "${serviceName name}.service" ];
     before = [ "umount.target" ];
