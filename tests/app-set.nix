@@ -9,6 +9,7 @@
 {
   pkgs,
   lib,
+  self,
   helpers,
 }:
 
@@ -236,6 +237,55 @@ in
           };
         }) == [ ]
     );
+
+  # What the errors say. Nix code cannot read the text of an error, so this runs Nix.
+  app-set-error-texts =
+    pkgs.runCommand "check-app-set-error-texts" { nativeBuildInputs = [ pkgs.nix ]; }
+      ''
+        export HOME="$PWD" NIX_STATE_DIR="$PWD/state" NIX_LOG_DIR="$PWD/log" NIX_CONF_DIR="$PWD"
+        cat > eval.nix <<'EOF'
+        deferredApps:
+        let
+          pkgs = import ${self.inputs.nixpkgs} {
+            system = "${pkgs.stdenv.hostPlatform.system}";
+            config = { };
+          };
+          helpers = import ${self}/tests/lib.nix {
+            inherit pkgs;
+            inherit (pkgs) lib;
+            inherit (pkgs.stdenv.hostPlatform) system;
+            self.homeManagerModules.default = ${self}/modules/home-manager.nix;
+          };
+        in
+        map (package: package.drvPath)
+          (helpers.evalHomeModule {
+            options.warnings = pkgs.lib.mkOption { };
+            config.programs.deferredApps = deferredApps // { enable = true; };
+          }).config.home.packages
+        EOF
+
+        # The settings, then texts that the error must have
+        stops_with() {
+          if nix-instantiate --eval --strict -E "import ./eval.nix { $1 }" > out 2> error; then
+            echo "FAIL: no error for: $1"
+            exit 1
+          fi
+          for text in "''${@:2}"; do
+            grep -qF -- "$text" error || { echo "FAIL: no '$text' in:"; cat error; exit 1; }
+          done
+        }
+        nix-instantiate --eval --strict -E 'import ./eval.nix { apps = [ "hello" ]; }'
+
+        stops_with 'apps = [ "gimpp" ];' "Similar names: gimp"
+        # The options of the module, not the argument of the library
+        stops_with 'apps = [ "unrar" ];' "set programs.deferredApps.allowUnfree = true"
+        # Not known in nixpkgs, and the same command twice
+        stops_with 'apps = [ "obs-studio" ]; extraApps.OBS-studio = { };' \
+          "Did you mean extraApps.obs-studio?"
+        stops_with 'apps = [ "obs-studio" ]; extraApps.obs.exe = "obs";' \
+          "Did you mean extraApps.obs-studio?" "Terminal command collision"
+        touch $out
+      '';
 
   # An app that is deferred and also installed normally
   app-set-installed-twice =
