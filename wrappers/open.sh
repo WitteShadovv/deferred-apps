@@ -26,7 +26,7 @@ show_question() {
   # after some seconds
   title="An application is ready"
   if [ "$_deferred_NOTIFICATION_DETAIL" != "generic" ]; then
-    title="$_deferred_PNAME is ready"
+    title="$(public_name) is ready"
     options+=(--app-name="Deferred Apps" --icon="$_deferred_ICON")
   fi
   # Nix does not collect a store path that is in the environment of a process.

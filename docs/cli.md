@@ -17,7 +17,7 @@ Together 36.3 MiB. Sizes include dependencies, which can be shared.
 package. Everything else is removed by the next garbage collection, unless something
 else on your system uses it.
 
-The experimental options of v0.5.0 add these states:
+The experimental options of v0.4.0 add these states:
 
 | State | Meaning |
 |-------|---------|
@@ -25,7 +25,7 @@ The experimental options of v0.5.0 add these states:
 | `1.0 in use, update to 2.0 is downloading` | [`updates = "background"`](options.md#updates-in-the-background): the version you used last is still there, and starts until the update is |
 | `1.0 in use, update to 2.0 missing for 3 days, the last download failed` | The same, but nothing is downloading it now. The next launch tries again. |
 
-[Folders that download themselves](deferred-folders.md) (v0.5.0, NixOS) have a table
+[Folders that download themselves](deferred-folders.md) (v0.4.0, NixOS) have a table
 of their own, unless you give names of apps:
 
 ```console
@@ -54,10 +54,10 @@ $ nix run github:WitteShadovv/deferred-apps/development#deferred-apps -- status
 |---------|--------------|---------|
 | `status [NAME...] [--json]` | Downloaded or not, protected or not, updates, size on disk. `list` is the same. | no, unless `--online` |
 | `size [NAME...\|--all] [--json]` | Download size, asked from your binary caches. Downloads no package. | yes |
-| `savings [NAME...] [--json]` | What deferring your installed apps would free. Needs v0.5.0. | no, unless `--check-cache` |
+| `savings [NAME...] [--json]` | What deferring your installed apps would free. Needs v0.4.0. | no, unless `--check-cache` |
 | `fetch NAME...\|--all` | Downloads apps now, for example before a trip. Creates the GC root of apps with `gcRoot = true` or `keepFor`. | yes |
 | `clean NAME...\|--stale\|--all` | Removes GC root links. | no |
-| `rescue FLAKE#NAME` | Builds your system without the one app that fails to build. Needs v0.5.0. | yes |
+| `rescue FLAKE#NAME` | Builds your system without the one app that fails to build. Needs v0.4.0. | yes |
 | `doctor [--json]` | Looks for problems with Nix, the manifests and the GC roots. | no, unless `--online` |
 
 `deferred-apps COMMAND --help` lists all options. Completions for bash, zsh and
@@ -65,7 +65,7 @@ fish are included.
 
 ### What would I save?
 
-Experimental. Needs v0.5.0. `savings` answers this for your own computer, before
+Experimental. Needs v0.4.0. `savings` answers this for your own computer, before
 you use Deferred Apps. It does not need the module, root or a configuration. The
 output looks like this, with made-up numbers:
 
@@ -120,7 +120,7 @@ If a manifest cannot be read, links of unknown apps are kept.
 
 ### One app stops the rebuild
 
-Experimental. Needs v0.5.0. A rebuild fails as a whole when a single app cannot be
+Experimental. Needs v0.4.0. A rebuild fails as a whole when a single app cannot be
 built or downloaded, for example because the server of its vendor is down.
 `rescue` builds the same NixOS or Home Manager configuration once with a launcher
 in place of that app:
@@ -195,12 +195,12 @@ Nix refuses the package because it is marked as broken, insecure or unfree.
 The output has `"schema": 1`. Fields may be added, but not changed or removed
 without a new number. Sizes are in bytes, unknown values are `null`.
 
-- `status`: `apps`, `folders` (v0.5.0), `totalDiskSize` and `problems`. Each app has `name`,
+- `status`: `apps`, `folders` (v0.4.0), `totalDiskSize` and `problems`. Each app has `name`,
   `displayName`, `mode`, `state` (`downloaded`, `not-downloaded`, `unknown`),
-  `update` (v0.5.0; `null`, or `state` (`downloading`, `waiting`), `usedVersion`,
+  `update` (v0.4.0; `null`, or `state` (`downloading`, `waiting`), `usedVersion`,
   `version`, `missingSince` in seconds since 1970, and `failure`, the reason if the
   last download failed),
-  `protected`, `protectedUntil` (with `keepFor`, in seconds since 1970; v0.5.0),
+  `protected`, `protectedUntil` (with `keepFor`, in seconds since 1970; v0.4.0),
   `gcRoot`, `diskSize`, `storePaths`, `installable`, `exe`,
   `desktopId`, `cliOnly`, `manifest` and `reason` (why the state is unknown).
   Each folder has `name`, `path`, `state` (`downloaded`, `not-downloaded`),

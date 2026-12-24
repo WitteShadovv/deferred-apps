@@ -120,9 +120,9 @@ To try v0.4.0 before its release, use the development branch: `github:WitteShado
 
 To look at a launcher script first, [build one for a small package](docs/faq-and-trust.md#what-runs-on-your-machine).
 
-### Planned for v0.5.0
+### Experimental in v0.4.0
 
-**Not released yet, and experimental:** these can still change. All of them are off by default and are only in the development branch.
+**Not released yet, and new:** these have been tested in virtual machines and with stand-ins, not in daily use, and can still change. The options are off by default.
 
 - [`updates = "background"`](docs/options.md#updates-in-the-background): after an update, the version you have starts at once and the new one downloads behind it. A notification says so; if it cannot be sent, the launch waits.
 - [`keepFor = "60d"`](docs/options.md#keep-apps-as-long-as-you-use-them): garbage collection spares an app until you have not opened it for that long.
@@ -132,7 +132,7 @@ To look at a launcher script first, [build one for a small package](docs/faq-and
 
 ## Is it for you?
 
-To see what it would free on your computer, run `nix run github:WitteShadovv/deferred-apps/development#savings`. It changes nothing. Experimental, planned for v0.5.0 and not released yet; see [What would I save?](docs/cli.md#what-would-i-save)
+To see what it would free on your computer, run `nix run github:WitteShadovv/deferred-apps/development#savings`. It changes nothing. Experimental, and not released yet; see [What would I save?](docs/cli.md#what-would-i-save)
 
 **A good fit:**
 
@@ -295,7 +295,7 @@ in {
 - [FAQ and trust](docs/faq-and-trust.md): what runs, what is downloaded and verified, how to remove it
 - [Templates](templates/README.md) and [examples](examples/README.md): files to start from
 - Experimental, v0.4.0: [flatnix sandbox](docs/flatnix.md), [users who may not use Nix](docs/selinux.md)
-- Experimental, needs v0.5.0: [background updates, `keepFor`, folders that download themselves and more](#planned-for-v050)
+- Experimental, v0.4.0: [background updates, `keepFor`, folders that download themselves and more](#experimental-in-v040)
 - [Measurements](docs/measurements.md): the numbers on this page and how to repeat them
 
 ## FAQ

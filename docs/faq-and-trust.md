@@ -34,9 +34,9 @@ The first launch waits for the whole download and needs a network. v0.3.0 shows 
 There is no background service, no timer, no root helper and no automatic update of its own. The exceptions are experimental and off by default:
 
 - v0.4.0: the [download service](selinux.md#the-fetch-service) for users who may not use Nix. It runs as a system user of its own, not as root.
-- v0.5.0: with [`updates = "background"`](options.md#updates-in-the-background), a launch leaves a download running behind the app. It ends by itself.
-- v0.5.0: with [`keepFor`](options.md#keep-apps-as-long-as-you-use-them), a user timer removes the protection of apps you no longer open.
-- v0.5.0: [folders that download themselves](deferred-folders.md) have a service that downloads as its own user, and two that run as root: one unmounts outdated folders at a switch, one stops downloads before sleep.
+- v0.4.0: with [`updates = "background"`](options.md#updates-in-the-background), a launch leaves a download running behind the app. It ends by itself.
+- v0.4.0: with [`keepFor`](options.md#keep-apps-as-long-as-you-use-them), a user timer removes the protection of apps you no longer open.
+- v0.4.0: [folders that download themselves](deferred-folders.md) have a service that downloads as its own user, and two that run as root: one unmounts outdated folders at a switch, one stops downloads before sleep.
 
 The project collects no data: the only network traffic comes from the Nix commands in the script, and from commands that you put into `preDownloadCheck` (v0.4.0).
 
@@ -44,7 +44,7 @@ The project collects no data: the only network traffic comes from the Nix comman
 
 - the messages of the last download of each app that you started without a terminal, in `~/.local/state/deferred-apps`
 - empty lock files in `~/.local/share/deferred-apps/locks`, but only if the session has no `XDG_RUNTIME_DIR`
-- only with `updates = "background"` (v0.5.0), the versions an app was started in before, and since when an update is missing, in `~/.local/state/deferred-apps/updates`
+- only with `updates = "background"` (v0.4.0), the versions an app was started in before, and since when an update is missing, in `~/.local/state/deferred-apps/updates`
 - with `home-manager.useUserPackages`, a link to the list of your deferred apps, `~/.local/share/deferred-apps/apps.d`. Home Manager makes it and removes it again.
 
 The app runs with your full user rights, like any app installed with Nix. **Deferring adds no sandbox.** An experimental option of v0.4.0 starts the apps in the sandbox of [flatnix](flatnix.md).

@@ -658,10 +658,10 @@ in
         FAKE_FAIL=1 launch
         started fake-out
         settle
-        called "R&D <1> 1.0 is opening" || fail "wrong name"
+        called "Old version opened: R&D <1> 1.0 The update to 2.0 is downloading." || fail "wrong name"
         called "The update of R&D <1> could not be downloaded You are still using 1.0. Could not download R&amp;D &lt;1&gt;:" || fail "wrong name"
         launch_tty ""
-        grep -q "deferred-apps: fake 1.0 is opening" stdout || fail "should keep the technical name"
+        grep -q "deferred-apps: Old version opened: fake 1.0" stdout || fail "should keep the technical name"
         settle
       '';
 
@@ -1463,7 +1463,7 @@ in
     eventually grep -qx "close $id" "$NOTIFICATIONS"
     nothing_left
     # Who comes back later still learns the result
-    tail -n 2 "$NOTIFICATIONS" | grep -q "^notify .* replaces=0 urgency=1 .* actions= Download finished: fake | Start it again when you need it.$" ||
+    tail -n 2 "$NOTIFICATIONS" | grep -q "^notify .* replaces=0 urgency=1 .* actions= Download finished: Fake | Start it again when you need it.$" ||
       fail "the question left nothing behind"
 
     # Stopping the launcher takes the question away

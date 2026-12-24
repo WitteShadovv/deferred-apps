@@ -1,6 +1,6 @@
 # Folders that download themselves
 
-**Experimental, NixOS only. Needs v0.5.0.** Tested in virtual machines with tiny packages, not with TeX Live, a desktop, a real suspend or SELinux. The options can still change.
+**Experimental, NixOS only. Needs v0.4.0.** Tested in virtual machines with tiny packages, not with TeX Live, a desktop, a real suspend or SELinux. The options can still change.
 
 Deferred apps are for things you click. This is for things that other programs read: LaTeX, JDKs, SDKs, language data, offline documentation.
 
@@ -88,7 +88,7 @@ Unfree packages are refused at the rebuild, because cache.nixos.org does not hav
 
 ## Options
 
-All under `programs.deferredApps`, all need v0.5.0:
+All under `programs.deferredApps`, all need v0.4.0:
 
 | Option | Default | Description |
 |---|---|---|
