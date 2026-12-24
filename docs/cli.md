@@ -13,9 +13,12 @@ hello    downloaded, protected  36.3 MiB
 Together 36.3 MiB. Sizes include dependencies, which apps can share.
 ```
 
-"Protected" means that a GC root made by Deferred Apps (`gcRoot = true`) keeps
-the package. Everything else is removed by the next garbage collection, unless
-something else on your system uses it.
+"Protected" means that a GC root made by Deferred Apps (`gcRoot = true`, or
+[`keepFor`](options.md#keep-apps-as-long-as-you-use-them)) keeps the package. Everything else is removed by the next garbage collection, unless
+something else on your system uses it. With
+[`updates = "background"`](options.md#updates-in-the-background) (v0.5.0), "update
+downloading" or "update waiting" means that the app still starts in an older
+version.
 
 ## Install
 
@@ -47,7 +50,8 @@ nothing unless you add `--yes`. It never deletes a package and never starts a
 garbage collection. To free the space, run `nix-collect-garbage` afterwards.
 
 `--stale` picks links that have no use any more: the package is gone, the app is
-not installed, it is another version than the installed one, or `gcRoot` is off.
+not installed, it is another version than the installed one, or `gcRoot` is off. An older version
+that still starts because its update is missing is not one of them.
 If a manifest cannot be read, links of unknown apps are kept.
 
 ### Limits
@@ -86,6 +90,7 @@ without a new number. Sizes are in bytes, unknown values are `null`.
 
 - `status`: `apps`, `totalDiskSize` and `problems`. Each app has `name`,
   `displayName`, `mode`, `state` (`downloaded`, `not-downloaded`, `unknown`),
+  `update` (`downloading`, `waiting` or `null`; v0.5.0),
   `protected`, `gcRoot`, `diskSize`, `storePaths`, `installable`, `exe`,
   `desktopId`, `cliOnly`, `manifest` and `reason` (why the state is unknown).
 - `size`: `apps`, `totalDownloadSize`, `totalUnpackedSize` and `problems`. Each

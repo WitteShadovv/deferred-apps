@@ -31,7 +31,7 @@ With v0.4.0, step 2 first applies [your rules for downloads](options.md#when-an-
 
 The first launch waits for the whole download and needs a network. v0.3.0 shows neither size nor progress. v0.4.0 shows both, in the notification and in a terminal.
 
-There is no background service, no timer, no root helper and no automatic update of its own. One exception is off by default: the experimental [download service](selinux.md#the-fetch-service) of v0.4.0 for users who may not use Nix. It runs as a system user of its own, not as root.
+There is no background service, no timer, no root helper and no automatic update of its own. With the experimental [`keepFor`](options.md#keep-apps-as-long-as-you-use-them) (v0.5.0, off by default), a user timer removes the protection of apps you no longer open. Another exception is also off by default: the experimental [download service](selinux.md#the-fetch-service) of v0.4.0 for users who may not use Nix. It runs as a system user of its own, not as root.
 
 The project collects no data: the only network traffic comes from the Nix commands in the script, and from commands that you put into `preDownloadCheck` (v0.4.0).
 
@@ -39,6 +39,7 @@ The project collects no data: the only network traffic comes from the Nix comman
 
 - the messages of the last download of each app that you started without a terminal, in `~/.local/state/deferred-apps`
 - empty lock files in `~/.local/share/deferred-apps/locks`, but only if the session has no `XDG_RUNTIME_DIR`
+- only with `updates = "background"` (v0.5.0), the versions an app was started in before, and since when an update is missing, in `~/.local/state/deferred-apps/updates`
 - with `home-manager.useUserPackages`, a link to the list of your deferred apps, `~/.local/share/deferred-apps/apps.d`. Home Manager makes it and removes it again.
 
 The app runs with your full user rights, like any app installed with Nix. **Deferring adds no sandbox.** An experimental option of v0.4.0 starts the apps in the sandbox of [flatnix](flatnix.md).

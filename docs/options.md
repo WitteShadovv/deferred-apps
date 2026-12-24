@@ -2,7 +2,7 @@
 
 The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. The experimental ones are on their own pages: [`flatnix.*`](flatnix.md), and [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md), which only the NixOS module has.
 
-The latest release is v0.3.0. Options marked **v0.4.0** need the next release, which is not out yet; until then they are in the [development branch](../README.md#v030-and-v040).
+The latest release is v0.3.0. Options marked **v0.4.0** need the next release, which is not out yet; until then they are in the [development branch](../README.md#v030-and-v040). Those marked **v0.5.0** need the release after that and are experimental: they can still change.
 
 - [All options](#all-options)
 - [`packages` or `apps`](#packages-or-apps)
@@ -14,6 +14,8 @@ The latest release is v0.3.0. Options marked **v0.4.0** need the next release, w
 - [Icons](#icons)
 - [Notifications](#notifications)
 - [Garbage collection](#garbage-collection)
+- [Keep apps as long as you use them](#keep-apps-as-long-as-you-use-them)
+- [Updates in the background](#updates-in-the-background)
 - [Terminal commands](#terminal-commands)
 - [What the modules change](#what-the-modules-change)
 
@@ -31,6 +33,9 @@ The latest release is v0.3.0. Options marked **v0.4.0** need the next release, w
 | `flakeRef` | str | `"nixpkgs"` | | Flake that `apps` and `cliApps` are taken from at launch |
 | `allowUnfree` | bool | `false` | | Allow unfree packages in `apps` and `cliApps`; they then run with `--impure` |
 | `gcRoot` | bool | `false` | | Protect downloaded packages from [garbage collection](#garbage-collection) |
+| `keepFor` | null, int or str | `null` | v0.5.0 | Experimental: [protect apps until you have not used them](#keep-apps-as-long-as-you-use-them) for this long: a number of days, or `"12h"`, `"60d"`, `"8w"` |
+| `updates` | `"wait"` or `"background"` | `"wait"` | v0.5.0 | Experimental: wait for an update, or [start the old version and download it behind](#updates-in-the-background) |
+| `updatesMaxAge` | int or str | `7` | v0.5.0 | Experimental: how long an old version may still start, written like `keepFor` |
 | `keepDrv` | bool | `false` | v0.4.0 | Keep what is needed to [build packages that no cache has](#packages-that-no-cache-has) |
 | `offline` | bool | `false` | v0.4.0 | [Never download](#when-an-app-may-be-downloaded) on launch |
 | `confirmDownload` | `"never"` or `"ask"` | `"never"` | v0.4.0 | [Ask](#when-an-app-may-be-downloaded) before each download |
@@ -67,7 +72,7 @@ For each `extraApps.<name>`:
 | `allowUnfree` | null or bool | `null` | | Overrides the global `allowUnfree`; ignored with `package` |
 | `gcRoot` | null or bool | `null` | | Overrides the global `gcRoot` |
 
-These override the global option of the same name for one app, and `null` (default) means no override. All need v0.4.0: `keepDrv`, `offline`, `confirmDownload`, `preDownloadCheck` (`""` for no check), `minFreeSpaceMb`, `showNotification`, `notificationTitle`, `notificationBody`, `notificationDetail`.
+These override the global option of the same name for one app, and `null` (default) means no override. All need v0.4.0: `keepDrv`, `offline`, `confirmDownload`, `preDownloadCheck` (`""` for no check), `minFreeSpaceMb`, `showNotification`, `notificationTitle`, `notificationBody`, `notificationDetail`. These need v0.5.0: `keepFor`, `updates`, `updatesMaxAge`.
 
 ## `packages` or `apps`
 
@@ -83,7 +88,7 @@ Use `packages` unless you have a reason not to.
 | Unfree packages | `nixpkgs.config.allowUnfree`, checked at evaluation | `programs.deferredApps.allowUnfree`, uses `--impure` |
 | Needs `nix-command` and `flakes` enabled at launch | no | with v0.3.0 |
 | Download notification | only when it downloads | only when it downloads or the lookup is slow; v0.3.0: every launch, unless `gcRoot` is on and the root exists |
-| Works with `keepDrv`, `preload` | yes | no |
+| Works with `keepDrv`, `preload`, `updates` | yes | no |
 
 Basic use of `apps`:
 
@@ -298,6 +303,74 @@ nix-collect-garbage
 
 The next launch creates a new link.
 
+## Keep apps as long as you use them
+
+Needs v0.5.0, experimental. `gcRoot` keeps an app forever, and without it every garbage collection removes the app. `keepFor` is in between: it protects a downloaded app until you have not started it for the given time.
+
+```nix
+programs.deferredApps = {
+  enable = true;
+  packages = with pkgs; [ blender gimp krita ];
+  keepFor = "60d";                  # hours, days or weeks: "12h", "60d", "8w"; or a number of days
+  extraApps.gimp.gcRoot = true;     # keep this one forever
+  extraApps.krita.gcRoot = false;   # do not protect this one
+};
+```
+
+- It uses the same link as [`gcRoot`](#garbage-collection). Every launch sets the date of that link to now. There is no other record of when you use an app.
+- A systemd user timer, `deferred-apps-keep-for`, looks once a day, and a few minutes after you log in. It removes links that are older than the limit. It only touches links into the Nix store with the names of your apps with `keepFor`, in that one directory.
+- That does not free space by itself. The next garbage collection does, for example the one from `nix.gc.automatic`.
+- The time counts from the last *start*. An app that has been open for longer than that keeps running, but Nix may remove parts of it that it has not loaded yet.
+- `gcRoot = true` and `keepFor` contradict each other, so setting both globally, or both for the same app, stops the evaluation. If an app sets one of them, that wins over both global settings.
+- When you remove an app from your configuration, the timer no longer looks after its link. `deferred-apps clean --stale` removes it.
+- On NixOS, the timer looks below `$XDG_DATA_HOME` only if the systemd user session knows that variable, and otherwise in `~/.local/share`. If it looks in the wrong place, apps stay protected.
+
+## Updates in the background
+
+Needs v0.5.0, experimental, and only for `packages`, `cliPackages` and `extraApps.<name>.package`; for apps given by name it has no effect. After an update of your system, the next launch of an app normally waits until the new version is downloaded. With `updates = "background"` the version that you used last starts at once, and the new one is downloaded behind it:
+
+```nix
+programs.deferredApps = {
+  enable = true;
+  packages = with pkgs; [ libreoffice blender firefox ];
+  updates = "background";
+  keepFor = "60d";                      # or the old version is gone after a garbage collection
+  extraApps.firefox.updates = "wait";   # see below
+};
+```
+
+**You are always told.** Before the old version starts, a notification names both versions:
+
+> **libreoffice 26.8.2 is opening**<br>
+> Version 26.8.3 is downloading. It opens next time.
+
+It then shows the size and the progress, and ends with one of these:
+
+> **libreoffice 26.8.3 is ready**<br>
+> Close and open it again to use it.
+
+> **The update of libreoffice could not be downloaded**<br>
+> You are still using 26.8.2. Could not download libreoffice: no network connection to the server.
+
+In a terminal, the first message is also printed before the app starts. If the version number is the same and only the build changed, it says "An updated build of 26.8.3 is downloading". With `notificationDetail = "generic"` the name and the versions are left out.
+
+These notifications have normal urgency, so that GNOME shows them as a popup; only the progress is quiet. If there is no terminal and a notification cannot be sent, because `notify-send` is missing, nobody answers it or `showNotification` is off, the old version does **not** start and the launch waits. The launcher cannot know whether you see the notification: "Do not disturb" hides it.
+
+**Leave browsers and mail programs on `"wait"`.** They open content from strangers, and the update may close a security hole.
+
+When the launch waits for the download as with `"wait"`:
+
+- The old version is gone, for example after a garbage collection, or you have not started the app since you turned the option on.
+- The update has been missing for longer than `updatesMaxAge`, 7 days by default, counted from the first launch after the update. A newer update does not start this time again.
+- You went back to an older system generation. The newer version does not start in its place. (One case is not recognised: the older build has the same version number, and you have never started it.)
+- `confirmDownload = "ask"`: you are asked first, then it waits.
+
+If offline mode is on or `preDownloadCheck` fails, nothing is downloaded, and the old version starts with a message that says so. If `minFreeSpaceMb` forbids the download, a notification follows.
+
+Closing the app or the terminal does not stop the download; logging out can. Then the next launch starts it again. `deferred-apps status` shows "update downloading" or "update waiting". For all this, the launcher keeps the last versions and the time of the first launch after an update in `~/.local/state/deferred-apps/updates/`. With `keepFor` or `gcRoot`, both versions are protected until the new one has started, so they take up space together.
+
+Not supported in [flatnix's recipe mode](flatnix.md), which stops with an error. We have tested this with small programs in a virtual machine, not yet on a real desktop.
+
 ## Terminal commands
 
 The command is the program's name in lower case: `obs-studio` gives `obs`. With v0.4.0, a name with capital letters also works as it is, such as `Telegram`. If two apps would create the same command, evaluation stops with an error that names them; set `createTerminalCommand = false` for one of them. If a package is also installed in the normal way, v0.4.0 lets that one win over its wrapper.
@@ -319,4 +392,5 @@ These also get launcher entries. With v0.4.0, `cliOnly = true` leaves those out.
 |---|---|---|
 | Wrappers, `libnotify`, `preload` apps, the optional theme and command go to | `environment.systemPackages` | `home.packages` |
 | Also sets | `environment.pathsToLink` for applications, icons and `/share/deferred-apps` | links to the [manifests](cli.md#how-it-finds-apps) below `xdg.dataFile`, only with `home-manager.useUserPackages` |
+| With `keepFor` (v0.5.0) | the systemd user timer and service `deferred-apps-keep-for`, for all users | the same, for you |
 | `GTK_ICON_THEME` (v0.3.0 only, with `iconTheme.enable`) | in `environment.variables` | in `home.sessionVariables` |
