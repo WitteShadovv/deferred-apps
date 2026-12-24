@@ -140,7 +140,7 @@ Before opening a PR, confirm:
 ## Maintenance
 
 - **Updates:** Dependabot opens monthly pull requests against `development` for nixpkgs, the GitHub Actions and the pre-commit hooks. Review and merge them by hand once CI is green.
-- **Early warning:** the `Newest nixpkgs` workflow runs all checks weekly on the newest unstable and stable nixpkgs. A failure does not affect users or pull requests; it shows what the next update will need.
+- **Early warning:** the `Newest nixpkgs` workflow runs all checks and VM tests weekly on the newest unstable and stable nixpkgs. A failure does not affect users or pull requests; it shows what the next update will need.
 - **New NixOS release:** twice a year, change the branch in `.github/nixpkgs-stable/flake.nix`, then run `nix flake update --flake ./.github/nixpkgs-stable` and `just check-stable`.
 
 GitHub reads `dependabot.yml` and the schedules from `main`, so changes to them take effect after a merge to `main`. It also disables scheduled workflows after 60 days without activity in the repository; the Actions tab has a button to enable them again.

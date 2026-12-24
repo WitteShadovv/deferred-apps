@@ -1,4 +1,4 @@
-# An early warning, not a gate: all checks against the newest nixos-unstable
+# An early warning, not a gate: all checks and VM tests against the newest nixos-unstable
 # and stable nixpkgs, before Dependabot proposes them. A failure here means
 # that the next nixpkgs update needs work; the pinned versions are unaffected.
 
@@ -17,11 +17,13 @@ concurrency:
 
 jobs:
   checks:
-    name: Checks (newest ${{ matrix.nixpkgs }})
+    name: ${{ matrix.test || 'Checks' }} (newest ${{ matrix.nixpkgs }})
     strategy:
       fail-fast: false
       matrix:
         nixpkgs: [unstable, stable]
+        # Empty: nix flake check
+        test: ["", first-launch, system-fetch, updates, deferred-paths, keep-compressed]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -30,8 +32,14 @@ jobs:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - env:
+          TEST: ${{ matrix.test }}
           LOCK: ${{ matrix.nixpkgs == 'stable' && '.github/nixpkgs-stable/flake.lock' || 'flake.lock' }}
         run: |
           branch=$(jq -er '.nodes.nixpkgs.original.ref' "$LOCK")
-          nix flake check --print-build-logs --no-write-lock-file \
+          if [ -n "$TEST" ]; then
+            command=(nix build --no-link ".#vmTests.$TEST")
+          else
+            command=(nix flake check)
+          fi
+          "${command[@]}" --print-build-logs --no-write-lock-file \
             --override-input nixpkgs "github:NixOS/nixpkgs/$branch"
