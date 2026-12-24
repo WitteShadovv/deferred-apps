@@ -1057,7 +1057,7 @@ in
         XDG_DATA_DIRS="$PWD/empty" menu error not-searched "$HOME/.nix-profile/share"
 
         # A copy of the user comes first
-        for line in NoDisplay=true Hidden=true TryExec=/no/such/program "OnlyShowIn=KDE;" \
+        for line in NoDisplay=true Hidden=true NoDisplay=1 Hidden=1 TryExec=/no/such/program "OnlyShowIn=KDE;" \
           "NotShowIn=XFCE;GNOME;"; do
           entry "$user" "Exec=$launcher %U" "$line"
           menu error hidden "$user"
@@ -1072,6 +1072,15 @@ in
         # An old copy, whose launcher is gone
         entry "$user" "Exec=/no/such/libexec/deferred-alpha %U"
         menu error hidden "its program does not exist"
+        # Desktops leave out an entry with an open quote
+        entry "$user" "Exec=$launcher it's"
+        menu error hidden "quotes"
+        # The command for the terminal is a link to the launcher
+        mkdir bin
+        ln -s "$launcher" bin/alpha-command
+        entry "$user" "Exec=alpha-command %U"
+        PATH="$PWD/bin:$PATH" menu ok visible "$user"
+        menu error replaced "its program does not exist"
         entry "$user" "Exec=$BASH"
         menu warning replaced "The menu starts that one"
         entry "$user" "Exec=$BASH" NoDisplay=true
@@ -1154,7 +1163,9 @@ in
         exec {lock}> "$XDG_RUNTIME_DIR/deferred-apps/alpha.lock"
         flock "$lock"
         start "Result: unfinished" ok downloading
+        start "Result: asking" ok asking "waits for your answer"
         exec {lock}>&-
+        start "Result: asking" warning asking "was stopped"
         start "Result: stopped" warning stopped
         start "Result: declined" ok declined
         start "Result: started" ok started "did not fail"
@@ -1164,6 +1175,12 @@ in
         run doctor alpha
         expect 0
         ! grep -q evil stdout || fail "printed the content of the log"
+
+        # The disk was full, also for the log
+        : > "$log"
+        run doctor alpha
+        expect 0
+        grep -q "^warning *last-start: alpha: .*The disk may be full" stdout || fail "empty log"
 
         # Downloaded in the meantime: only a problem with the app itself is left
         echo "${installedAlpha}" > "$VALID"

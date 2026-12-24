@@ -1439,6 +1439,27 @@ def entry_file(directory, desktop_id):
     return None
 
 
+def exec_words(entry):
+    """The command of a menu entry, or None if its quotes are damaged."""
+    try:
+        return shlex.split(entry.get("Exec", ""))
+    except ValueError:
+        return None
+
+
+def starts_launcher(entry, app, session):
+    # flatnix adds "-desktop"
+    launcher = re.escape(f"deferred-{app.name}") + "(-desktop)?"
+    if re.search(f"/libexec/{launcher}" + r'(["\s]|$)', entry.get("Exec", "")):
+        return True
+    # The command for the terminal is a link to the launcher
+    words = exec_words(entry)
+    program = words and shutil.which(words[0], path=session.path)
+    return bool(
+        program and re.fullmatch(launcher, os.path.basename(os.path.realpath(program)))
+    )
+
+
 def why_not_shown(entry, session):
     """Why the desktop leaves out this menu entry, or None if it shows it."""
 
@@ -1446,18 +1467,17 @@ def why_not_shown(entry, session):
         return [name for name in entry.get(key, "").split(";") if name]
 
     for key in ("Hidden", "NoDisplay"):
-        if entry.get(key) == "true":
-            return f"it has {key}=true"
+        if entry.get(key) in ("true", "1"):
+            return f"it has {key}={entry[key]}"
     if entry.get("Type") != "Application":
         return "it is damaged or not the entry of an app"
     program = entry.get("TryExec")
     if program and not shutil.which(program, path=session.path):
         return f"its TryExec program does not exist: {program}"
     # GNOME also leaves out an entry whose program is gone, for example an old copy
-    try:
-        words = shlex.split(entry.get("Exec", ""))
-    except ValueError:
-        words = []
+    words = exec_words(entry)
+    if words is None:
+        return "the quotes in its Exec line are damaged"
     if words and not shutil.which(words[0], path=session.path):
         return f"its program does not exist: {words[0]}"
     ours = set(session.desktops or [])
@@ -1513,9 +1533,7 @@ def check_menu(app, paths, session, add):
 
     entry = read_menu_entry(found) or {}
     reason = why_not_shown(entry, session)
-    # flatnix adds "-desktop"
-    launcher = re.escape(f"/libexec/deferred-{app.name}") + r"(-desktop)?"
-    is_launcher = re.search(launcher + r'(["\s]|$)', entry.get("Exec", ""))
+    is_launcher = starts_launcher(entry, app, session)
     if is_launcher and reason:
         report("error", "hidden", f"the desktop hides the menu entry {found}: {reason}")
     elif is_launcher:
@@ -1564,12 +1582,19 @@ def check_last_start(app, downloaded, add):
     except OSError as error:
         report("warning", None, f"cannot read {path}: {error.strerror}")
         return
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(date))
+    if not line and not downloaded:
+        report(
+            "warning",
+            "empty-log",
+            f"the launcher could not write its log on {when}. The disk may be full",
+        )
+        return
     match = RESULT_RE.fullmatch(line)
     if not match:
         report("ok", None, f"this log does not say how the start ended: {path}")
         return
     result, reason = match.groups()
-    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(date))
     if result in ("failed", "update-failed"):
         code = reason or "other"
         text = {**START_FAILURES, **DOWNLOAD_FAILURES}.get(code, code)
@@ -1591,6 +1616,15 @@ def check_last_start(app, downloaded, add):
                 "warning",
                 result,
                 f"the download that began on {when} was cut off. Details: {path}",
+            )
+    elif result == "asking" and not downloaded:
+        if is_locked(app):
+            report("ok", result, "the launcher waits for your answer: download it?")
+        else:
+            report(
+                "warning",
+                result,
+                f"the launcher was stopped on {when}, while it asked whether to download it",
             )
     elif result == "declined":
         report("ok", result, f"you did not want to download it on {when}")
