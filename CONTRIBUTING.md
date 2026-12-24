@@ -158,10 +158,10 @@ A release candidate works the same way, with a version such as `0.4.0-rc.1`; it 
 
 ### Version edits by hand
 
-`git grep -nF v0.3.0`, with the version of the last release, finds most of these places. All of them except `README.md` count for the hash, so edit them before you prepare the release:
+`git grep -nF v0.3.0`, with the version of the last release, finds most of these places. All of them except `README.md` count for the hash, so edit them before you prepare the release. `just lint` fails if the flake examples pin different versions:
 
 - `README.md`: the version in the flake examples (the script only updates the `fetchTarball` ones), and the notes on which version has what
-- `docs/`: the same notes, "not released yet", and the version in the flakes of `home-manager.md`. In `docs/images/`, edit the light pictures and run `make-dark.sh`.
+- `docs/`: the same notes, "not released yet", and the version in the flakes of `home-manager.md` and in the command in `faq-and-trust.md`. In `docs/images/`, edit the light pictures and run `make-dark.sh`.
 - `templates/`: the version in `README.md` and in each `flake.nix`, and the comments in `deferred-apps.nix`, which must stay the same file in all templates
 - `examples/`: the comments about versions, and the options that only the new release has
 - `flake.nix`: the welcome texts of the templates
