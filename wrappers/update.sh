@@ -190,8 +190,10 @@ announce_old_version() {
 # Start the old version if an update is missing. Returns if the launch has to wait
 # for the update.
 start_old_version() {
-  local _deferred_status="is downloading. It opens next time." _deferred_download=1
+  local _deferred_status="is downloading. It opens next time." _deferred_download=1 _deferred_metered=""
   may_start_old_version || return 0
+  # Can take seconds, so without the lock: another click would not know what goes on
+  ! is_metered || _deferred_metered=1
   if [ -n "$_deferred_LAST_FAILURE" ]; then
     _deferred_status="is downloading again. The last attempt failed: $_deferred_LAST_FAILURE"
   fi
@@ -208,7 +210,7 @@ start_old_version() {
   elif [ "$_deferred_OFFLINE" = "1" ]; then
     _deferred_download=""
     _deferred_status="is not downloaded: offline mode is on."
-  elif is_metered; then
+  elif [ -n "$_deferred_metered" ]; then
     # Asking would hold up the start, and nobody may pay for this without knowing
     _deferred_download=""
     _deferred_status="is not downloaded: this connection is metered."
@@ -216,6 +218,7 @@ start_old_version() {
     name_download
   fi
 
+  [ -n "$_deferred_download" ] || release_lock
   if ! announce_old_version "$_deferred_status"; then
     release_lock
     return 0

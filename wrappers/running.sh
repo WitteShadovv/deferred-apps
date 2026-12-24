@@ -27,7 +27,6 @@
 _deferred_DOWNLOAD_ID=""  # PID and start time, while this process is in the file
 _deferred_ENDING=""       # end_download is running
 _deferred_STOPPED_BEFORE="" # what <name>.stopped said when this launch began
-_deferred_WAS_STOPPED=""  # the user stopped the download that this launch waited for
 
 # Result: _deferred_PROCESS_START, in clock ticks since the computer was started
 process_start() {
@@ -45,10 +44,6 @@ process_start() {
 # Usage: note_download <kind>
 note_download() {
   local file="${_deferred_LOCK_FILE%.lock}.download" id
-  if [ -n "$_deferred_WAS_STOPPED" ]; then
-    say "deferred-apps: $_deferred_PNAME was not started: its download was stopped"
-    exit 1
-  fi
   [ -n "$_deferred_LOCK_FD" ] && process_start "$BASHPID" || return 0
   id="$BASHPID $_deferred_PROCESS_START"
   if (umask 077 && printf '%s\n' "$id $1" "${_deferred_OUT_PATHS[0]}" prepare >"$file.new" &&
@@ -202,22 +197,34 @@ lock_download() {
   # Without a lock, this launch has waited for nobody
   [ -n "$_deferred_LOCK_FD" ] || return 0
   read_stopped
-  [ "$_deferred_STOPPED_ID" = "$_deferred_STOPPED_BEFORE" ] || _deferred_WAS_STOPPED=1
+  # Also if the app is there: it can be stopped when the download has just ended
+  [ "$_deferred_STOPPED_ID" = "$_deferred_STOPPED_BEFORE" ] || exit_stopped
+}
+
+exit_stopped() {
+  say "deferred-apps: $_deferred_PNAME was not started: its download was stopped"
+  exit 1
 }
 
 wait_for_lock() {
-  local try
+  local try answered=""
   if is_plain_click "$@"; then
     for ((try = 0; try < 10; try++)); do
       if read_download; then
         # Another version, from before or after a rebuild, is not what was clicked. And
         # what was stopped does not open.
-        [ "$_deferred_RUNNING_PATH" != "${_deferred_OUT_PATHS[0]}" ] || is_stopping || answer_click
+        if [ "$_deferred_RUNNING_PATH" = "${_deferred_OUT_PATHS[0]}" ] && ! is_stopping; then
+          answer_click
+          answered=1
+        fi
         break
       fi
       # The other launch has just started, or has just ended
       ! flock --wait 0.1 "$_deferred_LOCK_FD" || return 0
     done
+    # Also if the launcher was killed, but not Nix
+    [ -n "$answered" ] ||
+      notify normal "$_deferred_NOTIFICATION_TITLE" "Waiting for an earlier download to end..."
   fi
   say "deferred-apps: Waiting for another launch of $_deferred_PNAME that is downloading it"
   run_child flock "$_deferred_LOCK_FD" || true
@@ -236,20 +243,23 @@ leave_to_first() {
   if read_download && [[ $_deferred_RUNNING_KIND == @(open|ask) ]] &&
     [ "$_deferred_RUNNING_PATH" = "${_deferred_OUT_PATHS[0]}" ] &&
     [[ $_deferred_RUNNING_PHASE == @(download|opens|[0-9]*) ]] && ! is_stopping; then
+    # The download opens nothing, but another click waits for it and opens the app
+    read -r _ _ line <&"$fd" || true
+    [ "$_deferred_RUNNING_KIND" = "$line" ] || [ "$_deferred_RUNNING_KIND" = ask ] || exit_opened
     # It has the lock until it opens the app, asks if it should, or ends. If it asks,
     # this click is the answer.
-    try_lock || run_child flock --wait 10 "$_deferred_LOCK_FD" || true
+    try_lock || until run_child flock --wait 10 "$_deferred_LOCK_FD" || ! read_download; do :; done
     release_lock
     while IFS= read -r line <&"$fd"; do last="$line"; done
-    if [ "$last" = opens ]; then
-      say "deferred-apps: $_deferred_PNAME was just opened by another launch"
-      exit 0
-    elif is_stopping; then
-      say "deferred-apps: $_deferred_PNAME was not started: its download was stopped"
-      exit 1
-    fi
+    [ "$last" != opens ] || exit_opened
+    ! is_stopping || exit_stopped
   fi
   exec {fd}<&-
+}
+
+exit_opened() {
+  say "deferred-apps: $_deferred_PNAME was just opened by another launch"
+  exit 0
 }
 
 # Tell the user that the app is on its way, and exit. Only returns if no other launch
