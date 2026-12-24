@@ -806,7 +806,7 @@ in
       [ ! -e "$base.stopped" ] || fail "$1: told others that it was stopped"
       rm -f "$base.download"
     }
-    for line in "" "$victim" "$victim $start" "$victim $start other" "-$victim $start open" \
+    for line in "" "$victim" "$victim $start" "$victim $start others" "-$victim $start open" \
       "$victim $((start + 1)) open" "0 0 open" "-1 $start open" "$victim $start open x" $'\xff'; do
       printf '%s\n' "$line" > "$base.download"
       refused "$line"
@@ -825,10 +825,40 @@ in
     echo "$victim $start open" > "$base.download"
     refused "no lock"
 
-    # The real thing. The app does not have to be installed any more.
+    # The launcher has this lock while it becomes the app
     exec 8>> "$base.lock"
     flock 8
     echo "$victim $start open" > "$base.download"
+    exec 7< "$base.download"
+    flock 7
+    run stop alpha
+    expect 1
+    grep -q "another program is using the state" stderr || fail "should say why"
+    refused_quietly() {
+      kill -0 "$victim" || fail "stopped the app"
+      [ ! -e "$base.stopped" ] || fail "told others that it was stopped"
+    }
+    refused_quietly
+    # It gets the lock too late
+    deferred-apps stop alpha > stdout 2> stderr 7<&- 8>&- &
+    command=$!
+    has_opened() {
+      local file
+      for file in /proc/"$command"/fd/*; do
+        [ ! "$file" -ef "$base.download" ] || return 0
+      done
+      return 1
+    }
+    for _ in $(seq 600); do ! has_opened || break; sleep 0.05; done
+    has_opened || fail "should wait for the lock"
+    rm "$base.download"
+    exec 7<&-
+    wait "$command" || fail "exit status $?"
+    grep -qx "alpha: no launcher is downloading it" stdout || fail "believed an old file"
+    refused_quietly
+
+    # The real thing. The app does not have to be installed any more.
+    echo "$victim $start other" > "$base.download"
     mv "$base.download" "''${base%alpha}removed.download"
     exec 9>> "''${base%alpha}removed.lock"
     flock 9
