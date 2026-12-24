@@ -227,9 +227,6 @@ let
     assert lib.assertMsg (unsupported == [ ])
       "deferred-apps: '${name}': flatnix's recipe mode does not support ${lib.concatStringsSep ", " unsupported}.";
     launcher.overrideAttrs (old: {
-      # lib.getName parses "deferred-2048-in-terminal" as "deferred"; flatnix
-      # looks packages up by that name
-      pname = launcherName name;
       # The launcher needs all outputs that flatnix wraps, not just the one with
       # the program: tell the deferred-apps command
       manifestJson = "${lib.removeSuffix "}" old.manifestJson},\"outPaths\":${builtins.toJSON recipe.appPaths}}";

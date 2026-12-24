@@ -678,6 +678,11 @@ let
       pkgDrvPath = builtins.unsafeDiscardStringContext package.drvPath;
       pkgOutPath = builtins.unsafeDiscardStringContext (lib.getBin package).outPath;
 
+      # "" if it is unknown. An app by name has none: what a launch looks up can
+      # differ from the package here.
+      pkgVersion =
+        if hasPackage then builtins.unsafeDiscardStringContext (toString (lib.getVersion package)) else "";
+
       # ===========================================================================
       # Pname Mode: Lookup by attribute name
       # ===========================================================================
@@ -872,7 +877,7 @@ let
             UPDATES = updates;
           }
           // lib.optionalAttrs updatesInBackground {
-            VERSION = builtins.unsafeDiscardStringContext (lib.getVersion package);
+            VERSION = pkgVersion;
             UPDATES_MAX_AGE = toString (durationToHours "updatesMaxAge" updatesMaxAge * 3600);
           }
         else
@@ -942,10 +947,18 @@ let
       "deferred-apps: Package '${validatedPname}' is unfree. Set 'allowUnfree = true' to enable it (uses --impure).";
     assert lib.assertMsg (!createTerminalCommand || !lib.hasInfix "/" finalExe)
       "deferred-apps: The executable '${finalExe}' of '${validatedPname}' contains '/', so it cannot be a terminal command. Set 'exe' to a plain name or 'createTerminalCommand = false'.";
-    runCommand "deferred-${validatedPname}"
+    # The version makes an update visible to tools that compare two systems
+    runCommand
+      "deferred-${validatedPname}${
+        lib.optionalString (pkgVersion != "") "-${lib.strings.sanitizeDerivationName pkgVersion}"
+      }"
       (
         (lib.optionalAttrs (!cliOnlyBool) { inherit desktopItem; })
         // {
+          # Without this, lib.getName guesses where the version starts and is wrong
+          # for "v1.2" and "2048-in-terminal"
+          pname = "deferred-${validatedPname}";
+          version = pkgVersion;
           inherit
             validatedPname
             wrapperScript

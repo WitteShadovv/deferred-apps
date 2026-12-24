@@ -78,7 +78,9 @@ let
   # ===========================================================================
   # Recipe mode off: say what will go wrong
   # ===========================================================================
-  isWrapped = l: lib.any (p: p.name == launcherName l.name && p.flatnixWrapped or false) installed;
+  isWrapped =
+    l:
+    lib.any (p: p.flatnixWrapped or false && (p.unwrapped.deferred.name or null) == l.name) installed;
   # flatnix wraps launchers with a desktop entry. Inside the sandbox they have
   # no access to Nix, so the download fails.
   broken = lib.filter (l: !l.cli && isWrapped l) considered;
