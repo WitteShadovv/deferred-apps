@@ -652,7 +652,11 @@ let
     ) (lib.filterAttrs (_: app: app.keepFor != null) finalApps)
   );
 
+  # A user can have both modules, and the units of Home Manager would hide those of NixOS
+  expireSuffix = if target == "home-manager" then "-home" else "";
+  expireUnit = "deferred-apps-keep-for${expireSuffix}";
   expireScript = mkExpireScript {
+    record = "keep-for${expireSuffix}";
     links = expiringLinks;
     dataHome =
       if target == "home-manager" && options ? xdg.dataHome && config.xdg.enable then
@@ -1286,14 +1290,14 @@ in
             };
 
             systemd.user = lib.mkIf (expiringLinks != [ ]) {
-              services.deferred-apps-keep-for = {
+              services.${expireUnit} = {
                 description = expireDescription;
                 serviceConfig = {
                   Type = "oneshot";
                   ExecStart = expireScript;
                 };
               };
-              timers.deferred-apps-keep-for = {
+              timers.${expireUnit} = {
                 description = expireDescription;
                 wantedBy = [ "timers.target" ];
                 timerConfig = expireTimes;
@@ -1326,14 +1330,14 @@ in
           }
           // lib.optionalAttrs (options ? systemd.user.timers) {
             systemd.user = lib.mkIf (expiringLinks != [ ]) {
-              services.deferred-apps-keep-for = {
+              services.${expireUnit} = {
                 Unit.Description = expireDescription;
                 Service = {
                   Type = "oneshot";
                   ExecStart = "${expireScript}";
                 };
               };
-              timers.deferred-apps-keep-for = {
+              timers.${expireUnit} = {
                 Unit.Description = expireDescription;
                 Timer = expireTimes;
                 Install.WantedBy = [ "timers.target" ];

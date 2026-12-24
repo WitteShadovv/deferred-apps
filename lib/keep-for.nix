@@ -5,8 +5,9 @@
 # the limit of their app. The next garbage collection then frees the package.
 #
 # Without keepFor, launchers do not renew the date. So the time of a link starts when
-# this script sees it for the first time: `keep-for` next to the directory of the links
-# lists the names that it looked after in the last run.
+# this script sees it for the first time: a file next to the directory of the links lists
+# the names that it looked after in the last run. The NixOS and the Home Manager module
+# each have a file and a timer of their own, because a user can have both.
 #
 # Why this is no systemd-tmpfiles rule, which would look like the obvious way:
 #   - An age for a directory applies to everything in it, but apps can have
@@ -19,10 +20,12 @@
 {
   # Script that removes the links that are too old.
   #
+  # record: name of the file with the names
   # links: list of { name = "<file name>"; hours = <limit>; }
   # dataHome: XDG_DATA_HOME if it is known at evaluation, otherwise null
   mkExpireScript =
     {
+      record,
       links,
       dataHome ? null,
     }:
@@ -46,8 +49,8 @@
     pkgs.writeShellScript "deferred-apps-keep-for" ''
       cd -- ${dir}/deferred-apps/gcroots 2>/dev/null || exit 0
       declare -A known
-      if [ -f ../keep-for ]; then
-        while IFS= read -r name; do known["name $name"]=1; done < ../keep-for
+      if [ -f ../${record} ]; then
+        while IFS= read -r name; do known["name $name"]=1; done < ../${record}
       fi
       names=(${lib.escapeShellArgs (map (link: link.name) links)})
       for name in "''${names[@]}"; do
@@ -55,7 +58,7 @@
           ${pkgs.coreutils}/bin/touch --no-dereference -- "$name" || exit
         fi
       done
-      printf '%s\n' "''${names[@]}" > ../keep-for
+      printf '%s\n' "''${names[@]}" > ../${record}
       # Only links into the Nix store with the names of these apps. -mmin is the age
       # of the link itself: find does not follow links.
       exec ${pkgs.findutils}/bin/find . -maxdepth 1 -type l -lname ${lib.escapeShellArg "${builtins.storeDir}/*"} \

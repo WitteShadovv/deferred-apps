@@ -45,7 +45,7 @@ The project collects no data: the only network traffic comes from the Nix comman
 - the messages of the last download of each app that you started without a terminal, in `~/.local/state/deferred-apps`
 - empty lock files in `~/.local/share/deferred-apps/locks`, but only if the session has no `XDG_RUNTIME_DIR`
 - only with `updates = "background"` (v0.4.0), the versions an app was started in before, and since when an update is missing, in `~/.local/state/deferred-apps/updates`
-- only with `keepFor` (v0.4.0), the names of the apps that its timer looks after, in `~/.local/share/deferred-apps/keep-for`
+- only with `keepFor` (v0.4.0), the names of the apps that its timer looks after, in `~/.local/share/deferred-apps/keep-for` or, with Home Manager, `keep-for-home`
 - with `home-manager.useUserPackages`, a link to the list of your deferred apps, `~/.local/share/deferred-apps/apps.d`. Home Manager makes it and removes it again.
 
 The app runs with your full user rights, like any app installed with Nix. **Deferring adds no sandbox.** An experimental option of v0.4.0 starts the apps in the sandbox of [flatnix](flatnix.md).

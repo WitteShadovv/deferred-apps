@@ -272,13 +272,18 @@ in
           };
         };
       };
-      timer = eval.config.systemd.user.timers.deferred-apps-keep-for;
-      service = eval.config.systemd.user.services.deferred-apps-keep-for;
+      timer = eval.config.systemd.user.timers.deferred-apps-keep-for-home;
+      service = eval.config.systemd.user.services.deferred-apps-keep-for-home;
     in
     assert timer.Install.WantedBy == [ "timers.target" ];
+    # The NixOS module has units of this name, which would never run for this user
+    assert !(eval.config.systemd.user.services ? deferred-apps-keep-for);
     pkgs.runCommand "check-hm-real-profile" { } ''
       grep -q -- "-name hello -mmin +86400 " ${toString service.Service.ExecStart} ||
         { echo "FAIL: no rule for hello"; exit 1; }
+      # Nor may the two overwrite their lists of apps
+      grep -q -- "> ../keep-for-home$" ${toString service.Service.ExecStart} ||
+        { echo "FAIL: writes the list of the NixOS module"; exit 1; }
       cd ${eval.config.home.path}
       fail() { echo "FAIL: $1"; exit 1; }
       grep -qx 'Name=Cow' share/applications/cowsay.desktop || fail "desktop file not linked"

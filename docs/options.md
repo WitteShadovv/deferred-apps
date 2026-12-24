@@ -323,7 +323,7 @@ programs.deferredApps = {
 ```
 
 - It uses the same link as [`gcRoot`](#garbage-collection). Every launch sets the date of that link to now. There is no other record of when you use an app. `deferred-apps fetch` renews it too, and `deferred-apps status` shows how long an app is still protected.
-- A systemd user timer, `deferred-apps-keep-for`, looks once a day, and a few minutes after you log in. It removes links that are older than the limit. It only touches links into the Nix store with the names of your apps with `keepFor`, in that one directory.
+- A systemd user timer, `deferred-apps-keep-for` (with Home Manager `deferred-apps-keep-for-home`), looks once a day, and a few minutes after you log in. It removes links that are older than the limit. It only touches links into the Nix store with the names of your apps with `keepFor`, in that one directory.
 - When you turn `keepFor` on, the time starts at the first run of the timer, not at the date of an older link.
 - That does not free space by itself. The next garbage collection does, for example the one from `nix.gc.automatic`.
 - The time counts from the last *start*. An app that has been open for longer than that keeps running, but Nix may remove parts of it that it has not loaded yet.
@@ -433,5 +433,5 @@ These also get launcher entries. With v0.4.0, `cliOnly = true` leaves those out.
 |---|---|---|
 | Wrappers, `libnotify`, `preload` apps, the optional theme and command go to | `environment.systemPackages` | `home.packages` |
 | Also sets | `environment.pathsToLink` for applications, icons and `/share/deferred-apps` | links to the [manifests](cli.md#how-it-finds-apps) below `xdg.dataFile`, only with `home-manager.useUserPackages` |
-| With `keepFor` (v0.4.0) | the systemd user timer and service `deferred-apps-keep-for`, for all users | the same, for you |
+| With `keepFor` (v0.4.0) | the systemd user timer and service `deferred-apps-keep-for`, for all users | `deferred-apps-keep-for-home`, for you |
 | `GTK_ICON_THEME` (v0.3.0 only, with `iconTheme.enable`) | in `environment.variables` | in `home.sessionVariables` |
