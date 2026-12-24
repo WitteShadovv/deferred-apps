@@ -92,6 +92,7 @@ ask_to_open() {
         notify normal "Download finished: {app}" "Start it again when you need it."
       fi
       say "deferred-apps: $_deferred_PNAME is downloaded, but was not opened"
+      record_result "not-opened"
       exit 1
       ;;
     failed)

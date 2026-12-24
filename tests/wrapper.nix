@@ -1350,6 +1350,30 @@ in
   '';
 
   # Stopped halfway: the next launch starts again
+  # For `deferred-apps doctor`: the first line of the log
+  wrapper-update-result = mkUpdateCheck "wrapper-update-result" { } ''
+    result() {
+      [ "$(head -n 1 "$LOGS/fake.log" | sed 's/ *$//')" = "Result: $1" ] || fail "result should be: $1"
+    }
+    export FAKE_FAIL=1 FAKE_ERROR="error: writing to file: No space left on device"
+    launch
+    started fake-out
+    settle
+    result "update-failed disk-full"
+    # The old version starts, and the update is still missing
+    DEFERRED_APPS_OFFLINE=1 launch
+    started fake-out
+    result "update-failed disk-full"
+    unset FAKE_FAIL FAKE_ERROR
+    launch
+    started fake-out
+    settle
+    result "update-downloaded"
+    launch
+    started fake-new
+    result started
+  '';
+
   wrapper-update-stopped = mkUpdateCheck "wrapper-update-stopped" { gcRoot = true; } ''
     FAKE_SLEEP=30 launch
     started fake-out
@@ -1860,6 +1884,70 @@ in
     touch flatpak-info
     FAKE_REFUSED=1 launch
     expect "it runs inside a sandbox"
+  '';
+
+  # The first line of the log says how the last start ended, for `deferred-apps doctor`
+  wrapper-result = mkRuntimeCheck "wrapper-result" (packageApp { }) ''
+    result() {
+      [ "$(head -n 1 "$LOGS/fake.log" | sed 's/ *$//')" = "Result: $1" ] || fail "result should be: $1"
+    }
+    export FAKE_FAIL=1
+    FAKE_ERROR="error: writing to file: No space left on device" launch
+    result "failed disk-full"
+    # Changing the result must not write into the lines after it
+    [ "$(sed -n 2p "$LOGS/fake.log" | wc -w)" -ge 5 ] || fail "the date is damaged"
+    grep -q "No space left on device" "$LOGS/fake.log" || fail "the messages are damaged"
+    # A failure in a terminal is on the screen, and the log stays as it is
+    launch_tty ""
+    result "failed disk-full"
+    unset FAKE_FAIL
+    FAKE_UNCACHED=1 launch
+    result "failed not-in-cache"
+    FAKE_REFUSED=1 launch
+    result "failed nix-refused"
+    DEFERRED_APPS_OFFLINE=1 launch
+    result "failed offline"
+
+    # A launch that works makes the failure outdated, with or without a download
+    launch
+    launched ""
+    result started
+    uninstall
+    FAKE_FAIL=1 launch
+    result "failed nix-error"
+    launch_tty ""
+    result started
+
+    # The app is there, but does not start
+    chmod -x "$STORE/fake-out/bin/fake"
+    launch
+    result "failed not-allowed"
+    chmod +x "$STORE/fake-out/bin/fake"
+    launch
+    result started
+    grep -q "Refused:" "$LOGS/fake.log" || fail "a start should only change the first line"
+    mv "$STORE/fake-out/bin/fake" "$STORE/fake-out/bin/other"
+    launch
+    result "failed no-executable"
+
+    # Stopped, and killed without a chance to say so
+    uninstall
+    for signal in TERM KILL; do
+      : > "$CALLS"
+      FAKE_SLEEP=30 ./wrapper > stdout 2> stderr &
+      wrapper=$!
+      for _ in $(seq 600); do called "--realise" && break; sleep 0.1; done
+      kill -"$signal" "$wrapper"
+      wait "$wrapper" || true
+      if [ "$signal" = TERM ]; then result stopped; else result unfinished; fi
+    done
+
+    # A log of an older launcher has no such line, and nothing may damage it
+    echo "Mon Jan  1 00:00:00 UTC 2024" > "$LOGS/fake.log"
+    install_fake "$STORE/fake-out"
+    launch
+    launched ""
+    [ "$(cat "$LOGS/fake.log")" = "Mon Jan  1 00:00:00 UTC 2024" ] || fail "changed an old log"
   '';
 
   # Nix ends every failed download with the same words as a cache miss. The reason
