@@ -644,6 +644,14 @@ in
     ${pkgs.util-linux}/bin/script -qec ./notifying /dev/null > out < /dev/null || fail "start in a terminal"
     notified "--urgency=low .*Starting Guiapp"
 
+    # A variable of the user with the name of one in the launcher
+    use
+    cp sandboxed plain
+    echo 'printf %s "''${urgency-}" > "$T/seen"' >> sandboxed
+    urgency=mine expect 'SANDBOXED<>' ./notifying
+    [ "$(cat seen)" = mine ] || fail "the app sees a variable of the launcher"
+    cat plain > sandboxed
+
     # The name in the menu, with characters that mean something in the text
     printf '%s\n' 'My \n <App> & Co' > name
     printf '%s\n' "DISPLAY_NAME='$(cat name)'" "NOTIFICATION_BODY='{app}'" > names

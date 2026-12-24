@@ -163,14 +163,17 @@ takes_one_argument() {
 }
 
 main() {
-  local launch program arg urgency=low
+  local launch program arg
   local -a words
 
   if ! is_available; then
     may_download
     # GNOME shows no popup for low urgency
-    [ -t 2 ] || urgency=normal
-    notify "$urgency" "$NOTIFICATION_TITLE" "$NOTIFICATION_BODY" >/dev/null 2>&1 &
+    if [ -t 2 ]; then
+      notify low "$NOTIFICATION_TITLE" "$NOTIFICATION_BODY" >/dev/null 2>&1 &
+    else
+      notify normal "$NOTIFICATION_TITLE" "$NOTIFICATION_BODY" >/dev/null 2>&1 &
+    fi
     fetch || die "Could not download {app}."
   fi
 
