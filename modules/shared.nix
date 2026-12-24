@@ -570,7 +570,9 @@ let
         })
         (
           lib.filter (output: package.${output}.outPath != (lib.getBin package).outPath) (
-            launchers.${name}.deferredFlatnixRecipe.appOutputs or [ ]
+            lib.optionals (
+              launchers.${name} ? deferredFlatnixRecipe
+            ) launchers.${name}.deferredFlatnixRecipe.appOutputs
           )
         );
 
