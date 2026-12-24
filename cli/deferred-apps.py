@@ -1308,11 +1308,13 @@ def signal_download(name):
         if process_start(pid) != start:
             os.close(process)
             return None
-        try:
-            # Launches that wait for this download must not start it again
+        # Launches that wait for this download must not start it again. On a full disk
+        # they do, but this one can still be stopped.
+        with contextlib.suppress(OSError):
             with open(f"{base}.stopped.new", "w") as stopped:
                 stopped.write(f"{match[1]}\n")
             os.replace(f"{base}.stopped.new", f"{base}.stopped")
+        try:
             signal.pidfd_send_signal(process, signal.SIGTERM)
             # A suspended launcher only ends once it goes on
             with contextlib.suppress(ProcessLookupError):

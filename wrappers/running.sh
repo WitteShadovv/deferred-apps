@@ -182,10 +182,12 @@ is_plain_click() {
 
 # Is this launch sure to end with a window? The entry in the menu is there to open one,
 # also with a file or a link. A command can get anything, such as --version, or a file
-# that it only converts.
+# that it only converts. Without the arguments of the entry, it may only print a help
+# text. Over SSH, there is no display for a window.
 opens_window() {
   local rest="$*"
-  [ $# != 0 ] && [ "$rest" != "$_deferred_MENU_ARGS" ] || return 0
+  [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] || return 1
+  [ "$rest" != "$_deferred_MENU_ARGS" ] || return 0
   [[ $0 == */libexec/deferred-* ]] || return 1
   rest="${rest#"$_deferred_MENU_ARGS"}"
   [[ " $rest" != *" -"* ]]
@@ -197,6 +199,8 @@ opens_window() {
 # Usage: lock_download <arguments of the app>...
 lock_download() {
   try_lock || wait_for_lock "$@"
+  # Without a lock, this launch has waited for nobody
+  [ -n "$_deferred_LOCK_FD" ] || return 0
   read_stopped
   [ "$_deferred_STOPPED_ID" = "$_deferred_STOPPED_BEFORE" ] || _deferred_WAS_STOPPED=1
 }
@@ -229,10 +233,11 @@ leave_to_first() {
   # The file stays readable here after the other launch has removed it
   is_plain_click "$@" && find_lock_file &&
     { exec {fd}<"${_deferred_LOCK_FILE%.lock}.download"; } 2>/dev/null || return 0
-  if read_download && [ "$_deferred_RUNNING_KIND" = open ] &&
+  if read_download && [[ $_deferred_RUNNING_KIND == @(open|ask) ]] &&
     [ "$_deferred_RUNNING_PATH" = "${_deferred_OUT_PATHS[0]}" ] &&
     [[ $_deferred_RUNNING_PHASE == @(download|opens|[0-9]*) ]] && ! is_stopping; then
-    # It has the lock until it opens the app or ends
+    # It has the lock until it opens the app, asks if it should, or ends. If it asks,
+    # this click is the answer.
     try_lock || run_child flock --wait 10 "$_deferred_LOCK_FD" || true
     release_lock
     while IFS= read -r line <&"$fd"; do last="$line"; done

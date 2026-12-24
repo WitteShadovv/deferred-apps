@@ -401,6 +401,7 @@ let
   # reached 42% and goes on when the test calls `go`.
   clickHarness = ''
     unset FAKE_SLEEP
+    export WAYLAND_DISPLAY=wayland-0
     mkdir -p libexec
     ln -sfn ../wrapper libexec/deferred-fake
     DOWNLOAD="$XDG_RUNTIME_DIR/deferred-apps/fake.download"
@@ -453,6 +454,62 @@ let
         id=$(sed -n 's/^notify \([0-9]*\) .*actions=stop.*/\1/p' "$NOTIFICATIONS" | tail -n 1)
       }
       answers() { grep -c "actions=stop" "$NOTIFICATIONS" || true; }
+      ${script}
+    '';
+
+  # The app is there, but the first launch has not opened it yet
+  mkFinishingCheck =
+    name: args: script:
+    mkClickCheck name args ''
+      start_server
+      ${lib.optionalString (args ? openAfterDownload) "long_after 45"}
+      {
+        echo "#!$BASH"
+        echo 'case "$*" in *"is ready"*) touch finishing; while [ -e slow ]; do sleep 0.05; done ;; esac'
+        echo 'exec ${pkgs.libnotify}/bin/notify-send "$@"'
+      } > fakes/notify-send
+      chmod +x fakes/notify-send
+      finish_first() {
+        uninstall
+        rm -f finishing
+        touch slow
+        start_first
+        sleep "''${1:-0}"
+        go
+        eventually test -e finishing
+      }
+      click_in_background() {
+        ./libexec/deferred-fake "$@" > stdout-second 2> stderr-second < /dev/null &
+        second=$!
+      }
+
+      finish_first
+      click_in_background
+      sleep 0.5
+      rm slow
+      end_first
+      wait "$second" || fail "exit status $?"
+      [ "$(cat stdout-first)" = "launched: " ] || fail "first click"
+      [ ! -s stdout-second ] || fail "opened it twice"
+
+      # With a file, it is another start
+      finish_first
+      click_in_background file
+      wait "$second" || fail "exit status $?"
+      [ "$(cat stdout-second)" = "launched: file" ] || fail "should open the file"
+      rm slow
+      end_first
+
+      # The first launch does not get that far
+      finish_first
+      click_in_background
+      sleep 0.5
+      kill -KILL "$first"
+      rm slow
+      end_first
+      [ ! -s stdout-first ] || fail "this should test a launch that was killed"
+      wait "$second" || fail "exit status $?"
+      [ "$(cat stdout-second)" = "launched: " ] || fail "the click was lost"
       ${script}
     '';
 
@@ -1850,6 +1907,10 @@ in
     opened_by_click ./bin/fake --version
     opened_by_click ./bin/fake "a file"
     opened_by_click ./libexec/deferred-fake --quit
+    # Without a display, as over SSH
+    printf '#!%s\nunset WAYLAND_DISPLAY DISPLAY\nexec ./bin/fake\n' "$BASH" > ssh
+    chmod +x ssh
+    opened_by_click ./ssh
 
     # These open a window
     for arguments in "" "a file"; do
@@ -1990,6 +2051,15 @@ in
     [ "$(downloads)" = 1 ] || fail "downloads again"
     nothing_running
 
+    # The other launches cannot be told, for example because the disk is full
+    mkdir "''${DOWNLOAD%.download}.stopped.new"
+    start_first
+    ${cli} stop fake > stdout || fail "exit status $?"
+    grep -qx "fake: stopped" stdout || fail "should say so"
+    end_first
+    [ "$first_status" = 143 ] && [ ! -s stdout-first ] || fail "started, or exit status $first_status"
+    rmdir "''${DOWNLOAD%.download}.stopped.new"
+
     # The launcher was killed. Its download still has the lock.
     start_first
     kill -KILL "$first"
@@ -2085,56 +2155,31 @@ in
     nothing_running
   '';
 
-  # The app is there, but the first launch has not opened it yet
-  wrapper-click-finishing = mkClickCheck "wrapper-click-finishing" { } ''
-    start_server
-    {
-      echo "#!$BASH"
-      echo 'case "$*" in *"is ready"*) touch finishing; while [ -e slow ]; do sleep 0.05; done ;; esac'
-      echo 'exec ${pkgs.libnotify}/bin/notify-send "$@"'
-    } > fakes/notify-send
-    chmod +x fakes/notify-send
-    finish_first() {
-      uninstall
-      rm -f finishing
-      touch slow
-      start_first
-      go
-      eventually test -e finishing
-    }
-    click_in_background() {
-      ./libexec/deferred-fake "$@" > stdout-second 2> stderr-second < /dev/null &
-      second=$!
-    }
-
-    finish_first
-    click_in_background
-    sleep 0.5
-    rm slow
-    end_first
-    wait "$second" || fail "exit status $?"
-    [ "$(cat stdout-first)" = "launched: " ] || fail "first click"
-    [ ! -s stdout-second ] || fail "opened it twice"
-
-    # With a file, it is another start
-    finish_first
-    click_in_background file
-    wait "$second" || fail "exit status $?"
-    [ "$(cat stdout-second)" = "launched: file" ] || fail "should open the file"
-    rm slow
-    end_first
-
-    # The first launch does not get that far
-    finish_first
-    click_in_background
-    sleep 0.5
-    kill -KILL "$first"
-    rm slow
-    end_first
-    [ ! -s stdout-first ] || fail "this should test a launch that was killed"
-    wait "$second" || fail "exit status $?"
-    [ "$(cat stdout-second)" = "launched: " ] || fail "the click was lost"
+  # A launch that cannot have a lock knows nothing about others
+  wrapper-click-no-lock = mkRuntimeCheck "wrapper-click-no-lock" (packageApp { }) ''
+    mkdir "$XDG_RUNTIME_DIR/deferred-apps"
+    echo "1 2" > "$XDG_RUNTIME_DIR/deferred-apps/fake.stopped"
+    chmod 500 "$XDG_RUNTIME_DIR/deferred-apps"
+    launch file
+    chmod 700 "$XDG_RUNTIME_DIR/deferred-apps"
+    launched file
   '';
+
+  wrapper-click-finishing = mkFinishingCheck "wrapper-click-finishing" { } "";
+  wrapper-click-finishing-ask =
+    mkFinishingCheck "wrapper-click-finishing-ask" { openAfterDownload = "ask"; }
+      ''
+        # Now the first launch asks, and the click is the answer
+        long_after 0
+        finish_first 1.1
+        click_in_background
+        sleep 0.5
+        rm slow
+        end_first
+        [ "$first_status" = 0 ] && [ ! -s stdout-first ] || fail "both have started: $first_status"
+        wait "$second" || fail "exit status $?"
+        [ "$(cat stdout-second)" = "launched: " ] || fail "the click was lost"
+      '';
 
   # Ctrl+Z
   wrapper-click-suspended = mkClickCheck "wrapper-click-suspended" { } ''
@@ -2270,9 +2315,24 @@ in
         end_first
         wait "$waiting" || fail "exit status $?"
         [ "$(cat stdout-waiting)" = "launched: --name fake file" ] || fail "should open the file"
+
+        # The command alone may do something else than the entry
+        uninstall
+        mkdir bin
+        ln -s ../wrapper bin/fake
+        rm go
+        ./bin/fake > stdout-first 2> stderr-first < /dev/null &
+        first=$!
+        eventually grep -qsx 42 "$DOWNLOAD"
+        start_waiting ./libexec/deferred-fake --name fake
+        go
+        end_first
+        wait "$waiting" || fail "exit status $?"
+        [ "$(cat stdout-waiting)" = "launched: --name fake" ] || fail "the click was lost"
       '';
 
   wrapper-click-pname = mkRuntimeCheck "wrapper-click-pname" (pnameApp { }) ''
+    export WAYLAND_DISPLAY=wayland-0
     mkdir libexec
     ln -s ../wrapper libexec/deferred-hello
     { head -n 1 fakes/nix; echo '[[ $* == *--dry-run* ]] || until [ -e go ]; do sleep 0.05; done'; tail -n +2 fakes/nix; } > tmp-fake
