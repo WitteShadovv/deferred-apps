@@ -61,7 +61,8 @@ resolve() {
 }
 
 look_up_size() {
-  # Offline, Nix does not ask the binary caches
+  # Without a network, `resolve` had no size. The download only works if the network is
+  # back, and then the question and the check of the disk space need the size.
   if [ -n "$_deferred_RESOLVED_OFFLINE" ]; then
     resolve || true
   fi

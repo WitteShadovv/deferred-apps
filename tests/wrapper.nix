@@ -2276,6 +2276,25 @@ in
         [ "$(downloads)" = 0 ] || fail "downloaded without consent"
         FAKE_UNCACHED=1 launch_tty $'n\n'
         grep -q "Download hello (parts of it will be built on this computer)?" stdout || fail "should say that it is built"
+
+        # The network is away during the first lookup only
+        cat > away <<'FAKE'
+        if [ -e down ] && [[ $* != *--offline* ]]; then
+          rm down
+          FAKE_NO_EVAL=1
+        fi
+        FAKE
+        { head -n 1 fakes/nix; cat away; tail -n +2 fakes/nix; } > tmp-fake
+        cat tmp-fake > fakes/nix
+        touch down
+        launch_tty $'n\n'
+        [ ! -e down ] || fail "the network was not away"
+        grep -q "Download hello (8.1 MiB)?" stdout || fail "should look the size up again"
+        # It stays away
+        FAKE_NO_EVAL=1 launch_tty $'n\n'
+        grep -q "Download hello (size unknown)?" stdout || fail "should ask without a size"
+        [ "$(downloads)" = 0 ] || fail "downloaded without consent"
+
         launch_tty $'y\n'
         [ "$status" = 0 ] || fail "should start, got $status"
       '';
