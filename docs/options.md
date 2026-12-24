@@ -86,7 +86,7 @@ Use `packages` unless you have a reason not to.
 | Version | fixed at evaluation, from your lock file | whatever `flakeRef` points to when you launch |
 | Overlays | apply | do not apply |
 | Runs at launch | `nix-store -r`, only if the package is missing | `nix build`, to look the package up every time and to download it |
-| Time added when already downloaded | roughly 10 to 20 ms | 0.1 to 0.5 s, first run 1.7 and 3.9 s ([measured](measurements.md#launch-time) with `hello`); unfree packages about 1 s at every start, so better use `packages` for them |
+| Time added when already downloaded | roughly 5 ms; v0.4.0: 10 to 20 ms | 0.1 to 0.5 s, first run 1.7 and 3.9 s ([measured](measurements.md#launch-time) with `hello`); unfree packages about 1 s at every start, so better use `packages` for them |
 | Unfree packages | `nixpkgs.config.allowUnfree`, checked at evaluation | `programs.deferredApps.allowUnfree`, uses `--impure` |
 | Needs `nix-command` and `flakes` enabled at launch | no | with v0.3.0 |
 | Download notification | only when it downloads | only when it downloads or the lookup is slow; v0.3.0: every launch, unless `gcRoot` is on and the root exists |

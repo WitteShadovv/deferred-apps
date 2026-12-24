@@ -145,7 +145,7 @@ This is a small project with one maintainer. The automated tests check evaluatio
 
 1. **Rebuild.** Nix evaluates your packages as usual, but only builds a small wrapper for each: 51 to 58 KB for the three apps above. The wrapper stores the package's exact store path as plain text, so the package does not become a dependency of your system. Evaluation takes as much work as installing the apps normally.
 2. **First launch.** The wrapper runs `nix-store -r` on that path, which fetches it from your binary caches. If no cache has it, Nix builds it locally.
-3. **Later launches.** The wrapper checks that the path exists and starts the app. This added roughly 10 to 20 ms per launch on a busy machine.
+3. **Later launches.** The wrapper checks that the path exists and starts the app. With v0.4.0 this added roughly 10 to 20 ms per launch on a busy machine, and after it about 5 ms.
 
 The version is the one in your `flake.lock`, and overlays apply, because the wrapper is made from your own package. The app runs with your full user rights, like any installed app; deferring adds no sandbox. On NixOS or Home Manager with [flatnix](https://github.com/WitteShadovv/flatnix), an experimental option [starts deferred apps in its sandbox](docs/flatnix.md).
 
