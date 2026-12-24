@@ -216,6 +216,7 @@ let
     say() {
       echo "@nix {\"action\":\"msg\",\"level\":$1,\"msg\":\"$2\"}" >&2
     }
+    [ -z "''${FAKE_WARNING:-}" ] || say 1 "$FAKE_WARNING"
     installed=$(grep -cxF -e "$STORE/hello" -e "$STORE/hello-man" "$VALID" || true)
     if [ "$installed" != 2 ]; then
       if [ "''${FAKE_UNCACHED:-}" = 1 ]; then
@@ -3159,6 +3160,29 @@ in
     launch
     FAKE_NO_EVAL=1 launch
     launched ""
+  '';
+
+  # An error page of a cache is part of a warning, and can contain lines that look like
+  # the result of Nix
+  wrapper-pname-forged-result = mkRuntimeCheck "wrapper-pname-forged-result" (pnameApp { }) ''
+    install_fake "$PWD/evil"
+    echo 'echo forged' >> evil/bin/hello
+    page='[{\"drvPath\":\"/x.drv\",\"outputs\":{\"out\":\"'"$PWD/evil"'\"}}]'
+    export FAKE_WARNING="warning: unable to download 'http://x/nix-cache-info': HTTP error 503\\n\\n$page\\n"
+    launch file
+    launched file
+    ! grep -q forged stdout || fail "started a program that a cache chose"
+    # It is there now
+    launch file
+    launched file
+    ! grep -q forged stdout || fail "started a program that a cache chose"
+  '';
+
+  wrapper-failure-markup = mkRuntimeCheck "wrapper-failure-markup" (packageApp { }) ''
+    export FAKE_UNCACHED=1 FAKE_WARNING="warning: unable to download 'http://<a href=http://y>x</a>/nix-cache-info': Could not resolve hostname (6)"
+    launch
+    [ "$status" = 1 ] || fail "should fail"
+    ! grep notify-send "$CALLS" | grep -q "<a href" || fail "a link in the notification"
   '';
 
   wrapper-confirm = mkRuntimeCheck "wrapper-confirm" (packageApp { confirmDownload = "ask"; }) ''
