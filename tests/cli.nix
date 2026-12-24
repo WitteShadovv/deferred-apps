@@ -260,7 +260,7 @@ in
 
         run --help
         expect 0
-        for command in status size savings fetch clean rescue doctor; do
+        for command in status size savings fetch stop clean rescue doctor; do
           grep -q "$command" stdout || fail "$command is not in --help"
           deferred-apps "$command" --help > /dev/null
         done
@@ -774,6 +774,74 @@ in
   '';
 
   # Launchers in flatnix's recipe mode need several outputs
+  # Real launchers are in wrapper.nix. This is about what else can be in the files.
+  cli-stop = mkCliCheck "cli-stop" { packages = [ pkgs.util-linux ]; } ''
+    export XDG_RUNTIME_DIR="$PWD/session"
+    base="$XDG_RUNTIME_DIR/deferred-apps/alpha"
+    run stop alpha
+    expect 0
+    grep -qx "alpha: no launcher is downloading it" stdout || fail "nothing runs"
+    run stop --all
+    expect 0
+    grep -qx "No launcher is downloading anything." stdout || fail "nothing runs"
+    run stop
+    expect 2
+    run stop --all alpha
+    expect 2
+    run stop alpha nope
+    expect 3
+
+    mkdir -p "$XDG_RUNTIME_DIR/deferred-apps"
+    sleep 300 &
+    victim=$!
+    start=$(sed 's/.*) //' "/proc/$victim/stat" | cut -d ' ' -f 20)
+    exec 8>> "$base.lock"
+    flock 8
+    # Nothing here is the state of a running download
+    refused() {
+      run stop alpha
+      expect 0
+      grep -qx "alpha: no launcher is downloading it" stdout || fail "$1: believed it"
+      kill -0 "$victim" || fail "$1: hit a process"
+      [ ! -e "$base.stopped" ] || fail "$1: told others that it was stopped"
+      rm -f "$base.download"
+    }
+    for line in "" "$victim" "$victim $start" "$victim $start other" "-$victim $start open" \
+      "$victim $((start + 1)) open" "0 0 open" "-1 $start open" "$victim $start open x" $'\xff'; do
+      printf '%s\n' "$line" > "$base.download"
+      refused "$line"
+    done
+    echo "$victim $start open" > elsewhere
+    ln -s "$PWD/elsewhere" "$base.download"
+    refused "a link"
+    mkfifo "$base.download"
+    refused "a pipe"
+    mkdir "$base.download"
+    run stop alpha
+    expect 0
+    rmdir "$base.download"
+    # Nobody has the lock of the app
+    exec 8>&-
+    echo "$victim $start open" > "$base.download"
+    refused "no lock"
+
+    # The real thing. The app does not have to be installed any more.
+    exec 8>> "$base.lock"
+    flock 8
+    echo "$victim $start open" > "$base.download"
+    mv "$base.download" "''${base%alpha}removed.download"
+    exec 9>> "''${base%alpha}removed.lock"
+    flock 9
+    run stop removed
+    expect 0
+    grep -qx "removed: stopped" stdout || fail "should stop it"
+    status=0
+    wait "$victim" || status=$?
+    [ "$status" = 143 ] || fail "not stopped by SIGTERM: $status"
+    [ "$(cat "''${base%alpha}removed.stopped")" = "$victim $start" ] || fail "others do not know"
+    [ ! -s "$CALLS" ] || fail "should not need Nix"
+  '';
+
   cli-several-outputs =
     mkCliCheck "cli-several-outputs"
       {

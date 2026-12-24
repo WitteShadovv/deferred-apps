@@ -151,8 +151,9 @@ main() {
 
   find_package
   if ! is_present "${_deferred_OUT_PATHS[@]}"; then
-    take_lock
+    lock_download "$@"
     if ! is_present "${_deferred_OUT_PATHS[@]}"; then
+      note_download "${_deferred_OPEN_AFTER_DOWNLOAD/always/open}"
       open_log
       prepare_download
       fetch

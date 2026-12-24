@@ -25,7 +25,8 @@ _deferred_GC_ROOT_DIR="${_deferred_DATA_DIR:+$_deferred_DATA_DIR/gcroots}"
 
 _deferred_CHILD=""            # process to stop together with the wrapper
 _deferred_LOCK_FD=""          # open while this launch holds the lock of the app
-_deferred_LOCK_FILE=""        # with updates = "background", it names what is being downloaded
+_deferred_LOCK_FILE=""        # with updates = "background", it names what is being downloaded.
+                              # running.sh describes the files next to it
 _deferred_LOG_FILE=""         # set when messages are also written to a log
 _deferred_BAR_SHOWN=""        # the terminal shows a progress line without a newline
 _deferred_STORE_UNREACHABLE="" # the Nix store could not be asked
@@ -47,7 +48,6 @@ has_terminal() {
 # Does somebody look at that terminal? A desktop that was started from a text console
 # can pass the console on to its apps, but it covers it. Such an app has no controlling
 # terminal, or a console (/dev/tty1 to 63) although there is a desktop.
-# shellcheck disable=SC2329 # only used by open.sh and update.sh
 has_visible_terminal() {
   local line device
   { read -r line <"/proc/$$/stat"; } 2>/dev/null || return 1
@@ -228,12 +228,18 @@ stop_launch() {
   if [ -n "$_deferred_CHILD" ]; then
     kill -TERM "$_deferred_CHILD" 2>/dev/null || true
   fi
-  remove_temp_roots
+  clean_up
   say "deferred-apps: Stopped before $_deferred_PNAME was started"
   update_notification low "Stopped" "{app} was not started." --expire-time=2000
   # End the way the signal would have ended us
   trap - "$1"
   kill -s "$1" "$$"
+}
+
+# shellcheck disable=SC2329 # called by the traps at the end of this file
+clean_up() {
+  remove_temp_roots
+  end_download
 }
 
 # Bash only handles a signal once a foreground command has ended. So everything
@@ -253,6 +259,21 @@ run_child() {
 unlocked() {
   [ -z "$_deferred_LOCK_FD" ] || exec {_deferred_LOCK_FD}>&-
   exec "$@"
+}
+
+# Close the files that a process in the background got from the launcher, so that
+# nobody who reads from the app waits for it. Bash reads this script from 255.
+#
+# Usage: close_files <file descriptor to keep, or empty>
+close_files() {
+  local fd
+  for fd in /proc/self/fd/*; do
+    fd="${fd##*/}"
+    case "$fd" in
+      0 | 1 | 2 | 255 | "$1" | *[!0-9]*) ;;
+      *) exec {fd}>&- ;;
+    esac
+  done
 }
 
 # Turn the JSON log of Nix into lines that are easy to read for bash. They start
@@ -452,6 +473,7 @@ show_progress() {
     return 0
   fi
   _deferred_PERCENT="$1"
+  note_progress "$1"
   if has_terminal && [ "${TERM:-dumb}" != "dumb" ]; then
     printf '\r\033[K%s: %s%%' "$_deferred_PNAME" "$1" >&2
     _deferred_BAR_SHOWN=1
@@ -548,6 +570,7 @@ take_lock() {
 
 release_lock() {
   if [ -n "$_deferred_LOCK_FD" ]; then
+    end_download
     exec {_deferred_LOCK_FD}>&-
     _deferred_LOCK_FD=""
   fi
@@ -733,6 +756,7 @@ prepare_download() {
     check_free_space
   fi
   if [ -n "$_deferred_ask" ]; then
+    note_progress question
     ask_user
     SECONDS=0 # for ask_to_open: the time since the user did something
   fi
@@ -743,6 +767,7 @@ prepare_download() {
   else
     notify normal "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
   fi
+  note_progress download
 }
 _deferred_OVER_METERED="" # words for the question
 _deferred_DOWNLOAD_SIZE=""
@@ -1013,4 +1038,4 @@ $(selinux_hint)" "$_deferred_status"
 trap 'stop_launch HUP' HUP
 trap 'stop_launch INT' INT
 trap 'stop_launch TERM' TERM
-trap remove_temp_roots EXIT
+trap clean_up EXIT

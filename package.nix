@@ -798,6 +798,31 @@ let
         else
           sourceExecArgs;
 
+      # What the wrapper gets from a click on the entry without a file to open, such as
+      # "--name firefox". "" also if a value is not known here (%i, %c, %k) or quoted.
+      menuArgs =
+        let
+          words = lib.filter (
+            word:
+            !lib.elem word [
+              ""
+              "%f"
+              "%F"
+              "%u"
+              "%U"
+            ]
+          ) (lib.splitString " " desktopExecArgs);
+          isUnclear =
+            word:
+            lib.any (char: lib.hasInfix char word) [
+              "%"
+              "\""
+              "'"
+              "\\"
+            ];
+        in
+        if cliOnlyBool || lib.any isUnclear words then "" else lib.concatStringsSep " " words;
+
       sourceActions = lib.filterAttrs (_: action: action != null) (
         lib.genAttrs (sourceList "Actions") (
           id:
@@ -906,6 +931,7 @@ let
         CONFIRM_DOWNLOAD = confirmDownload;
         MIN_FREE_SPACE_MB = toString minFreeSpaceMb;
         OPEN_AFTER_DOWNLOAD = if asksToOpen then "ask" else "always";
+        MENU_ARGS = menuArgs;
       }
       // lib.optionalAttrs asksToOpen {
         OPEN_AFTER_DOWNLOAD_THRESHOLD = toString openAfterDownloadThreshold;
@@ -942,6 +968,7 @@ let
               lib.mapAttrsToList (name: toShellAssignment "_deferred_${name}") wrapperConfig
               ++ [ ''_deferred_ICON="@icon@"'' ]
             ))
+            (builtins.readFile ./wrappers/running.sh)
             (builtins.readFile ./wrappers/common.sh)
           ]
           ++ lib.optional asksToOpen (builtins.readFile ./wrappers/open.sh)

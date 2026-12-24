@@ -88,8 +88,9 @@ main() {
   if ! is_present "$_deferred_OUT_PATH"; then
     # Only returns if the launch has to wait for the download
     [ "$_deferred_UPDATES" != "background" ] || start_old_version "$@"
-    take_lock
+    lock_download "$@"
     if ! is_present "$_deferred_OUT_PATH"; then
+      note_download "${_deferred_OPEN_AFTER_DOWNLOAD/always/open}"
       [ "$_deferred_UPDATES" != "background" ] || name_download
       open_log
       prepare_download

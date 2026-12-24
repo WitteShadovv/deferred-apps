@@ -1,0 +1,260 @@
+# shellcheck shell=bash
+#
+# What others can know about a running download: a second click on the same app, and
+# `deferred-apps stop`.
+#
+# Files next to the lock of the app, <name>.lock:
+#   <name>.download   exists while a launch downloads the app and has the lock:
+#                       <PID> <start time of that process> <kind>
+#                       <store path>
+#                     After that, a line for each change. The last one counts:
+#                       prepare | question | download | <percent>
+#                     or, any number of times:
+#                       opener <PID> <start time> <kind>
+#                     The kind says what happens at the end: "open", "ask" (see
+#                     open.sh), or "update" if this process opens nothing (update.sh).
+#                     An opener is a launch that waits for an "update" to open the app.
+#   <name>.stopped    <PID> <start time> of the last download that the user stopped
+#   <name>.notice     PID of the process that shows the newest answer to a click
+#
+# Whoever sends the signal has <name>.download locked meanwhile, and the launcher
+# needs the same lock to remove the file. So the signal cannot hit the app, which
+# keeps the PID and the start time of its launcher.
+
+_deferred_DOWNLOAD_ID=""  # PID and start time, while this process is in the file
+_deferred_WAS_STOPPED=""  # the user stopped the download that this launch waited for
+
+# Result: _deferred_PROCESS_START, in clock ticks since the computer was started
+process_start() {
+  local line=""
+  local -a fields
+  { IFS= read -r line <"/proc/$1/stat"; } 2>/dev/null || return 1
+  # The name of the program can contain anything
+  read -r -a fields <<<"${line##*) }"
+  _deferred_PROCESS_START="${fields[19]:-}"
+  [ -n "$_deferred_PROCESS_START" ]
+}
+
+# Tell others what this process does. Needs the lock of the app.
+#
+# Usage: note_download <kind>
+note_download() {
+  local file="${_deferred_LOCK_FILE%.lock}.download" id
+  if [ -n "$_deferred_WAS_STOPPED" ]; then
+    say "deferred-apps: $_deferred_PNAME was not started: its download was stopped"
+    exit 1
+  fi
+  [ -n "$_deferred_LOCK_FD" ] && process_start "$BASHPID" || return 0
+  id="$BASHPID $_deferred_PROCESS_START"
+  if (umask 077 && printf '%s\n' "$id $1" "${_deferred_OUT_PATHS[0]}" prepare >"$file.new" &&
+    mv -fT -- "$file.new" "$file") 2>/dev/null; then
+    _deferred_DOWNLOAD_ID="$id"
+  fi
+}
+
+# Usage: note_progress <a line for the file>
+note_progress() {
+  if [ -n "$_deferred_DOWNLOAD_ID" ]; then
+    { printf '%s\n' "$1" >>"${_deferred_LOCK_FILE%.lock}.download"; } 2>/dev/null || true
+  fi
+}
+
+# From here on, nobody stops this process any more. If somebody has just done it,
+# the trap runs before this function returns.
+end_download() {
+  local file="${_deferred_LOCK_FILE%.lock}.download" fd
+  # Not in a child process
+  [ "${_deferred_DOWNLOAD_ID%% *}" = "$BASHPID" ] || return 0
+  _deferred_DOWNLOAD_ID=""
+  { exec {fd}<"$file"; } 2>/dev/null || return 0
+  flock --wait 5 "$fd" || true
+  rm -f -- "$file" || true
+  exec {fd}<&-
+}
+
+# Read what the launch with the lock does. Fails if there is no such process.
+#
+# Results: _deferred_RUNNING_ID, _deferred_RUNNING_KIND, _deferred_RUNNING_PATH,
+# _deferred_RUNNING_PHASE
+read_download() {
+  local file="${_deferred_LOCK_FILE%.lock}.download" line pid start kind
+  local -a lines=()
+  [ -f "$file" ] && [ ! -L "$file" ] && [ -O "$file" ] || return 1
+  { mapfile -t -n 1000 lines <"$file"; } 2>/dev/null || return 1
+  [[ ${lines[0]:-} =~ ^([1-9][0-9]*)\ ([0-9]+)\ (open|ask|update)$ ]] || return 1
+  pid="${BASH_REMATCH[1]}" start="${BASH_REMATCH[2]}" _deferred_RUNNING_KIND="${BASH_REMATCH[3]}"
+  # Another process can have the PID by now
+  [ -O "/proc/$pid" ] && process_start "$pid" && [ "$_deferred_PROCESS_START" = "$start" ] || return 1
+  _deferred_RUNNING_ID="$pid $start"
+  _deferred_RUNNING_PATH="${lines[1]:-}"
+  _deferred_RUNNING_PHASE=""
+  for line in "${lines[@]:2}"; do
+    case "$line" in
+      "opener "*)
+        read -r _ pid start kind <<<"$line"
+        if [ "$_deferred_RUNNING_KIND" = update ] && process_start "$pid" &&
+          [ "$_deferred_PROCESS_START" = "$start" ]; then
+          _deferred_RUNNING_KIND="$kind"
+        fi
+        ;;
+      *) _deferred_RUNNING_PHASE="$line" ;;
+    esac
+  done
+}
+
+# Result: _deferred_STOPPED_ID, empty if the user has stopped nothing yet
+read_stopped() {
+  _deferred_STOPPED_ID=""
+  { IFS= read -r _deferred_STOPPED_ID <"${_deferred_LOCK_FILE%.lock}.stopped"; } 2>/dev/null || true
+}
+
+# Did the user stop this process, and not the end of the session or a signal from
+# somewhere else?
+# shellcheck disable=SC2329 # only used by update.sh
+stopped_by_user() {
+  read_stopped
+  [ -n "$_deferred_DOWNLOAD_ID" ] && [ "$_deferred_STOPPED_ID" = "$_deferred_DOWNLOAD_ID" ]
+}
+
+# Stop a download, unless it has ended already. `deferred-apps stop` does the same.
+#
+# Usage: stop_download <the _deferred_RUNNING_ID of that download>
+stop_download() {
+  local base="${_deferred_LOCK_FILE%.lock}" fd status=1
+  { exec {fd}<"$base.download"; } 2>/dev/null || return 1
+  # The launcher may have removed the file before this process got the lock
+  if flock --wait 5 "$fd" && [ "$base.download" -ef "/proc/self/fd/$fd" ] &&
+    read_download && [ "$_deferred_RUNNING_ID" = "$1" ]; then
+    # Launches that wait for this download must not start it again
+    (umask 077 && echo "$1" >"$base.stopped.new" && mv -fT -- "$base.stopped.new" "$base.stopped") 2>/dev/null || true
+    kill -TERM "${1%% *}" 2>/dev/null && status=0
+  fi
+  exec {fd}<&-
+  return "$status"
+}
+
+# Is this a click on the entry in the menu, without a file or a link to open? Only
+# the entry uses the path in libexec. Commands and scripts use the one in bin, and
+# may need to know when the app has ended.
+is_plain_click() {
+  [[ $0 == */libexec/deferred-* ]] || return 1
+  [ $# = 0 ] || [ "$*" = "$_deferred_MENU_ARGS" ] || return 1
+  ! has_visible_terminal
+}
+
+# Take the lock of the app before a download. A second click does not wait for it, if
+# the launch that has the lock is going to open the app.
+#
+# Usage: lock_download <arguments of the app>...
+lock_download() {
+  local before locked="" try
+  try_lock && return 0
+  read_stopped
+  before="$_deferred_STOPPED_ID"
+  if is_plain_click "$@"; then
+    for ((try = 0; try < 10; try++)); do
+      if read_download; then
+        # Another version, from before or after a rebuild, is not what was clicked
+        [ "$_deferred_RUNNING_PATH" != "${_deferred_OUT_PATHS[0]}" ] || answer_click
+        break
+      fi
+      # The other launch has just started, or has just ended
+      if flock --wait 0.1 "$_deferred_LOCK_FD"; then
+        locked=1
+        break
+      fi
+    done
+  fi
+  if [ -z "$locked" ]; then
+    say "deferred-apps: Waiting for another launch of $_deferred_PNAME that is downloading it"
+    run_child flock "$_deferred_LOCK_FD" || true
+  fi
+  read_stopped
+  [ "$_deferred_STOPPED_ID" = "$before" ] || _deferred_WAS_STOPPED=1
+}
+
+# Tell the user that the app is on its way, and exit. Only returns if no other launch
+# is going to open the app: then this one does.
+answer_click() {
+  local title="Still downloading: {app}" body="" end="It opens by itself when it is ready." waits=""
+  if [ "$_deferred_RUNNING_KIND" = update ]; then
+    waits=1
+    _deferred_RUNNING_KIND="$_deferred_OPEN_AFTER_DOWNLOAD"
+    [ "$_deferred_RUNNING_KIND" = ask ] || _deferred_RUNNING_KIND=open
+    if process_start "$BASHPID"; then
+      { printf '%s\n' "opener $BASHPID $_deferred_PROCESS_START $_deferred_RUNNING_KIND" \
+        >>"${_deferred_LOCK_FILE%.lock}.download"; } 2>/dev/null || true
+    fi
+  fi
+  # It only asks if the download took long and the desktop has buttons
+  [ "$_deferred_RUNNING_KIND" != ask ] || end="When it is ready, it opens or a notification asks you."
+  case "$_deferred_RUNNING_PHASE" in
+    prepare) title="The download is starting: {app}" ;;
+    question)
+      title="Waiting for your answer: {app}"
+      body="A dialog or a terminal asks if it may be downloaded. "
+      end="${end/#It opens by itself/After that, it opens by itself}"
+      ;;
+    [1-9] | [1-9][0-9]) body="$_deferred_RUNNING_PHASE% done. " ;;
+  esac
+  if notifications_enabled; then
+    # Like the download of an update: nobody has to wait for this process
+    (
+      set -m
+      show_answer "$_deferred_RUNNING_ID" "$title" "$body$end" </dev/null >/dev/null 2>&1 &
+    )
+  fi
+  [ -z "$waits" ] || return 0
+  say "deferred-apps: $_deferred_PNAME is already being downloaded by another launch"
+  exit 0
+}
+
+# Show the notification with the Stop button, until the download ends or the next
+# click shows a newer one. Runs in the background.
+#
+# Usage: show_answer <the _deferred_RUNNING_ID of the download> <title> <body>
+show_answer() {
+  local notice="${_deferred_LOCK_FILE%.lock}.notice" self="$BASHPID" fd pid name title body
+  local line shown="" newest status
+  local -a options=(--urgency=normal --print-id --action=stop=Stop)
+  close_files ""
+  _deferred_LOCK_FD=""
+  cd /
+  (umask 077 && echo "$self" >"$notice") 2>/dev/null || true
+
+  name=$(public_name)
+  title="${2//\{app\}/"$name"}"
+  body="$3"
+  if [ "$_deferred_NOTIFICATION_DETAIL" = "generic" ]; then
+    options+=(--hint=boolean:transient:true)
+  else
+    options+=(--app-name="Deferred Apps" --icon="$_deferred_ICON")
+  fi
+  # On SIGINT, notify-send closes the notification
+  exec {fd}< <(exec env --default-signal=INT notify-send "${options[@]}" \
+    ${_deferred_NOTIFICATION_ID:+--replace-id="$_deferred_NOTIFICATION_ID"} -- "$title" "$body" 2>/dev/null)
+  pid=$!
+  while :; do
+    status=0
+    IFS= read -r -t 1 -u "$fd" line || status=$?
+    if [ "$status" = 0 ]; then
+      if [ "$line" = stop ]; then
+        stop_download "$1" || true
+        return 0
+      fi
+      shown=1 # its ID
+    elif [ "$status" -le 128 ]; then
+      # Closed. Or it cannot have a button: then notify-send shows it without one, or,
+      # if it is old, nothing at all.
+      [ -n "$shown" ] || notify normal "$2" "$body"
+      return 0
+    else
+      newest=""
+      { IFS= read -r newest <"$notice"; } 2>/dev/null || true
+      if [ "$newest" != "$self" ] || ! read_download || [ "$_deferred_RUNNING_ID" != "$1" ]; then
+        kill -INT "$pid" 2>/dev/null || true
+        return 0
+      fi
+    fi
+  done
+}

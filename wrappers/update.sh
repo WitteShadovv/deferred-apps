@@ -241,24 +241,22 @@ start_old_version() {
 stop_update() {
   trap '' HUP INT TERM
   [ -z "$_deferred_CHILD" ] || kill -TERM "$_deferred_CHILD" 2>/dev/null || true
+  if stopped_by_user; then
+    say "deferred-apps: The download of the update of $_deferred_PNAME was stopped"
+    note_failed_update ""
+    notify low "Stopped: the update of {app}" "It downloads the next time you open {app}." --expire-time=2000
+    exit 1
+  fi
   die "The download was stopped."
 }
 
 # Runs behind the app. It keeps the lock until it ends.
 download_update() {
-  local fd
   trap stop_update HUP INT TERM
-  trap remove_temp_roots EXIT
+  trap clean_up EXIT
   cd /
-  # Whoever reads from the app must not wait for the download. Bash reads this
-  # script from 255.
-  for fd in /proc/self/fd/*; do
-    fd="${fd##*/}"
-    case "$fd" in
-      0 | 1 | 2 | 255 | "$_deferred_LOCK_FD" | *[!0-9]*) ;;
-      *) exec {fd}>&- ;;
-    esac
-  done
+  close_files "$_deferred_LOCK_FD"
+  note_download update
 
   # Until the end, the notification says that this is the old version
   _deferred_NOTIFICATION_TITLE="$_deferred_OPENED"
@@ -278,6 +276,7 @@ download_update() {
     look_up_size
     check_free_space
   fi
+  note_progress download
   fetch
   is_present "$_deferred_OUT_PATH" || die_download "$_deferred_NIX_ERRORS" "$_deferred_OUT_PATH"
   ensure_gc_root "$_deferred_OUT_PATH"

@@ -1,17 +1,18 @@
-set -l commands status list size savings fetch clean rescue doctor
+set -l commands status list size savings fetch stop clean rescue doctor
 complete -c deferred-apps -f
 complete -c deferred-apps -s h -l help -d "Show help"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a "status list" -d "Show which apps are downloaded"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a size -d "Ask the caches for download sizes"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a savings -d "Show what deferring installed apps would free"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a fetch -d "Download apps now"
+complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a stop -d "Stop the download of an app you opened"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a clean -d "Remove GC roots"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a rescue -d "Build a system without an app that fails"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a doctor -d "Look for problems"
-complete -c deferred-apps -n "__fish_seen_subcommand_from status list size fetch clean" -a "(deferred-apps __names 2>/dev/null)"
+complete -c deferred-apps -n "__fish_seen_subcommand_from status list size fetch stop clean" -a "(deferred-apps __names 2>/dev/null)"
 complete -c deferred-apps -n "__fish_seen_subcommand_from status list size savings doctor" -l json -d "Print JSON"
 complete -c deferred-apps -n "__fish_seen_subcommand_from status list doctor" -l online -d "Use the network"
-complete -c deferred-apps -n "__fish_seen_subcommand_from size fetch clean" -l all -d "All apps"
+complete -c deferred-apps -n "__fish_seen_subcommand_from size fetch stop clean" -l all -d "All apps"
 complete -c deferred-apps -n "__fish_seen_subcommand_from savings" -l all -d "Also list small apps"
 complete -c deferred-apps -n "__fish_seen_subcommand_from savings" -l min-size -x -d "Size of a large app in MiB"
 complete -c deferred-apps -n "__fish_seen_subcommand_from savings" -l check-cache -d "Ask the binary caches"
