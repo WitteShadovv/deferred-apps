@@ -127,7 +127,7 @@ To look at a launcher script first, [build one for a small package](docs/faq-and
 - [`updates = "background"`](docs/options.md#updates-in-the-background): after an update, the version you have starts at once and the new one downloads behind it. A notification says so; if it cannot be sent, the launch waits.
 - [`keepFor = "60d"`](docs/options.md#keep-apps-as-long-as-you-use-them): garbage collection spares an app until you have not opened it for that long.
 - [`openAfterDownload = "ask"`](docs/options.md#a-question-before-the-app-opens): after a long download, a notification with an Open button instead of a window that opens by itself.
-- [`paths`](docs/deferred-folders.md), NixOS only: folders that download themselves when a program reads them, for LaTeX, JDKs or SDKs.
+- [`paths`](docs/deferred-folders.md), NixOS only: folders that download themselves when a program reads them, for LaTeX, JDKs or SDKs. Downloads and updates of folders are silent.
 - [`deferred-apps savings`](docs/cli.md#what-would-i-save) shows what deferring your installed apps would free, and [`deferred-apps rescue`](docs/cli.md#one-app-stops-the-rebuild) builds your system once without the one app that fails.
 
 ## Is it for you?

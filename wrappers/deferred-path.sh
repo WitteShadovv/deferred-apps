@@ -10,6 +10,7 @@
 #   RUNTIME     directory with one directory per folder, which systemd removes
 #               when the folder is unmounted. Its link "root" is a GC root, and
 #               says which version is mounted.
+#   SLEEPING    exists while the computer goes to sleep
 #   GC_ROOTS    directory for GC roots that stay when the folder is unmounted
 #   KEEP        1 to make roots in GC_ROOTS
 #   PARENT      directory of the folders
@@ -18,7 +19,8 @@
 #   deferred-path fetch <name>   download what a folder shows
 #   deferred-path refresh        after a switch: unmount folders that show an old
 #                                version, and remove GC roots nobody asks for
-#   deferred-path sleep          before the computer sleeps: stop downloads
+#   deferred-path sleep          before the computer sleeps: stop downloads. As long
+#                                as SLEEPING exists, no other one starts.
 
 set -euo pipefail
 shopt -s nullglob
@@ -45,6 +47,9 @@ fetch() {
   while :; do
     if [[ -e "$path" ]]; then
       echo "$PARENT/$name: opening $path" >&2
+    elif [[ -e "$SLEEPING" ]]; then
+      echo "$PARENT/$name: not downloaded now, the computer is going to sleep" >&2
+      return 1
     else
       echo "$PARENT/$name: downloading $path, programs that read the folder wait" >&2
     fi
@@ -63,8 +68,38 @@ fetch() {
   echo "$PARENT/$name: ready" >&2
 }
 
+# Is there more than the automount? Unmounting that would switch the folder off.
+is_mounted() {
+  local -a fields
+  while read -r -a fields; do
+    if [[ "${fields[4]}" == "$1" && " ${fields[*]} " != *" - autofs "* ]]; then
+      return 0
+    fi
+  done </proc/self/mountinfo
+  return 1
+}
+
+# Unmount a folder that shows an old version. A program that reads it at this moment
+# mounts it again before systemd has ended the service, and still gets the old version,
+# so try again.
+#
+# Usage: replace <name> <store path that it shows>
+replace() {
+  local root="$RUNTIME/$1/root" try
+  for ((try = 0; try < 100; try++)); do
+    # Fails if a program has something open in it. "systemctl stop" would first stop
+    # the services that use the folder.
+    if is_mounted "$PARENT/$1" && ! umount "$PARENT/$1" && is_mounted "$PARENT/$1"; then
+      return 1
+    fi
+    sleep 0.1
+    [[ "$(readlink "$root")" == "$2" ]] || return 0
+  done
+  return 1
+}
+
 refresh() {
-  local link name
+  local link name shown
   for link in "$GC_ROOTS"/*; do
     name="${link##*/}"
     if [[ "$KEEP" != 1 || "$(readlink "$link")" != "$(readlink "$PATHS/$name")" ]]; then
@@ -75,12 +110,11 @@ refresh() {
   for link in "$RUNTIME"/*/root; do
     name="${link%/root}"
     name="${name##*/}"
-    if [[ "$(readlink "$link")" == "$(readlink "$PATHS/$name")" ]]; then
+    shown=$(readlink "$link") || continue
+    if [[ "$shown" == "$(readlink "$PATHS/$name")" ]]; then
       continue
     fi
-    # Fails if a program has something open in it. "systemctl stop" would first stop
-    # the services that use the folder.
-    if umount "$PARENT/$name"; then
+    if replace "$name" "$shown"; then
       echo "$PARENT/$name: the next program that reads it downloads the new version" >&2
     else
       echo "$PARENT/$name: in use, shows the old version until it was idle for a while" >&2
@@ -91,11 +125,18 @@ refresh() {
 # The kernel cannot freeze a program that waits for a folder, and without that the
 # computer does not sleep
 stop_downloads() {
-  local unit
-  while read -r unit _; do
-    echo "stopping $unit before the computer sleeps, waiting programs get an error" >&2
-    systemctl stop "$unit"
-  done < <(systemctl list-units --plain --no-legend --state=activating 'deferred-path-*.service')
+  local unit units try
+  # The next access can cancel the stop of a service. That one then ends by itself,
+  # because of SLEEPING.
+  for ((try = 0; try < 50; try++)); do
+    mapfile -t units < <(systemctl list-units --plain --no-legend --state=activating 'deferred-path-*.service')
+    [[ "${#units[@]}" -gt 0 ]] || return 0
+    for unit in "${units[@]%% *}"; do
+      echo "stopping $unit before the computer sleeps, waiting programs get an error" >&2
+      systemctl stop "$unit" || true
+    done
+    sleep 0.1
+  done
 }
 
 case "$1" in

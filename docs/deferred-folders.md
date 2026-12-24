@@ -44,7 +44,7 @@ $ systemctl status deferred-path-texlive
 
 **Trying again works at once and without root**: the next access starts a new download. Nix keeps the store paths that were complete, so a large package made of many paths goes on where it stopped. A failed download stays in `systemctl --failed` until the next one works.
 
-**Sleep:** Linux cannot suspend a computer while a program waits for such a folder. So downloads are stopped before it sleeps, and the waiting programs get the error above. The next access after waking up goes on with the download.
+**Sleep:** Linux cannot suspend a computer while a program waits for such a folder. So downloads are stopped before it sleeps, the waiting programs get the error above, and no new download starts until the computer wakes up. The next access after waking up goes on with the download.
 
 Users who may not use the Nix daemon (`nix.settings.allowed-users`) can read the folders too. This also means that every local user and service can start the downloads you listed, but no others.
 
@@ -71,7 +71,7 @@ A container or sandbox can show `Too many levels of symbolic links` instead of s
 ## Updates and changes
 
 - **Update:** the switch downloads nothing. If nobody uses the folder, the next access downloads the new version, **and waits for it again**, also right after an update that changed only a little. The journal names the version.
-- **Update while a program has files open or works in the folder:** the folder keeps showing the old version, to everybody, until it was unused for `idleTimeout`. `journalctl -u deferred-paths-refresh` says so. A switch during a download lets it finish and then gets the new version.
+- **Update while a program has files open or works in the folder:** the folder keeps showing the old version, to everybody, until it was unused for `idleTimeout`. No program that reads it is told. `deferred-apps status` says "update waiting", and `journalctl -u deferred-paths-refresh` says it, too. A switch during a download lets it finish and then gets the new version.
 - **Removed from the configuration, or switched off:** the folder is empty at once. Programs that have files open can go on reading those, but garbage collection no longer spares them. The empty directories stay; remove them with `rmdir /deferred/* /deferred`. If you used `gcRoot`, also delete `/var/lib/deferred-apps-paths`.
 
 ## Garbage collection

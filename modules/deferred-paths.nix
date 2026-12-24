@@ -9,7 +9,7 @@
 #   deferred-NAME.automount        the kernel holds the reading program and tells
 #                                  systemd, which starts the mount
 #   deferred-NAME.mount            first needs the service, then shows the store
-#                                  path read-only (a bind mount)
+#                                  path of its GC root read-only (a bind mount)
 #   deferred-path-NAME.service     asks the Nix daemon for the store path, as its
 #                                  own unprivileged user, and holds the GC root
 #                                  for as long as the folder is mounted
@@ -35,6 +35,8 @@ let
   # Not /etc, where the entry can be a link to a link
   currentEtc = "/run/current-system/etc";
   runtimeDir = "/run/${user}";
+  # There while the computer goes to sleep
+  sleepingDir = "${user}.sleeping";
   stateDir = "/var/lib/${user}";
 
   inherit (import ../package.nix { inherit pkgs lib; }) isDerivationUnfree;
@@ -72,6 +74,7 @@ let
         PATHS = "${currentEtc}/${etcDir}";
         RECIPES = "${currentEtc}/${recipeDir}";
         RUNTIME = runtimeDir;
+        SLEEPING = "/run/${sleepingDir}";
         GC_ROOTS = stateDir;
         KEEP = if pathCfg.gcRoot then "1" else "0";
         PARENT = pathCfg.parent;
@@ -119,7 +122,10 @@ let
   };
   mkMount = name: {
     description = "Deferred folder ${where name}";
-    what = "${currentEtc}/${etcDir}/${name}";
+    # The GC root, not the path of the running system. After a switch, systemd can
+    # mount the folder again before the service has run for the new version, and what
+    # it shows must be protected from garbage collection.
+    what = "${runtimeDir}/${name}/root";
     where = where name;
     type = "none";
     options = "bind,ro,nosuid,nodev";
@@ -309,8 +315,12 @@ in
             description = "Stop downloads of deferred folders before sleep";
             wantedBy = [ "sleep.target" ];
             before = [ "sleep.target" ];
+            # Active until the computer wakes up, and its directory exists as long
+            unitConfig.StopWhenUnneeded = true;
             serviceConfig = hardening // {
               Type = "oneshot";
+              RemainAfterExit = true;
+              RuntimeDirectory = sleepingDir;
               ExecStart = "${exe} sleep";
             };
           };
