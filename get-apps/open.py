@@ -486,6 +486,70 @@ def ask_and_start(attribute, entry, release):
         flags = ["--accept", str(event.get("outpath"))]
 
 
+PICK_RESULTS = 50
+
+
+def ask_words(text):
+    """What to search for, or None."""
+    status, output = dialog("--entry", "--width=420", option("text", markup(text)))
+    return one_line(output, search.MAX_QUERY) if status == 0 else None
+
+
+def choose(words):
+    """Search and show the results in a list. Returns an attribute or None."""
+    text = "What do you need? For example: video editor"
+    while True:
+        if not words and (words := ask_words(text)) is None:
+            return None
+        apps = search.search(words, PICK_RESULTS, search.ready_attributes())
+        if not apps:
+            text, words = (
+                f"No app found for “{one_line(words, 60)}”. Try other words.",
+                "",
+            )
+            continue
+        rows = []
+        for app in apps:
+            rows += [
+                app["attribute"],
+                app["name"],
+                app["generic"],
+                run.status_text(app),
+            ]
+        status, picked = dialog(
+            "--list",
+            "--width=640",
+            "--height=480",
+            "--ok-label=Open",
+            option("text", markup(f"Apps for “{one_line(words, 60)}”")),
+            *(f"--column={name}" for name in ("ID", "Name", "Kind", "Status")),
+            "--hide-column=1",
+            "--print-column=1",
+            *rows,
+        )
+        if status != 0:
+            return None
+        if picked in (app["attribute"] for app in apps):
+            return picked
+        # OK without a selected row: show the list again
+
+
+def pick(words):
+    """Search in a window, for desktops and moments without a search of their own."""
+    if not has_display():
+        show_error("This needs a desktop session. In a terminal, use: get-apps search")
+        return 1
+    try:
+        run.catch_stop_signals()
+        attribute = choose(one_line(words, search.MAX_QUERY))
+    except run.Cancelled as cancelled:
+        return 128 + cancelled.number
+    except OSError as error:
+        show_error("The search could not be shown.", str(error))
+        return 1
+    return 130 if attribute is None else open_app(attribute)
+
+
 def open_app(attribute):
     name = one_line(attribute, 80)
     try:

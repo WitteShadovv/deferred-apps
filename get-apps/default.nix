@@ -8,79 +8,177 @@
 # Python is the full one: python3Minimal has no compiled standard library, and a
 # search would take ten times as long.
 #
+# The D-Bus service for GNOME and KRunner uses jeepney, which is written in Python and
+# needs no other library. It does not load GTK.
+#
 # Nix is not part of the closure. The command uses the Nix in PATH.
 {
   pkgs,
   lib,
   runCommand,
+  runCommandLocal,
   python3,
   zenity,
+  dbus,
+  glib,
+  desktop-file-utils,
+  gnome-shell,
+  kdePackages,
 }:
 
 let
   icons = import ./icons.nix { inherit pkgs; };
   python = "${python3}/bin/python3";
-in
-runCommand "get-apps"
-  {
-    passthru.tests.unit =
-      runCommand "get-apps-unit-tests"
-        {
-          nativeBuildInputs = [ python3 ];
-          GET_APPS_ICONS = icons;
-          source = lib.fileset.toSource {
-            root = ./.;
-            fileset = lib.fileset.unions [
-              ./get-apps.py
-              ./index.json
-              ./open.py
-              ./queries.json
-              ./run.py
-              ./search.py
-              ./tests
-            ];
-          };
+  jeepney = "${python3.pkgs.jeepney}/${python3.sitePackages}";
+  # The same values as in service.py
+  busName = "io.github.witteshadovv.DeferredApps.Search";
+  busPath = "/io/github/witteshadovv/DeferredApps/Search";
+
+  # The interfaces as GNOME Shell and KRunner define them. Only their sources, so that
+  # the tests do not download a desktop.
+  interfaces = runCommandLocal "get-apps-interfaces" { } ''
+    mkdir "$out"
+    tar --extract --to-stdout --wildcards --file ${gnome-shell.src} \
+      '*/data/dbus-interfaces/org.gnome.ShellSearchProvider2.xml' >"$out/gnome.xml"
+    tar --extract --to-stdout --wildcards --file ${kdePackages.krunner.src} \
+      '*/src/data/org.kde.krunner1.xml' >"$out/krunner.xml"
+  '';
+
+  unit =
+    runCommand "get-apps-unit-tests"
+      {
+        nativeBuildInputs = [
+          dbus
+          python3
+        ];
+        GET_APPS_ICONS = icons;
+        GET_APPS_JEEPNEY = jeepney;
+        GET_APPS_GNOME_XML = "${interfaces}/gnome.xml";
+        GET_APPS_KRUNNER_XML = "${interfaces}/krunner.xml";
+        source = lib.fileset.toSource {
+          root = ./.;
+          fileset = lib.fileset.unions [
+            ./get-apps.py
+            ./index.json
+            ./open.py
+            ./queries.json
+            ./run.py
+            ./search.py
+            ./service.py
+            ./tests
+          ];
+        };
+      }
+      ''
+        export HOME="$PWD/home"
+        mkdir "$HOME"
+        cp -r "$source" source
+        chmod -R u+w source
+        python3 -m unittest discover --start-directory source/tests --verbose
+        touch "$out"
+      '';
+
+  # The files that desktops read, and a bus that finds the service through them
+  installed =
+    runCommand "get-apps-installed-test"
+      {
+        nativeBuildInputs = [
+          dbus
+          desktop-file-utils
+          glib
+        ];
+        XDG_DATA_DIRS = "${package}/share";
+      }
+      ''
+        export HOME="$PWD/home" XDG_RUNTIME_DIR="$PWD"
+        mkdir "$HOME"
+        desktop-file-validate ${package}/share/applications/get-apps.desktop
+        if grep -rn '@[a-z]*@' ${package}/share; then
+          echo "FAIL: a placeholder is left"
+          exit 1
+        fi
+
+        provider=${package}/share/gnome-shell/search-providers/get-apps.ini
+        runner=${package}/share/krunner/dbusplugins/get-apps.desktop
+        value() { sed -n "s/^$2=//p" "$1"; }
+        test -f "${package}/share/applications/$(value "$provider" DesktopId)"
+        for file in "$runner" ${package}/share/applications/get-apps.desktop; do
+          test -f "$(value "$file" Icon)"
+        done
+
+        sed 's|<standard_session_servicedirs */>|<servicedir>${package}/share/dbus-1/services</servicedir>|' \
+          ${dbus}/share/dbus-1/session.conf >session.conf
+        cat >calls.sh <<'EOF'
+        set -euo pipefail
+        call() {
+          gdbus call --session --timeout 60 --dest "$1" --object-path "$2" --method "$3" "''${@:4}"
         }
-        ''
-          export HOME="$PWD/home"
-          mkdir "$HOME"
-          cp -r "$source" source
-          chmod -R u+w source
-          python3 -m unittest discover --start-directory source/tests --verbose
-          touch "$out"
-        '';
-    meta = {
-      description = "Find an app from nixpkgs, download it and start it (trial)";
-      homepage = "https://github.com/WitteShadovv/deferred-apps";
-      license = lib.licenses.gpl3Plus;
-      mainProgram = "get-apps";
-      platforms = lib.platforms.linux;
-    };
-  }
-  ''
-    program="$out/libexec/get-apps"
-    install -Dm644 ${./open.py} "$program/open.py"
-    install -Dm644 ${./run.py} "$program/run.py"
-    install -Dm644 ${./search.py} "$program/search.py"
-    install -Dm644 ${./index.json} "$program/index.json"
+        call "$1" "$2" org.gnome.Shell.SearchProvider2.GetInitialResultSet "['video', 'editor']" \
+          | tee /dev/stderr | grep -F kdePackages.kdenlive
+        call "$1" "$2" org.gnome.Shell.SearchProvider2.GetResultMetas "['kdePackages.kdenlive']" \
+          | tee /dev/stderr | grep -F "'icon': <('file', <'file:///nix/store/"
+        call "$3" "$4" org.kde.krunner1.Match "video editor" \
+          | tee /dev/stderr | grep -F "'kdePackages.kdenlive', 'Kdenlive', '/nix/store/"
+        EOF
+        dbus-run-session --config-file=session.conf -- bash calls.sh \
+          "$(value "$provider" BusName)" "$(value "$provider" ObjectPath)" \
+          "$(value "$runner" X-Plasma-DBusRunner-Service)" "$(value "$runner" X-Plasma-DBusRunner-Path)"
+        touch "$out"
+      '';
 
-    # -I: ignore PYTHONPATH and the like, the command must not run foreign code
-    install -Dm755 ${./get-apps.py} "$program/get-apps.py"
-    substituteInPlace "$program/get-apps.py" \
-      --replace-fail '#!/usr/bin/env python3' '#!${python} -I' \
-      --replace-fail 'ICONS = ""' 'ICONS = "${icons}"'
-    substituteInPlace "$program/open.py" \
-      --replace-fail 'ZENITY = "zenity"' 'ZENITY = "${lib.getExe zenity}"'
-    # The store is read-only, so Python cannot do this at the first start
-    ${python} -m compileall -q --invalidation-mode unchecked-hash "$program"
-    mkdir "$out/bin"
-    ln -s "$program/get-apps.py" "$out/bin/get-apps"
+  package =
+    runCommand "get-apps"
+      {
+        passthru.tests = { inherit unit installed; };
+        meta = {
+          description = "Find an app from nixpkgs, download it and start it (trial)";
+          homepage = "https://github.com/WitteShadovv/deferred-apps";
+          license = lib.licenses.gpl3Plus;
+          mainProgram = "get-apps";
+          platforms = lib.platforms.linux;
+        };
+      }
+      ''
+        program="$out/libexec/get-apps"
+        install -Dm644 ${./open.py} "$program/open.py"
+        install -Dm644 ${./run.py} "$program/run.py"
+        install -Dm644 ${./search.py} "$program/search.py"
+        install -Dm644 ${./service.py} "$program/service.py"
+        install -Dm644 ${./index.json} "$program/index.json"
 
-    # Noctalia wants a directory with one directory per plugin
-    mkdir -p "$out/share"
-    cp -r ${./noctalia} "$out/share/noctalia-plugin"
-    chmod -R u+w "$out/share/noctalia-plugin"
-    # So the plugin works without get-apps in the PATH of Noctalia
-    substituteInPlace "$out/share/noctalia-plugin/get-apps/provider.luau" \
-      --replace-fail 'local PACKAGED = ""' "local PACKAGED = \"$out/bin/get-apps\""
-  ''
+        # -I: ignore PYTHONPATH and the like, the command must not run foreign code
+        install -Dm755 ${./get-apps.py} "$program/get-apps.py"
+        substituteInPlace "$program/get-apps.py" \
+          --replace-fail '#!/usr/bin/env python3' '#!${python} -I' \
+          --replace-fail 'ICONS = ""' 'ICONS = "${icons}"'
+        substituteInPlace "$program/open.py" \
+          --replace-fail 'ZENITY = "zenity"' 'ZENITY = "${lib.getExe zenity}"'
+        substituteInPlace "$program/service.py" \
+          --replace-fail 'JEEPNEY = ""' 'JEEPNEY = "${jeepney}"'
+        # The store is read-only, so Python cannot do this at the first start
+        ${python} -m compileall -q --invalidation-mode unchecked-hash "$program"
+        mkdir "$out/bin"
+        ln -s "$program/get-apps.py" "$out/bin/get-apps"
+
+        # The menu entry, which the search of GNOME needs as well, and what GNOME, KRunner
+        # and the bus read to find the service
+        install -Dm644 ${./desktop/get-apps.desktop} "$out/share/applications/get-apps.desktop"
+        install -Dm644 ${./desktop/search-provider.ini} "$out/share/gnome-shell/search-providers/get-apps.ini"
+        install -Dm644 ${./desktop/krunner.desktop} "$out/share/krunner/dbusplugins/get-apps.desktop"
+        install -Dm644 ${./desktop/dbus.service} "$out/share/dbus-1/services/${busName}.service"
+        install -Dm644 ${../docs/images/icon.svg} "$out/share/icons/hicolor/scalable/apps/get-apps.svg"
+        find "$out/share" -type f ! -name '*.svg' -exec sed -i \
+          -e "s|@command@|$out/bin/get-apps|" \
+          -e "s|@icon@|$out/share/icons/hicolor/scalable/apps/get-apps.svg|" \
+          -e "s|@name@|${busName}|" -e "s|@path@|${busPath}|" {} +
+
+        # Noctalia wants a directory with one directory per plugin
+        mkdir -p "$out/share"
+        cp -r ${./noctalia} "$out/share/noctalia-plugin"
+        chmod -R u+w "$out/share/noctalia-plugin"
+        # So the plugin works without get-apps in the PATH of Noctalia
+        substituteInPlace "$out/share/noctalia-plugin/get-apps/provider.luau" \
+          --replace-fail 'local PACKAGED = ""' "local PACKAGED = \"$out/bin/get-apps\""
+      '';
+in
+package

@@ -167,6 +167,19 @@ def prepare(entry):
     }
 
 
+_prepared = None
+
+
+def prepared(index):
+    """The words of all apps. Remembered, for a process that searches many times."""
+    global _prepared
+    if _prepared is None or _prepared[0] is not index:
+        fields = {attribute: prepare(entry) for attribute, entry in index.items()}
+        parts = [part for words in fields.values() for part in words.values()]
+        _prepared = index, fields, {word for part in parts for word in part}
+    return _prepared[1:]
+
+
 def whole_query(query, attribute, entry, fields, is_kind):
     """Points for the query as a whole: "vs code", "libre office", "video editor"."""
     joined = "".join(query)
@@ -202,8 +215,7 @@ def rank(words, index, ready=frozenset()):
         # Nothing to search for: what can start at once, then by name
         return sorted(index, key=lambda a: (a not in ready, fold(index[a]["name"]), a))
 
-    fields = {attribute: prepare(entry) for attribute, entry in index.items()}
-    vocabulary = {word for f in fields.values() for part in f.values() for word in part}
+    fields, vocabulary = prepared(index)
     found = {word: matches(word, vocabulary) for word in query}
 
     # A query like "browser" names a kind of app. Then it does not matter which of
@@ -262,24 +274,24 @@ def icon(attribute):
 
 def search(words, limit=DEFAULT_LIMIT, ready=frozenset()):
     """The best results for the words, as in the output of `search --json`."""
-    index = load_index()
-    results = []
-    for attribute in rank(words, index, ready)[: max(0, limit)]:
-        entry = index[attribute]
-        results.append(
-            {
-                "attribute": attribute,
-                "name": entry["name"],
-                "generic": entry["generic"],
-                "description": entry["description"],
-                "icon": icon(attribute),
-                "unfree": entry["unfree"],
-                "size_upto": entry["size_upto"],
-                "state": "ready" if attribute in ready else "new",
-                "needs_module": entry["needs_module"],
-            }
-        )
-    return results
+    found = rank(words, load_index(), ready)
+    return [result(attribute, ready) for attribute in found[: max(0, limit)]]
+
+
+def result(attribute, ready=frozenset()):
+    """What the results of a search tell about an app."""
+    entry = load_index()[attribute]
+    return {
+        "attribute": attribute,
+        "name": entry["name"],
+        "generic": entry["generic"],
+        "description": entry["description"],
+        "icon": icon(attribute),
+        "unfree": entry["unfree"],
+        "size_upto": entry["size_upto"],
+        "state": "ready" if attribute in ready else "new",
+        "needs_module": entry["needs_module"],
+    }
 
 
 def ready_attributes():

@@ -13,8 +13,10 @@ USAGE = """\
 usage: get-apps COMMAND
 
   search [--json] [--limit N] WORDS...   find apps by name or purpose, offline
+  pick [WORDS...]                        search in a window
   open ATTRIBUTE                         ask in a window, download, start
   run ATTRIBUTE [--yes] [--events]       download and start without a window
+  service                                results for GNOME and KRunner, on D-Bus
 """
 
 
@@ -35,6 +37,15 @@ def main(arguments):
         import search
 
         return search.main(arguments)
+    if command == "service":
+        import service
+
+        return service.main(arguments)
+    if command == "pick":
+        import open as window
+
+        words = arguments[1:] if arguments[:1] == ["--"] else arguments
+        return window.pick(" ".join(words))
     if command == "open" and len(arguments) == 1:
         import open as window
 

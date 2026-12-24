@@ -267,6 +267,7 @@
         // {
           get-apps = self.packages.${system}.get-apps;
           get-apps-unit-tests = self.packages.${system}.get-apps.tests.unit;
+          get-apps-installed = self.packages.${system}.get-apps.tests.installed;
         }
       );
 

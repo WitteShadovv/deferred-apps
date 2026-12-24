@@ -220,6 +220,19 @@ def size_text(plan):
     return f"{text}, needs {human_size(unpacked)} on disk" if unpacked else text
 
 
+def status_text(app):
+    """What a result of the search costs. The same words as in the Noctalia plugin."""
+    if app["state"] == "ready":
+        return "Ready"
+    if app["needs_module"]:
+        return "Needs a system setting"
+    if app["unfree"]:
+        return "Proprietary"
+    if app["size_upto"]:
+        return f"Up to {human_size(app['size_upto'])}"
+    return "Size unknown"
+
+
 class Events:
     """One JSON object per line, on a descriptor that the app does not get."""
 

@@ -552,6 +552,61 @@ class WithRunTest(test_run.Case):
         self.assertEqual(self.read("started"), "viewer 2\n")
 
 
+class PickTest(unittest.TestCase):
+    """The search window. Each test gives the answers of its windows in order."""
+
+    def setUp(self):
+        self.open = load("get_apps_open", "open.py")
+        self.addCleanup(sys.modules.pop, "get_apps_open")
+        self.windows = []
+        self.opened = []
+        self.answers = []
+
+        def dialog(*arguments, text=None):
+            self.windows.append(arguments)
+            return self.answers.pop(0)
+
+        self.open.dialog = dialog
+        self.open.open_app = lambda attribute: self.opened.append(attribute) or 0
+        for number in self.open.run.STOP_SIGNALS:
+            self.addCleanup(signal.signal, number, signal.getsignal(number))
+        environment = mock.patch.dict(
+            os.environ, {"WAYLAND_DISPLAY": "none", "XDG_STATE_HOME": "/nowhere"}
+        )
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def pick(self, words, *answers):
+        self.answers = list(answers)
+        status = self.open.pick(words)
+        self.assertEqual(self.answers, [])
+        return status, [window[0] for window in self.windows]
+
+    def test_words_lead_to_a_list(self):
+        result = self.pick("photo editor", (0, "gimp"))
+        self.assertEqual(result, (0, ["--list"]))
+        self.assertEqual(self.opened, ["gimp"])
+
+    def test_asks_for_words_first(self):
+        result = self.pick("", (0, "photo editor"), (0, "gimp"))
+        self.assertEqual(result, (0, ["--entry", "--list"]))
+
+    def test_nothing_found_asks_again(self):
+        result = self.pick("qqqqqqqq <qqqqqqqq>", (0, "gimp"), (1, ""))
+        self.assertEqual(result, (130, ["--entry", "--list"]))
+        text = self.windows[0][2]
+        self.assertIn("No app found for “qqqqqqqq &lt;qqqqqqqq&gt;”", text)
+
+    def test_ok_without_a_choice_shows_the_list_again(self):
+        result = self.pick("gimp", (0, ""), (0, "hello"), (0, "gimp"))
+        self.assertEqual(result, (0, ["--list"] * 3))
+        self.assertEqual(self.opened, ["gimp"])
+
+    def test_cancel(self):
+        self.assertEqual(self.pick("", (1, "")), (130, ["--entry"]))
+        self.assertEqual(self.opened, [])
+
+
 class CommandTest(unittest.TestCase):
     """get-apps.py, together with fake copies of the other modules."""
 

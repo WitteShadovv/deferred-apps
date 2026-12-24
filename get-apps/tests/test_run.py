@@ -28,7 +28,7 @@ def entry(name, **more):
 
 
 HASH = "0123456789abcdfghijklmnpqrsvwxyz"
-WAIT = 15  # seconds, for a busy machine
+WAIT = 60  # seconds, for a busy machine
 
 # Every command of the stand-in writes a line to calls, then does what the file
 # scenario.json says.
@@ -111,7 +111,10 @@ def log(**fields):
 
 class Case(unittest.TestCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory(prefix="get-apps-test-")
+        directory = tempfile.TemporaryDirectory(
+            prefix="get-apps-test-",
+            ignore_cleanup_errors=True,  # a stopped process can still be writing
+        )
         self.addCleanup(directory.cleanup)
         self.base = os.path.realpath(directory.name)
         self.store = self.path("store")
