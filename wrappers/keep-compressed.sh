@@ -13,13 +13,15 @@
 #       app <name>, nar <hash>, root <store path>, and at last: end
 #   roots/                           links that protect paths of the system
 #   checked                          when all archives were last read
-#   damaged                          launchers write here if they could not unpack
 #   work/                            unfinished downloads: their metadata, nar/, and in
 #                                    <hash>.source where they come from
 #
 # Paths that the running system contains are not archived. The links in roots/ keep them,
 # also when a later system does not contain them any more, until the archives have
 # caught up. So an app that was ready once stays ready.
+#
+# Launchers that could not unpack an archive write to a FIFO, which systemd passes as file
+# descriptor 3. What they write is not used.
 #
 # What a binary cache answers is not trusted. Metadata is checked line by line, and only
 # a file that this script wrote from the checked values is given to Nix, for the check of
@@ -30,8 +32,8 @@
 # Never fails because of the network: a unit that fails lets a rebuild fail.
 #
 # Configuration: TABLE (lines <app>, <store path>, <MiB that stay free>, separated by
-# tabs), DIR, SYSTEM, STORE, RETRY_AFTER (seconds), NETRC_FILE (passwords for the caches,
-# may be missing)
+# tabs), DIR, SYSTEM, STORE, RETRY_AFTER (seconds), PATIENCE (seconds for something small),
+# NETRC_FILE (passwords for the caches, may be missing)
 
 set -euo pipefail
 shopt -s nullglob
@@ -189,12 +191,12 @@ find_caches() {
 
 # One download, as a part of the configuration for curl. "next" resets most options.
 #
-# Usage: request <address> <output file> <largest size> [<option>]
+# Usage: request <address> <output file> <largest size> <seconds> [<option>]
 request() {
   printf '%s\n' "url = \"$1\"" "output = \"$2\"" "max-filesize = $3" \
     silent location fail globoff 'proto = "=http,https,file"' 'proto-redir = "=http,https"' \
-    'connect-timeout = 20' 'speed-limit = 1' 'speed-time = 60' \
-    'write-out = "%{exitcode} %{response_code} %{filename_effective}\n"' "${@:4}"
+    'connect-timeout = 20' 'speed-limit = 1000' "speed-time = $PATIENCE" "max-time = $4" \
+    'write-out = "%{exitcode} %{response_code} %{filename_effective}\n"' "${@:5}"
   if [ -r "${NETRC_FILE:-}" ]; then
     printf '%s\n' netrc-optional "netrc-file = \"$NETRC_FILE\""
   fi
@@ -250,7 +252,7 @@ fetch_infos() {
       for path in "${left[@]}"; do
         hash=$(hash_of "$path")
         rm -f -- "$WORK/${hash:?}.new"
-        request "$cache/$hash.narinfo" "$WORK/$hash.new" "$size"
+        request "$cache/$hash.narinfo" "$WORK/$hash.new" "$size" "$PATIENCE"
       done | transfer 32 "$size"
     )
     rest=()
@@ -380,11 +382,15 @@ drop_download() {
   [ "${DAMAGED["$1"]}" -lt 3 ] || RETRY=""
 }
 
-# Check signatures and contents of store paths in a binary cache on this computer.
+# Check signatures and contents of store paths in a binary cache on this computer. A small
+# file can unpack to an endless one, or need more memory than this service may use. Then
+# this fails, too.
 #
-# Usage: verify <directory> <store path>...
+# Usage: verify <size of the contents> <directory> <store path>...
 verify() {
-  run_nix store verify --quiet "${TRUST[@]}" --store "file://$1" "${@:2}"
+  timeout --kill-after=10 $((PATIENCE + $1 / 1048576)) \
+    nix --offline --extra-experimental-features nix-command \
+    store verify --quiet "${TRUST[@]}" --store "file://$2" "${@:3}"
 }
 
 # Complete the archives in WANTED and move them to DIR. An interrupted download goes on
@@ -394,16 +400,22 @@ verify() {
 # Results: PROBLEM and, if trying again can help, RETRY
 fetch_archives() {
   local app="$1" reserve="$2" hash nar have missing=0 free code status file source largest=0
+  local contents=0 most=0 bad=""
   local -a paths=() open=() files=()
-  local -A limits=() answers=()
+  local -A limits=() claims=() answers=()
 
   RETRY=1
   for hash in "${WANTED[@]}"; do
-    if ! read_info "$WORK/$hash.narinfo"; then
+    if [ "${DAMAGED["$hash"]:-0}" -ge 3 ]; then
+      PROBLEM="a downloaded file is damaged"
+      RETRY=""
+      return 1
+    elif ! read_info "$WORK/$hash.narinfo"; then
       PROBLEM="its metadata cannot be read"
       return 1
     fi
     paths+=("$INFO_PATH")
+    contents=$((contents + INFO_NAR_SIZE))
     nar="$WORK/nar/$hash.nar"
     have=$(size_of "$nar")
     if [ "$have" -gt "$INFO_SIZE" ]; then
@@ -413,15 +425,22 @@ fetch_archives() {
     if [ "$have" -lt "$INFO_SIZE" ]; then
       open+=("$hash")
       limits["$hash"]=$((INFO_LIMIT - have))
+      claims["$hash"]=$((INFO_SIZE - have))
+      most=$((most + INFO_LIMIT - have))
       [ "$INFO_LIMIT" -le "$largest" ] || largest="$INFO_LIMIT"
       missing=$((missing + INFO_SIZE - have))
     fi
   done
   free=$(df -k --output=avail -- "$DIR" | tail -n 1)
   free="${free// /}"
-  if ! [[ $free =~ $SIZE_RE ]] || [ $((free / 1024 - missing / 1048576)) -lt "$reserve" ]; then
+  if ! [[ $free =~ $SIZE_RE ]] || [ $((free - missing / 1024)) -lt $((reserve * 1024)) ]; then
     PROBLEM="not enough free disk space: it needs $((missing / 1048576)) MiB, and $reserve MiB have to stay free"
     return 1
+  fi
+  # The signature does not cover the stated sizes. Accept larger files only if there is
+  # enough space for them.
+  if [ $((free - most / 1024)) -lt $((reserve * 1024)) ]; then
+    for hash in "${open[@]}"; do limits["$hash"]="${claims["$hash"]}"; done
   fi
 
   if [ "${#open[@]}" -gt 0 ]; then
@@ -433,7 +452,8 @@ fetch_archives() {
       for hash in "${open[@]}"; do
         source=$(cat -- "$WORK/$hash.source") || continue
         ! is_address "$source" ||
-          request "$source" "$WORK/nar/$hash.nar" "${limits["$hash"]}" 'continue-at = "-"'
+          request "$source" "$WORK/nar/$hash.nar" "${limits["$hash"]}" \
+            $((3600 + ${limits["$hash"]} / 16384)) 'continue-at = "-"'
       done | transfer 4 "$largest"
     )
     for hash in "${open[@]}"; do
@@ -441,7 +461,7 @@ fetch_archives() {
       if [ "$code" = 0 ] && correct_size "$hash"; then
         continue
       elif [ "$code" = 63 ]; then
-        PROBLEM="a file is larger than it can be"
+        PROBLEM="a file is larger than it should be"
         drop_download "$hash"
         continue
       fi
@@ -458,14 +478,18 @@ fetch_archives() {
   fi
 
   say "$app: checking the archives"
-  if ! verify "$WORK" "${paths[@]}" >&2; then
-    PROBLEM="a downloaded file is damaged"
+  if ! verify "$contents" "$WORK" "${paths[@]}" >&2; then
     for hash in "${WANTED[@]}"; do
-      if ! read_info "$WORK/$hash.narinfo" || ! verify "$WORK" "$INFO_PATH" 2>/dev/null; then
+      if ! read_info "$WORK/$hash.narinfo" ||
+        ! verify "$INFO_NAR_SIZE" "$WORK" "$INFO_PATH" 2>/dev/null; then
         drop_download "$hash"
+        bad=1
       fi
     done
-    return 1
+    if [ -n "$bad" ]; then
+      PROBLEM="a downloaded file is damaged"
+      return 1
+    fi
   fi
   for hash in "${WANTED[@]}"; do
     files+=("$WORK/nar/$hash.nar" "$WORK/$hash.narinfo")
@@ -483,36 +507,44 @@ fetch_archives() {
   RETRY="" PROBLEM=""
 }
 
+# Did a launcher ask for a check?
+is_requested() {
+  [ "${LISTEN_FDS:-}" = 1 ] && read -r -t 0 -u 3
+}
+
 # Read all archives now and then, and after a launcher could not unpack one. Damaged ones
 # go, so that they are downloaded again.
 check_archives() {
-  local file age status marker
+  local file age status marker contents=0
   local -a paths=()
   age=$(($(date +%s) - $(stat -c %Y -- "$DIR/checked" 2>/dev/null || echo 0)))
   if [ "$age" -ge 0 ]; then
     # Everybody can ask for a check, so not too often
     [ "$age" -ge 600 ] || return 0
     # Otherwise after six days
-    [ "$age" -ge 518400 ] || { [ -s "$DIR/damaged" ] && [ "$DIR/damaged" -nt "$DIR/checked" ]; } ||
-      return 0
+    [ "$age" -ge 518400 ] || is_requested || return 0
   fi
-  # Requests from now on count for the next check
+  if is_requested; then
+    read -r -t 1 -N 65536 -u 3 _ 2>/dev/null || true
+  fi
   : >"$WORK/checked" || return 0
   for file in "$DIR/"*.narinfo; do
     if read_info "$file" && [ "$(hash_of "$INFO_PATH").narinfo" = "${file##*/}" ]; then
       paths+=("$INFO_PATH")
+      contents=$((contents + INFO_NAR_SIZE))
     else
       rm -f -- "${file:?}"
     fi
   done
   if [ "${#paths[@]}" -gt 0 ]; then
     say "Checking the archives on this computer"
-    if ! verify "$DIR" "${paths[@]}" 2>/dev/null; then
+    if ! verify "$contents" "$DIR" "${paths[@]}" 2>/dev/null; then
       for file in "${paths[@]}"; do
         status=0
-        verify "$DIR" "$file" 2>/dev/null || status=$?
-        # More than that means that Nix did not get to the end
-        if [ "$status" -gt 0 ] && [ "$status" -lt 8 ]; then
+        has_info "$DIR" "$file" || true
+        verify "$INFO_NAR_SIZE" "$DIR" "$file" 2>/dev/null || status=$?
+        # Up to 7 is an answer of Nix, 124 took too long, and 137 was killed for its memory
+        if { [ "$status" -gt 0 ] && [ "$status" -lt 8 ]; } || [ "$status" = 124 ] || [ "$status" = 137 ]; then
           echo "The archive of $file is damaged"
           file=$(hash_of "$file")
           rm -f -- "${DIR:?}/${file:?}.narinfo" "${DIR:?}/nar/${file:?}.nar"
@@ -524,8 +556,6 @@ check_archives() {
       done
     fi
   fi
-  # A change of this file starts the service again, so do not touch it without need
-  [ "$(size_of "$DIR/damaged")" -lt 4096 ] || : >"$DIR/damaged"
   mv -fT -- "$WORK/checked" "$DIR/checked"
 }
 
@@ -663,11 +693,14 @@ keep_all() {
   local app path reserve again="" system problems="" info="$DIR/nix-cache-info"
   if ! { mkdir -p -- "$DIR/nar" "$DIR/ready" "$WORK/nar" "$WORK/new" "$ROOTS_DIR" &&
     chmod 700 -- "$WORK" && { [ -s "$info" ] || echo "StoreDir: $STORE" >"$info"; } &&
-    cp -- "$info" "$WORK/nix-cache-info" && cp -- "$info" "$WORK/new/nix-cache-info" &&
-    { [ -e "$DIR/damaged" ] || { : >"$DIR/damaged" && chmod 622 -- "$DIR/damaged"; }; }; }; then
+    cp -- "$info" "$WORK/nix-cache-info" && cp -- "$info" "$WORK/new/nix-cache-info"; }; then
     say "Cannot write to $DIR. Trying again later."
     return 1
   fi
+
+  # The Nix daemon sees DIR as read-only and refuses it without the folders that Nix
+  # creates in every binary cache. This creates them.
+  run_nix store info --store "file://$DIR" >/dev/null 2>&1 || true
 
   CACHES=()
   TRUST=()

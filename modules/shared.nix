@@ -396,7 +396,8 @@ let
 
   # NixOS only, see ./keep-compressed.nix
   isKeptCompressed = name: lib.elem name (cfg.keepCompressed or [ ]);
-  archiveDir = "/var/lib/deferred-apps-compressed";
+  # The read-only view of the archives
+  archiveDir = "/run/deferred-apps-compressed";
 
   firstNonNull = value: fallback: if value != null then value else fallback;
 

@@ -6,10 +6,16 @@
 #
 #   deferred-apps-compressed.service   downloads the archives after a switch and at
 #                                      boot, see ../wrappers/keep-compressed.sh
+#   /var/lib/deferred-apps-compressed  the archives, which belong to the service's user
+#   /run/deferred-apps-compressed      a read-only view of them, for everybody else
 #   nix.settings.trusted-substituters  lets the launchers of ordinary users name the
 #                                      archives as a source. Nix does not ask this
 #                                      source by itself, so nothing else changes, and
 #                                      it checks the signatures as for a download
+#
+# The view exists for the Nix daemon. It runs as root, creates missing files in a binary
+# cache that it opens, and follows links. In a folder of another user, that would let
+# this user overwrite any file. On a read-only file system without links, it cannot.
 #
 # The service runs as a system user of its own, which owns the archives, and nothing of
 # it runs as root. The Nix daemon adds its GC roots, as for any user, and systemd hands
@@ -23,7 +29,9 @@
 
 let
   cfg = config.programs.deferredApps;
+  # The view
   inherit (cfg.compressedCopies) dir apps;
+  stateDir = "/var/lib/deferred-apps-compressed";
   user = "deferred-apps-compressed";
   exe = "${script}/libexec/deferred-apps-keep-compressed";
 
@@ -48,10 +56,11 @@ let
       }
       ${lib.toShellVars {
         TABLE = "${table}";
-        DIR = dir;
+        DIR = stateDir;
         SYSTEM = "/run/current-system";
         STORE = builtins.storeDir;
         RETRY_AFTER = 15;
+        PATIENCE = 60;
       }}
       NETRC_FILE="''${CREDENTIALS_DIRECTORY:-}/netrc"
     ''
@@ -92,7 +101,7 @@ in
       # The last name was removed, so no service is left to clean up. Does nothing if
       # the directory does not exist.
       (lib.mkIf (apps == [ ]) {
-        systemd.tmpfiles.rules = [ "R ${dir}" ];
+        systemd.tmpfiles.rules = [ "R ${stateDir}" ];
       })
       (lib.mkIf (apps != [ ]) {
         assertions = [
@@ -119,11 +128,31 @@ in
         };
 
         systemd = {
-          # Launchers write to this file if they could not unpack an archive
-          paths.deferred-apps-compressed = {
+          mounts = [
+            {
+              description = "Read-only view of the compressed copies of deferred apps";
+              wantedBy = [ "multi-user.target" ];
+              what = stateDir;
+              where = dir;
+              type = "none";
+              options = "bind,ro,nosymfollow,nosuid,nodev,noexec";
+            }
+          ];
+          # Launchers write to it if they could not unpack an archive. It stores nothing,
+          # and the service does not use what they write.
+          sockets.deferred-apps-compressed = {
             description = "Requests to check compressed copies of deferred apps";
-            wantedBy = [ "paths.target" ];
-            pathConfig.PathModified = "${dir}/damaged";
+            wantedBy = [ "sockets.target" ];
+            socketConfig = {
+              ListenFIFO = "${dir}-check";
+              SocketMode = "0622";
+              RemoveOnStop = true;
+              FlushPending = true;
+              # Every user can write. The default would close it for good after a flood.
+              TriggerLimitIntervalSec = 0;
+              PollLimitIntervalSec = "10s";
+              PollLimitBurst = 2;
+            };
           };
           # The script then reads all archives, if it has not done so for six days
           timers.deferred-apps-compressed = {
@@ -145,7 +174,7 @@ in
               "nix-daemon.socket"
               "network.target"
             ];
-            # Any user can start it through the path unit, which must not make it fail
+            # Any user can start it through the socket, which must not make it fail
             startLimitIntervalSec = 0;
             environment = {
               NIX_REMOTE = "daemon";
@@ -164,7 +193,16 @@ in
               LoadCredential = "netrc:${config.nix.settings.netrc-file or "/etc/nix/netrc"}";
               SetCredential = "netrc:#";
               Restart = "no";
-              StateDirectory = baseNameOf dir;
+              # Also the folders in it, before anything else can create them
+              StateDirectory = map (name: baseNameOf stateDir + name) [
+                ""
+                "/nar"
+                "/ready"
+                "/roots"
+              ];
+              # An archive that needs too much memory to unpack is a bad one, and no reason to
+              # stop
+              OOMPolicy = "continue";
               # Nix starts threads for every processor
               TasksMax = 1024;
               # Unlike the other services, this one downloads by itself

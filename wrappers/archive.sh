@@ -5,7 +5,7 @@
 # wrappers of apps with this option.
 #
 # The archives are a binary cache that the Nix daemon lets every user name as a source.
-# The daemon checks the signatures as for a download.
+# The daemon checks the signatures as for a download. The directory is a read-only view.
 #
 # Configuration: _deferred_ARCHIVE_DIR
 
@@ -37,9 +37,9 @@ unpack_archives() {
   fi
 
   say "deferred-apps: The compressed copy of $_deferred_PNAME could not be used, so it has to be downloaded"
-  # Lets the service look for damage. It does not use what is written.
-  if [ -w "$_deferred_ARCHIVE_DIR/damaged" ]; then
-    { echo >>"$_deferred_ARCHIVE_DIR/damaged"; } 2>/dev/null || true
+  # A FIFO that lets the service look for damage. Does not wait if it is full.
+  if [ -p "$_deferred_ARCHIVE_DIR-check" ]; then
+    echo | dd of="$_deferred_ARCHIVE_DIR-check" oflag=nonblock conv=nocreat,notrunc status=none 2>/dev/null || true
   fi
   _deferred_UNPACKING="" _deferred_NIX_OPTIONS=()
   _deferred_DOWNLOAD_SIZE="" _deferred_UNPACKED_SIZE="" _deferred_WILL_BUILD=""
