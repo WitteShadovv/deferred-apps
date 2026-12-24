@@ -435,6 +435,10 @@ let
       [ "$status" = 0 ] && [ ! -s stdout ] || fail "exit status $status, or started the app"
       kill -0 "$first" || fail "this should test a download that is still running"
     }
+    # Does this launch wait for the lock?
+    waits() {
+      grep -qzx -- "--wait" $(sed "s|[0-9]\+|/proc/&/cmdline|g" "/proc/$1/task/$1/children") 2>/dev/null
+    }
     # A launch that waits for the download
     start_waiting() {
       # Without a lock of the test itself
@@ -472,6 +476,8 @@ let
         echo 'exec ${pkgs.libnotify}/bin/notify-send "$@"'
       } > fakes/notify-send
       chmod +x fakes/notify-send
+      # Until the test goes on. The second launch waits as long as the first one is there.
+      sed -i 's/timeout 3 notify-send/timeout 600 notify-send/; s/flock --wait 10 /flock --wait 0.2 /' wrapper
       finish_first() {
         uninstall
         rm -f finishing
@@ -488,6 +494,7 @@ let
 
       finish_first
       click_in_background
+      eventually waits "$second"
       sleep 0.5
       rm slow
       end_first
@@ -506,7 +513,7 @@ let
       # The first launch does not get that far
       finish_first
       click_in_background
-      sleep 0.5
+      eventually waits "$second"
       kill -KILL "$first"
       rm slow
       end_first
@@ -1414,8 +1421,10 @@ in
 
   # The status command looks at the lock, which is not a download
   wrapper-update-lock-check = mkUpdateCheck "wrapper-update-lock-check" { } ''
-    flock --shared "$XDG_RUNTIME_DIR/deferred-apps/fake.lock" sleep 0.1 &
-    sleep 0.05
+    LOCK="$XDG_RUNTIME_DIR/deferred-apps/fake.lock"
+    flock --shared "$LOCK" sleep 0.1 &
+    locked() { ! flock --nonblock "$LOCK" true; }
+    for _ in $(seq 100); do ! locked || break; done
     launch
     started fake-out
     settle
@@ -1778,6 +1787,19 @@ in
     ended
     [ "$status" = 143 ] && [ ! -s stdout ] || fail "stopped: exit status $status"
     eventually grep -qx "close $id" "$NOTIFICATIONS"
+    # Also if notify-send has just been started
+    uninstall
+    : > "$NOTIFICATIONS"
+    cp wrapper wrapper-normal
+    sed -i 's|^\( *\)-- "$title" "Open it when .*|&\n\1sleep 1|' wrapper
+    ! cmp -s wrapper wrapper-normal || fail "could not add a delay"
+    click file
+    question
+    kill -TERM "$launcher"
+    ended
+    [ "$status" = 143 ] && [ ! -s stdout ] || fail "stopped early: exit status $status"
+    eventually grep -qx "close $id" "$NOTIFICATIONS"
+    cat wrapper-normal > wrapper
     # A pipe of a launch that was killed does no harm
     [ -p "$PIPE" ] || fail "this should test an old pipe"
     launch file
@@ -1832,7 +1854,7 @@ in
       : > "$CALLS"
       ./wrapper first > stdout-first 2> stderr-first < /dev/null &
       first=$!
-      sleep 0.1
+      eventually test -e "$XDG_RUNTIME_DIR/deferred-apps/fake.download"
       # Bash counts whole seconds. This one waits for more than one of them.
       click second
       status=0
@@ -1906,15 +1928,17 @@ in
   wrapper-question-confirm =
     mkQuestionCheck "wrapper-question-confirm" { confirmDownload = "ask"; }
       ''
-        long_after 2
-        printf '#!%s\nsleep "$THINKING"\n' "$BASH" > fakes/zenity
+        long_after 45
+        printf '#!%s\n' "$BASH" > fakes/zenity
         chmod +x fakes/zenity
         start_server
-        FAKE_SLEEP="" THINKING=4 launch
+        # Bash starts to count here, as if the launch had begun earlier
+        SECONDS=1000 launch
         launched ""
         [ "$(questions)" = 0 ] || fail "counted the time before the download"
         uninstall
-        FAKE_SLEEP=4 THINKING=0 click
+        long_after 0
+        click
         question
         user Click "$id" open
         ended
@@ -2052,6 +2076,7 @@ in
     mkdir -p new/libexec
     ln -s ../../wrapper-new new/libexec/deferred-fake
     start_waiting ./new/libexec/deferred-fake
+    grep -q "Waiting for an earlier download to end..." "$NOTIFICATIONS" || fail "the user should know"
     go
     end_first
     wait "$waiting" || fail "exit status $?"
@@ -2142,14 +2167,77 @@ in
     : > "$CALLS"
     start_first
     start_waiting ./wrapper file
-    go
-    rm go
     kill -TERM "$first"
     end_first
     eventually downloaded_twice
     go
     wait "$waiting" || fail "exit status $?"
     [ "$(cat stdout-waiting)" = "launched: file" ] || fail "should take over"
+  '';
+
+  # The signal comes when a command has started, but the launcher has not noted its ID
+  wrapper-click-stop-early = mkRuntimeCheck "wrapper-click-stop-early" (packageApp { }) ''
+    sed -i 's/^\( *\)_deferred_CHILD=\$!$/\1sleep 1; &/' wrapper
+    grep -q "sleep 1; *_deferred_CHILD" wrapper || fail "could not add a delay"
+    FAKE_SLEEP=30 ./wrapper > stdout 2> stderr < /dev/null &
+    first=$!
+    eventually called "--realise"
+    kill -TERM "$first"
+    status=0
+    wait "$first" || status=$?
+    [ "$status" = 143 ] && [ ! -s stdout ] || fail "started, or exit status $status"
+    eventually called "nix-store stopped"
+    eventually flock --nonblock "$XDG_RUNTIME_DIR/deferred-apps/fake.lock" true
+  '';
+
+  # Stopped when the app is there, but does not run yet
+  wrapper-click-stop-finished = mkClickCheck "wrapper-click-stop-finished" { } ''
+    start_server
+    start_first
+    start_waiting ./wrapper file
+    # As `deferred-apps stop` does it
+    exec 8< "$DOWNLOAD"
+    flock 8
+    read -r pid start _ < "$DOWNLOAD"
+    go
+    eventually grep -q "Fake is ready" "$NOTIFICATIONS"
+    echo "$pid $start" > "''${DOWNLOAD%.download}.stopped"
+    kill -TERM "$pid"
+    exec 8<&-
+    end_first
+    [ "$first_status" = 143 ] && [ ! -s stdout-first ] || fail "started, or exit status $first_status"
+    status=0
+    wait "$waiting" || status=$?
+    [ "$status" = 1 ] && [ ! -s stdout-waiting ] || fail "the waiting launch started, or exit status $status"
+    grep -q "its download was stopped" stderr-waiting || fail "should say why"
+    nothing_running
+    # The app is there for the next start
+    click_again
+    launched ""
+  '';
+
+  # While a failure is reported, a click is a new attempt
+  wrapper-click-failed = mkClickCheck "wrapper-click-failed" { } ''
+    start_server
+    {
+      echo "#!$BASH"
+      echo 'case "$*" in *"Failed to"*) touch failing; while [ -e slow ]; do sleep 0.05; done ;; esac'
+      echo 'exec ${pkgs.libnotify}/bin/notify-send "$@"'
+    } > fakes/notify-send
+    chmod +x fakes/notify-send
+    sed -i 's/timeout 3 notify-send/timeout 600 notify-send/' wrapper
+    touch slow go
+    FAKE_FAIL=1 ./libexec/deferred-fake > stdout-first 2> stderr-first < /dev/null &
+    first=$!
+    eventually test -e failing
+    start_waiting ./libexec/deferred-fake
+    [ "$(answers)" = 0 ] || fail "nothing is being downloaded"
+    rm slow
+    end_first
+    [ "$first_status" = 1 ] || fail "exit status $first_status"
+    wait "$waiting" || fail "exit status $?"
+    [ "$(cat stdout-waiting)" = "launched: " ] || fail "the click was lost"
+    nothing_running
   '';
 
   # The app gets the process ID of its launcher. While somebody checks which process
@@ -2251,7 +2339,14 @@ in
     grep -q "fake: no launcher is downloading it, but a download that was left behind" stdout ||
       fail "should mention the download"
     ! grep -q "stopped" stdout || fail "stopped something"
+    # A click waits for that, and says so
+    : > "$NOTIFICATIONS"
+    start_waiting ./libexec/deferred-fake
+    grep -q "Starting Fake... | Waiting for an earlier download to end..." "$NOTIFICATIONS" ||
+      fail "the user should know"
     go
+    wait "$waiting" || fail "exit status $?"
+    [ "$(cat stdout-waiting)" = "launched: " ] || fail "the click was lost"
     eventually flock --nonblock "$LOCK" true
 
     # Another process has the ID by now
@@ -2354,7 +2449,7 @@ in
         long_after 0
         finish_first 1.1
         click_in_background
-        sleep 0.5
+        eventually waits "$second"
         rm slow
         end_first
         [ "$first_status" = 0 ] && [ ! -s stdout-first ] || fail "both have started: $first_status"
@@ -2553,6 +2648,34 @@ in
     wait "$waiting" || fail "exit status $?"
     [ "$(cat stdout-waiting)" = "launched: fake-new " ] || fail "should open the update"
     [ "$(downloads)" = 1 ] || fail "should download once"
+    settle
+  '';
+
+  # A third click while the update ends. The second one opens the app.
+  wrapper-click-update-ends = mkUpdateCheck "wrapper-click-update-ends" { } ''
+    ${clickHarness}
+    click_again
+    started fake-out
+    eventually grep -qsx 42 "$DOWNLOAD"
+    forget fake-out
+    start_waiting ./libexec/deferred-fake
+    {
+      head -n 1 fakes/notify-send
+      echo "[[ \$* != *'Fake is downloaded'* ]] || { touch $PWD/ending; while [ -e $PWD/slow ]; do sleep 0.05; done; }"
+      tail -n +2 fakes/notify-send
+    } > tmp-fake
+    touch slow
+    cat tmp-fake > fakes/notify-send
+    go
+    eventually test -e ending
+    ./libexec/deferred-fake > stdout-third 2> stderr-third < /dev/null &
+    third=$!
+    ends_or_waits() { gone "$third" || waits "$third"; }
+    eventually ends_or_waits
+    rm slow
+    wait "$waiting" || fail "exit status $?"
+    wait "$third" || fail "exit status $?"
+    [ "$(cat stdout-waiting stdout-third)" = "launched: fake-new " ] || fail "should open once"
     settle
   '';
 
@@ -3445,6 +3568,22 @@ in
     started fake-out
     settle
     [ "$(downloads)" = 1 ] || fail "should download"
+
+    # Another start while NetworkManager takes its time
+    forget fake-new
+    : > "$CALLS"
+    { echo "#!$BASH"; echo 'echo >> asked; until [ -e answer ]; do sleep 0.05; done; echo "u 1"'; } > fakes/busctl
+    sed -i 's/timeout 3 busctl/timeout 600 busctl/' wrapper
+    ./wrapper > stdout-first 2> stderr-first < /dev/null &
+    first=$!
+    eventually test -e asked
+    ./wrapper > stdout-second 2> stderr-second < /dev/null &
+    second=$!
+    asked_twice() { [ "$(wc -l < asked)" = 2 ]; }
+    eventually asked_twice
+    touch answer
+    wait "$first" "$second" || fail "exit status $?"
+    [ "$(count "is not downloaded: this connection is metered.")" = 2 ] || fail "wrong words"
   '';
 
   wrapper-free-space-refused =

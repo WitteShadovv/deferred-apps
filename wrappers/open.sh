@@ -18,7 +18,7 @@ _deferred_QUESTION_TIMEOUT=1800
 # Runs in the background and writes to the pipe. SIGTERM withdraws the question.
 # shellcheck disable=SC2329 # called by ask_to_open
 show_question() {
-  local title pid
+  local title before="${!:-}"
   local -a options=(--urgency=normal --expire-time=0 --action=default=Open --action=open=Open)
   release_lock
   # Not transient with generic texts, unlike other notifications: GNOME would close it
@@ -28,14 +28,14 @@ show_question() {
     title="$(public_name) is ready"
     options+=(--app-name="Deferred Apps" --icon="$_deferred_ICON")
   fi
+  # Before notify-send starts, or a signal in between leaves the question on the screen
+  trap '[ "${!:-}" != "$before" ] || exit 0; withdraw_notification "$!"' TERM
   # Nix does not collect a store path that is in the environment of a process.
   # On SIGINT, notify-send closes the notification.
   env --default-signal=INT "_deferred_IN_USE=${_deferred_OUT_PATHS[*]}" \
     notify-send "${options[@]}" --id-fd=3 --selected-action-fd=3 --activation-token-fd=3 \
     -- "$title" "Open it when it suits you." 3>&1 >/dev/null &
-  pid=$!
-  trap 'withdraw_notification "$pid"' TERM
-  if wait "$pid"; then echo closed; else echo failed; fi
+  if wait "$!"; then echo closed; else echo failed; fi
 }
 
 # Returns if the app should start now. Another launch may have asked before: withdraw
@@ -61,6 +61,7 @@ ask_to_open() {
   # Another reason for a new notification: GNOME does not say when a replaced one was
   # closed
   retire_notification "{app} is downloaded"
+  expect_child
   show_question 1>&"$fd" 2>/dev/null </dev/null &
   _deferred_CHILD=$!
   while IFS= read -r -t "$patience" -u "$fd" answer || answer=timeout; do

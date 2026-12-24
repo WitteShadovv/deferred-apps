@@ -219,6 +219,9 @@ die() {
   record_result "${_deferred_STILL_USED:+update-}failed" "${_deferred_CODE:-other}"
 
   [ -z "$_deferred_STILL_USED" ] || note_failed_update "$1"
+  # Before the notification, which can take seconds: a click must not hear that the app
+  # is still being downloaded
+  end_download
   message+="${_deferred_TOO_OLD:+ $_deferred_TOO_OLD}"
   # The path of the log contains the name of the app
   if [ -n "$_deferred_LOG_FILE" ] && [ "$_deferred_NOTIFICATION_DETAIL" != "generic" ]; then
@@ -260,9 +263,18 @@ clean_temp_roots() {
   done
 }
 
+# A signal can come after a child has started, but before its process ID is in
+# _deferred_CHILD. So call this first: stop_child then sees if there is a new child.
+expect_child() {
+  _deferred_CHILD="after ${!:-}"
+}
+
 # shellcheck disable=SC2329 # called by traps
 stop_child() {
-  [ -n "$_deferred_CHILD" ] || return 0
+  case "$_deferred_CHILD" in
+    "" | "after ${!:-}") return 0 ;;
+    after*) _deferred_CHILD=$! ;;
+  esac
   kill -TERM "$_deferred_CHILD" 2>/dev/null || true
   # Ctrl+Z suspends it, too, and then it only ends once it goes on
   kill -CONT "$_deferred_CHILD" 2>/dev/null || true
@@ -292,6 +304,7 @@ clean_up() {
 # that can take long runs in the background while the wrapper waits for it.
 run_child() {
   local _deferred_status=0
+  expect_child
   "$@" <&0 &
   _deferred_CHILD=$!
   wait "$_deferred_CHILD" || _deferred_status=$?
@@ -434,6 +447,7 @@ run_nix() {
   # Results never share a pipe with messages: an error page of a cache is part of a
   # message and could look like a result. They are short, so they fit into the pipe.
   exec {out_fd}<> <(:)
+  expect_child
   # LC_ALL=C: explain_failure looks for English messages
   if command -v awk >/dev/null 2>&1; then
     exec {log_fd}< <(LC_ALL=C exec "$@" --log-format internal-json 2>&1 >&"$out_fd" </dev/null)
