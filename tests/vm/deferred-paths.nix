@@ -324,7 +324,11 @@ pkgs.testers.runNixOSTest {
             shown = machine.succeed("cat /deferred/docs/file").strip()
             root = machine.succeed("readlink /run/deferred-apps-paths/docs/root").strip()
             assert shown == f"content of {root.split('-vm-')[1]}", (shown, root)
-            assert root == wanted, (root, wanted)
+            if root != wanted:
+                # The file was open just when the folder should be replaced
+                run = machine.succeed("systemctl show -P InvocationID deferred-paths-refresh").strip()
+                out = machine.succeed(f"journalctl -o cat _SYSTEMD_INVOCATION_ID={run}")
+                assert "/deferred/docs: in use" in out, (root, wanted, out)
         # What is mounted survives a garbage collection
         machine.succeed("rm /root/both*", "nix-collect-garbage >&2")
         machine.succeed("grep 'content of docs' /deferred/docs/file")
