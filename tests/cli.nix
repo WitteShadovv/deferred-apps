@@ -722,6 +722,12 @@ in
         XDG_DATA_DIRS=/missing run status --json
         expect 0
         json '.apps == []'
+
+        # Some services have no USER
+        user=$(id -un)
+        unset USER
+        XDG_DATA_DIRS=/missing run doctor
+        grep -qF "/etc/profiles/per-user/$user/share/" stdout || fail "profile of the user"
       '';
 
   # Manifests are data from files: nothing in them may reach a path, an option or

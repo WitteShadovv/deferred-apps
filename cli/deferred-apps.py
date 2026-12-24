@@ -17,6 +17,7 @@ import contextlib
 import fcntl
 import json
 import os
+import pwd
 import re
 import select
 import shlex
@@ -284,10 +285,18 @@ def read_manifest(path):
     return app
 
 
+def user_name():
+    """Without it, the apps of this user would look like removed ones."""
+    try:
+        return os.environ.get("USER") or pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return ""
+
+
 def manifest_dirs():
     """Where manifests can be, most important first."""
     home = os.path.expanduser("~")
-    user = os.environ.get("USER", "")
+    user = user_name()
     data_home = os.environ.get("XDG_DATA_HOME") or f"{home}/.local/share"
     state_home = os.environ.get("XDG_STATE_HOME") or f"{home}/.local/state"
     shares = [data_home]
@@ -2210,7 +2219,7 @@ def is_menu_entry(path):
 def installed_profiles():
     """Pairs of a label and the directory of a profile of the system or the user."""
     home = os.path.expanduser("~")
-    user = os.environ.get("USER", "")
+    user = user_name()
     state_home = os.environ.get("XDG_STATE_HOME") or f"{home}/.local/state"
     profiles = [("system", "/run/current-system/sw")]
     if NAME_RE.fullmatch(user):
