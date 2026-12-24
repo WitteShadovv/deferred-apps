@@ -14,11 +14,10 @@
 #   - Every Nix command goes through `clean_nix`. The user's nix.conf is in the
 #     home directory, and Nix loads any library that it names (plugin-files).
 #
-# Configuration, with the prefix _deferred_: PNAME, DISPLAY_NAME, RECIPE, APP_PATH
-# (the output with the program), APP_PATHS (every output that is needed), DRV_PATH,
-# STORE_DIR, GC_ROOT, KEEP_FOR, OFFLINE, PRE_DOWNLOAD_CHECK, SHOW_NOTIFICATION,
-# NOTIFICATION_DETAIL, NOTIFICATION_TITLE, NOTIFICATION_BODY, NIX_BIN, TOOLS_PATH,
-# ICON, and LAUNCH: "terminal" or "desktop".
+# Configuration, with the prefix _deferred_: PNAME, DISPLAY_NAME, RECIPE, APP_PATHS
+# (every output that is needed), DRV_PATH, STORE_DIR, GC_ROOT, KEEP_FOR,
+# SHOW_NOTIFICATION, NOTIFICATION_DETAIL, NIX_BIN, TOOLS_PATH, ICON, and LAUNCH:
+# "terminal" or "desktop".
 #
 # A variable that the user has exported stays exported when it gets another value. So
 # everything that exists when the app starts has the prefix, also in `main`.
@@ -64,19 +63,6 @@ clean_nix() {
 
 is_available() {
   clean_nix nix-store --check-validity "${_deferred_APP_PATHS[@]}" 2>/dev/null
-}
-
-# Settings that can forbid a download
-may_download() {
-  if [ "$_deferred_OFFLINE" = "1" ] || [ "${DEFERRED_APPS_OFFLINE-}" = "1" ]; then
-    die "{app} is not on this machine, and downloads are turned off."
-  fi
-  # A command of the configuration, so it gets the PATH of the user
-  if [ -n "$_deferred_PRE_DOWNLOAD_CHECK" ]; then
-    PATH="$_deferred_USER_PATH" DEFERRED_APP_NAME="$_deferred_PNAME" DEFERRED_APP_PATH="$_deferred_APP_PATH" \
-      /bin/sh -c "$_deferred_PRE_DOWNLOAD_CHECK" >&2 </dev/null ||
-      die "{app} was not downloaded: the check before downloads failed."
-  fi
 }
 
 # Download every output that the wrapper is built from
@@ -167,17 +153,16 @@ takes_one_argument() {
 }
 
 main() {
-  local _deferred_launch _deferred_program _deferred_arg
+  local _deferred_launch _deferred_program _deferred_arg _deferred_urgency
   local -a _deferred_words
 
   if ! is_available; then
-    may_download
+    [ "${DEFERRED_APPS_OFFLINE-}" != "1" ] ||
+      die "{app} is not on this machine, and downloads are turned off."
     # GNOME shows no popup for low urgency
-    if [ -t 2 ]; then
-      notify low "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY" >/dev/null 2>&1 &
-    else
-      notify normal "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY" >/dev/null 2>&1 &
-    fi
+    _deferred_urgency=normal
+    [ ! -t 2 ] || _deferred_urgency=low
+    notify "$_deferred_urgency" "Starting {app}..." "Downloading application (first run only)..." >/dev/null 2>&1 &
     fetch || die "Could not download {app}."
   fi
 

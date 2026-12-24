@@ -53,7 +53,14 @@ let
   packageModeTests = import ./package-mode.nix { inherit pkgs lib helpers; };
   batchTests = import ./batch.nix { inherit pkgs helpers; };
   collisionTests = import ./collision.nix { inherit lib helpers; };
-  moduleTests = import ./module.nix { inherit pkgs lib helpers; };
+  moduleTests = import ./module.nix {
+    inherit
+      pkgs
+      lib
+      self
+      helpers
+      ;
+  };
   homeManagerTests = import ./home-manager.nix { inherit pkgs lib helpers; };
   nestedTests = import ./nested.nix { inherit pkgs lib helpers; };
   errorTests = import ./error.nix { inherit helpers; };

@@ -26,7 +26,7 @@ You can mix them. Installing daily apps normally and deferring the large, rare o
 | **Download progress** | v0.4.0: in a notification and in the terminal; v0.3.0: no | in the terminal | in the terminal | in the terminal | in the terminal or app store | no, but it reports when it is done |
 | **Opens files from the file manager** | v0.4.0: [some apps, or if you list the file types](options.md#desktop-entries); v0.3.0: no | yes | no | no | yes | yes, if you list the file types |
 | **Programs from one package** | one | all | any | any | the app | one |
-| **Starts offline after setup** | only once downloaded; v0.4.0: at once for apps in `preload` | yes | only once downloaded | only once downloaded | yes | only once downloaded |
+| **Starts offline after setup** | only once downloaded | yes | only once downloaded | only once downloaded | yes | only once downloaded |
 | **Nix garbage collection removes the app** | yes, unless `gcRoot = true` [^gcroot] | no, while it is configured | yes | yes | no, it is outside the Nix store | yes |
 | **Sandbox** | no [^flatnix] | no | no | no | yes, permissions differ per app | no |
 
@@ -156,7 +156,7 @@ We have not compared download sizes with Flatpak.
 - It also works where no notification service runs, for example on a server or a text console. The Lazy Apps script stops there before the first download.
 - Two deferred apps that want the same command stop the build with an explanation.
 - `gcRoot` can protect a downloaded app from garbage collection. With v0.3.0 and `packages`, this does not follow updates [^gcroot].
-- v0.4.0 adds rules for downloads, such as an offline mode, a question with the size or a minimum of free space, and a [command](cli.md) that shows, fetches and cleans up apps.
+- v0.4.0 adds rules for downloads, such as a question with the size or a minimum of free space, and a [command](cli.md) that shows, fetches and cleans up apps.
 
 Its overlay offers a wrapped version, without a menu entry, of every nixpkgs package that names its main program.
 

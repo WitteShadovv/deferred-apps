@@ -11,9 +11,8 @@
 #   closed          the user has closed the question
 #   failed          the notification server has no buttons, or something went wrong
 #   opened          a newer launch starts the app
-#
-# Configuration: _deferred_OPEN_AFTER_DOWNLOAD_THRESHOLD (in seconds)
 
+_deferred_LONG_DOWNLOAD=45 # seconds. After a shorter one, the app opens by itself
 _deferred_QUESTION_TIMEOUT=1800
 
 # Runs in the background and writes to the pipe. SIGTERM withdraws the question.
@@ -49,7 +48,7 @@ ask_to_open() {
   fi
 
   # A launch has the lock if the app was missing
-  if [ -z "$_deferred_LOCK_FD" ] || [ "$SECONDS" -le "$_deferred_OPEN_AFTER_DOWNLOAD_THRESHOLD" ] ||
+  if [ -z "$_deferred_LOCK_FD" ] || [ "$SECONDS" -le "$_deferred_LONG_DOWNLOAD" ] ||
     { { [ -t 0 ] || [ -t 1 ] || has_terminal; } && has_visible_terminal; } ||
     ! notifications_enabled ||
     ! mkfifo -m 600 -- "$pipe.$$" 2>/dev/null; then
@@ -73,8 +72,12 @@ ask_to_open() {
   done
   case "$answer" in
     open | default) IFS= read -r -t 1 -u "$fd" token || token="" ;;
-    # Only a question that is on the screen can be withdrawn
-    opened) [ -n "$id" ] || IFS= read -r -t 1 -u "$fd" id || true ;;
+    # Only a question that is on the screen can be withdrawn. A busy desktop can take
+    # some time to show it, and nobody waits for this launch any more.
+    opened)
+      release_lock
+      [ -n "$id" ] || IFS= read -r -t 60 -u "$fd" id || true
+      ;;
     timeout) if [ -n "$id" ]; then answer=unanswered; else answer=failed; fi ;;
   esac
   # The pipe with this name can be the one of the newer launch
@@ -92,6 +95,7 @@ ask_to_open() {
         notify normal "Download finished: {app}" "Start it again when you need it."
       fi
       say "deferred-apps: $_deferred_PNAME is downloaded, but was not opened"
+      record_result "not-opened"
       exit 1
       ;;
     failed)

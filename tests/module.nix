@@ -6,6 +6,7 @@
 {
   pkgs,
   lib,
+  self,
   helpers,
 }:
 
@@ -521,7 +522,6 @@ in
       eval = evalNixos {
         packages = [ pkgs.hello ];
         cliApps = [ "tree" ];
-        preload = [ "hello" ];
       };
       profile = pkgs.buildEnv {
         name = "module-profile";
@@ -537,11 +537,192 @@ in
       test -f share/applications/hello.desktop || fail "desktop file not linked"
       test -f share/deferred-apps/apps.d/hello.json || fail "manifest of hello not linked"
       test -f share/deferred-apps/apps.d/tree.json || fail "manifest of tree not linked"
-      test "$(readlink -f share/deferred-apps/preload/hello)" = ${pkgs.hello} || fail "hello not preloaded"
       test "$(readlink -f bin/hello)" = ${pkgs.hello}/bin/hello || fail "the wrapper hides the real hello"
       test "$(basename "$(readlink -f bin/tree)")" = deferred-tree || fail "tree is not deferred"
       touch $out
     '';
+
+  # ===========================================================================
+  # ALL REAL APPS AS ONE BUILD
+  # ===========================================================================
+
+  module-all-packages =
+    let
+      build =
+        (evalNixos {
+          packages = [ pkgs.hello ];
+          cliPackages = [ pkgs.jq ];
+          # Left out, see module-all-packages-warning
+          apps = [ "tree" ];
+          extraApps.cow.package = pkgs.cowsay;
+          paths.folder = pkgs.jq.dev;
+        }).config.system.build.deferredApps;
+    in
+    pkgs.runCommand "check-module-all-packages" { } ''
+      fail() { echo "FAIL: $1"; find ${build}/ -type l -printf "%p -> %l\n"; exit 1; }
+      check() { [ "$(readlink ${build}/"$1")" = "$2" ] || fail "$1"; }
+      check apps/hello ${pkgs.hello}
+      # The output that the launcher runs
+      check apps/jq ${lib.getBin pkgs.jq}
+      check apps/cow ${pkgs.cowsay}
+      check folders/folder ${pkgs.jq.dev}
+      [ "$(find ${build}/ -type l | wc -l)" = 4 ] || fail "other content"
+      touch $out
+    '';
+
+  # Nix code cannot read a warning, so this runs Nix
+  module-all-packages-warning =
+    pkgs.runCommand "check-module-all-packages-warning" { nativeBuildInputs = [ pkgs.nix ]; }
+      ''
+        export HOME="$PWD" NIX_STATE_DIR="$PWD/state" NIX_LOG_DIR="$PWD/log" NIX_CONF_DIR="$PWD"
+        cat > eval.nix <<'EOF'
+        deferredApps:
+        (import ${self.inputs.nixpkgs}/nixos/lib/eval-config.nix {
+          system = "${pkgs.stdenv.hostPlatform.system}";
+          modules = [
+            ${self}/modules/nixos.nix
+            {
+              system.stateVersion = "25.11";
+              programs.deferredApps = deferredApps // { enable = true; };
+            }
+          ];
+        }).config.system.build.deferredApps.drvPath
+        EOF
+
+        build() { nix-instantiate --eval --strict -E "import ./eval.nix { $1 }" 2> log || { cat log; exit 1; }; }
+        fail() { echo "FAIL: $1"; cat log; exit 1; }
+        build 'packages = [ (import ${self.inputs.nixpkgs} { }).hello ]; apps = [ "tree" ]; cliApps = [ "jq" ];'
+        grep -q "leaves out the apps that are configured by name only: jq, tree$" log ||
+          fail "no warning about apps that are left out"
+        build 'extraApps.tree.package = (import ${self.inputs.nixpkgs} { }).tree;'
+        if grep -q "leaves out" log; then fail "a warning without a reason"; fi
+        touch $out
+      '';
+
+  # No derivation that the system is built from may need a real app, or every app
+  # would be installed. Reads the .drv files, so that nothing has to be built.
+  module-all-packages-not-in-system =
+    let
+      app = pkgs.runCommand "only-in-the-build-1.0" { pname = "only-in-the-build"; } "mkdir $out";
+      buildWith =
+        extra:
+        (evalModule {
+          imports = [ extra ];
+          programs.deferredApps = {
+            enable = true;
+            packages = [ app ];
+            paths.folder = app;
+          };
+        }).config.system.build;
+      build = buildWith { };
+      recipe = drv: builtins.unsafeDiscardOutputDependency drv.drvPath;
+    in
+    # Not even evaluated
+    assert
+      build.toplevel.drvPath == (buildWith {
+        system.build.deferredApps = lib.mkForce (throw "the system uses system.build.deferredApps");
+      }).toplevel.drvPath;
+    pkgs.runCommand "check-module-all-packages-not-in-system"
+      {
+        toplevelRecipe = recipe build.toplevel;
+        appsRecipe = recipe build.deferredApps;
+      }
+      ''
+        needed() {
+          echo "$1" > todo
+          cp todo seen
+          while [ -s todo ]; do
+            # Only the inputs: the text of a launcher names the .drv file of its app
+            { xargs grep -oh "(\"$NIX_STORE/[^\"]*\.drv\",\[" < todo || true; } |
+              grep -o "/[^\"]*" | sort -u > found
+            comm -13 seen found > todo
+            sort -u -o seen seen todo
+          done
+          cat seen
+        }
+        needed "$appsRecipe" > all.txt
+        needed "$toplevelRecipe" > system.txt
+        app="/[0-9a-z]*-only-in-the-build-1[.]0[.]drv$"
+        grep -q -e "$app" all.txt || { echo "FAIL: the build has no app"; exit 1; }
+        grep -q -e "-deferred-only-in-the-build-" system.txt || { echo "FAIL: no launcher"; exit 1; }
+        if grep -e "$app" system.txt; then echo "FAIL: the system needs the app"; exit 1; fi
+        touch $out
+      '';
+
+  # ===========================================================================
+  # LAUNCHERS IN THE REST OF THE CONFIGURATION
+  # ===========================================================================
+
+  # The examples of docs/options.md
+  module-launchers-examples =
+    let
+      eval = evalModule (
+        { config, ... }:
+        let
+          inherit (config.programs.deferredApps) launchers;
+        in
+        {
+          programs.deferredApps = {
+            enable = true;
+            packages = [
+              pkgs.hello
+              pkgs.cowsay
+            ];
+            extraApps.cowsay.mimeTypes = [ "application/x-blender" ];
+          };
+          environment.etc."xdg/autostart/hello.desktop".source =
+            "${launchers.hello}/share/applications/${launchers.hello.deferred.desktopId}";
+          systemd.user.services.hello = {
+            wantedBy = [ "graphical-session.target" ];
+            path = [ "/run/current-system/sw" ];
+            serviceConfig.ExecStart = "${lib.getExe launchers.hello} --greeting=hi";
+          };
+          xdg.mime.defaultApplications."application/x-blender" = launchers.cowsay.deferred.desktopId;
+        }
+      );
+      inherit (eval.config.environment) etc;
+      profile = pkgs.buildEnv {
+        name = "launchers-profile";
+        paths = deferredFrom eval.config.environment.systemPackages;
+        inherit (eval.config.environment) pathsToLink;
+      };
+      files = pkgs.linkFarm "launchers-files" {
+        autostart = etc."xdg/autostart/hello.desktop".source;
+        unit = eval.config.systemd.user.units."hello.service".unit;
+        mimeapps = etc."xdg/mimeapps.list".source;
+        inherit profile;
+      };
+      plain = builtins.unsafeDiscardStringContext;
+    in
+    pkgs.runCommand "check-module-launchers-examples"
+      {
+        nativeBuildInputs = [ pkgs.glib ];
+        exportReferencesGraph = [
+          "closure"
+          files
+        ];
+      }
+      ''
+        fail() { echo "FAIL: $1"; exit 1; }
+        program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' ${files}/autostart)
+        [ -x "$program" ] || fail "autostart entry starts nothing: $program"
+        unit=${files}/unit/hello.service
+        grep -qx 'ExecStart=.*-deferred-hello-.*/bin/hello --greeting=hi' "$unit" || fail "wrong command"
+        grep -q '^Environment="PATH=/run/current-system/sw/bin:' "$unit" || fail "the launcher cannot find Nix"
+
+        # What the desktop makes of it
+        mkdir -p home config/xdg
+        cp ${files}/mimeapps config/xdg/mimeapps.list
+        export HOME="$PWD/home" XDG_CONFIG_DIRS="$PWD/config/xdg"
+        export XDG_DATA_DIRS="${files}/profile/share:${pkgs.shared-mime-info}/share"
+        gio mime application/x-blender > mime
+        grep -q "Default application .*: cowsay.desktop" mime || { cat mime; fail "not the default"; }
+
+        for app in ${plain pkgs.hello.outPath} ${plain pkgs.cowsay.outPath}; do
+          if grep -qx "$app" closure; then fail "$app is installed"; fi
+        done
+        touch $out
+      '';
 
   # ===========================================================================
   # MODULE ENABLE/DISABLE TESTS
