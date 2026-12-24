@@ -165,7 +165,7 @@ let
         log 0 "error: path '$path' is required, but there is no substituter that can build it"
         exit 1
       fi
-      log 3 "these 2 paths will be fetched (8.1 MiB download, 1.5 GiB unpacked):"
+      log 3 "these 2 paths will be fetched (8.1 MiB download, ''${FAKE_UNPACKED:-1.5 GiB} unpacked):"
     fi
     [ "$action" = realise ] || exit 0
     if [ -n "''${FAKE_DRV_ERROR:-}" ] && [[ $path == *.drv* ]]; then
@@ -3294,6 +3294,12 @@ in
         fake_df 2500
         launch
         [ "$status" = 1 ] || fail "2500 MiB are not enough"
+        # Text from outside must not reach the arithmetic of Bash, which runs commands
+        export FAKE_UNPACKED="PATH[\$(touch\''${IFS}$PWD/ran)] MiB"
+        launch
+        [ ! -e ran ] || fail "ran a command from a message of Nix"
+        unset FAKE_UNPACKED
+        uninstall
         fake_df 2700
         launch
         launched ""
