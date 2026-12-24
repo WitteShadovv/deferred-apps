@@ -1113,8 +1113,11 @@ in
     started fake-out
     called "Old version opened: fake 1.0 The update to 3.0 follows at a later start, because another version is still downloading." ||
       fail "names the wrong download"
-    use_new
     settle
+    # Opening the app again would not start 2.0
+    ! called "is ready" || fail "announces a version that does not open"
+    called "An update of fake is downloaded, but outdated The newer one downloads the next time you open fake." || fail "should say what comes next"
+    use_new
     cat first >> "$CALLS"
     [ "$(downloads)" = 1 ] || fail "should download once"
     ! grep -qxF "$STORE/fake-newer" "$VALID" || fail "this should test a missing version"

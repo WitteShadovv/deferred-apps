@@ -280,6 +280,13 @@ download_update() {
   clean_temp_roots
   note_failed_update ""
   retire_notification "The update of {app} is downloaded"
-  notify normal "$_deferred_UPDATE_READY" "Close and open it again to use it."
+  # note_failed_update has read the files again
+  if [ -n "$_deferred_WAITING" ] && [ "${_deferred_WAITING%%|*}" != "$_deferred_OUT_PATH" ]; then
+    # A rebuild and a launch in the meantime, so this version would not open
+    notify normal "An update of {app} is downloaded, but outdated" \
+      "The newer one downloads the next time you open {app}."
+  else
+    notify normal "$_deferred_UPDATE_READY" "Close and open it again to use it."
+  fi
   exit 0
 }
