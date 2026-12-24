@@ -211,6 +211,10 @@ start_old_version() {
   elif ! passes_pre_download_check; then
     _deferred_download=""
     _deferred_status="is not downloaded: the preDownloadCheck does not allow it now."
+  elif is_metered; then
+    # Asking would hold up the start, and nobody may pay for this without knowing
+    _deferred_download=""
+    _deferred_status="is not downloaded: this connection is metered."
   else
     name_download
   fi

@@ -678,9 +678,9 @@ ask_user() {
   elif [ -n "$_deferred_DOWNLOAD_SIZE" ]; then
     details="$_deferred_DOWNLOAD_SIZE"
   fi
-  question="Download $(public_name_in_text) ($details)?"
+  question="Download $(public_name_in_text) ($details)$_deferred_OVER_METERED?"
   if [ -t 0 ] && has_terminal; then
-    printf 'Download %s (%s)? [y/N] ' "$_deferred_PNAME" "$details" >&2
+    printf 'Download %s (%s)%s? [y/N] ' "$_deferred_PNAME" "$details" "$_deferred_OVER_METERED" >&2
     read -r answer || answer=""
     case "$answer" in
       [yY] | [yY][eE][sS]) return 0 ;;
@@ -691,11 +691,25 @@ ask_user() {
   elif command -v kdialog >/dev/null 2>&1; then
     run_child unlocked kdialog --title "Download" --yesno "<qt>$question</qt>" >/dev/null 2>&1 && return 0
   else
-    die "{app} was not downloaded: there is no way to ask for confirmation." \
+    die "{app} was not downloaded: ${_deferred_OVER_METERED:+this connection is metered, and }there is no way to ask for confirmation." \
       "Start it from a terminal, or install zenity or kdialog."
   fi
   say "deferred-apps: $_deferred_PNAME was not downloaded, as you asked"
   exit 1
+}
+
+# With confirmDownload = "metered": does NetworkManager say (1) or guess (3) that the
+# connection is metered? Without an answer, it is not. busctl is part of systemd. It
+# does not start NetworkManager if that is off.
+is_metered() {
+  local answer
+  if [ "$_deferred_CONFIRM_DOWNLOAD" != "metered" ] || ! command -v busctl >/dev/null 2>&1; then
+    return 1
+  fi
+  answer=$(unlocked timeout 3 busctl --system --auto-start=no --timeout=2 get-property \
+    org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+    org.freedesktop.NetworkManager Metered 2>/dev/null </dev/null) || return 1
+  [ "$answer" = "u 1" ] || [ "$answer" = "u 3" ]
 }
 
 # Everything that has to happen before Nix may download something
@@ -703,15 +717,22 @@ ask_user() {
 # The mode defines look_up_size. It sets _deferred_DOWNLOAD_SIZE,
 # _deferred_UNPACKED_SIZE and _deferred_WILL_BUILD.
 prepare_download() {
+  local _deferred_ask=""
   [ "$_deferred_OFFLINE" != "1" ] ||
     die "{app} is not downloaded yet, and offline mode is on."
   run_pre_download_check
 
-  if [ "$_deferred_CONFIRM_DOWNLOAD" = "ask" ] || [ "$_deferred_MIN_FREE_SPACE_MB" -gt 0 ]; then
+  if [ "$_deferred_CONFIRM_DOWNLOAD" = "ask" ]; then
+    _deferred_ask=1
+  elif is_metered; then
+    _deferred_ask=1
+    _deferred_OVER_METERED=" over this metered connection"
+  fi
+  if [ -n "$_deferred_ask" ] || [ "$_deferred_MIN_FREE_SPACE_MB" -gt 0 ]; then
     look_up_size
     check_free_space
   fi
-  if [ "$_deferred_CONFIRM_DOWNLOAD" = "ask" ]; then
+  if [ -n "$_deferred_ask" ]; then
     ask_user
     SECONDS=0 # for ask_to_open: the time since the user did something
   fi
@@ -723,6 +744,7 @@ prepare_download() {
     notify normal "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
   fi
 }
+_deferred_OVER_METERED="" # words for the question
 _deferred_DOWNLOAD_SIZE=""
 _deferred_UNPACKED_SIZE=""
 _deferred_WILL_BUILD=""

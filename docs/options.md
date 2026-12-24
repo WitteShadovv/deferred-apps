@@ -41,7 +41,7 @@ The latest release is v0.3.0. Options marked **v0.4.0** need the next release, w
 | `openAfterDownloadThreshold` | int, 0 or more | `45` | v0.4.0 | Experimental: seconds after which a download is long |
 | `keepDrv` | bool | `false` | v0.4.0 | Keep what is needed to [build packages that no cache has](#packages-that-no-cache-has) |
 | `offline` | bool | `false` | v0.4.0 | [Never download](#when-an-app-may-be-downloaded) on launch |
-| `confirmDownload` | `"never"` or `"ask"` | `"never"` | v0.4.0 | [Ask](#when-an-app-may-be-downloaded) before each download |
+| `confirmDownload` | `"never"`, `"ask"` or `"metered"` | `"never"` | v0.4.0 | [Ask](#when-an-app-may-be-downloaded) before each download, or (experimental) only on a metered connection |
 | `preDownloadCheck` | null or str | `null` | v0.4.0 | Shell command that [decides about a download](#when-an-app-may-be-downloaded) |
 | `minFreeSpaceMb` | int, 0 or more | `0` | v0.4.0 | MiB that must [stay free](#when-an-app-may-be-downloaded) after a download; `0` turns this off |
 | `showNotification` | bool | `true` | v0.4.0 | Show [notifications](#notifications) about downloads and failures |
@@ -198,10 +198,10 @@ programs.deferredApps = {
   enable = true;
   packages = with pkgs; [ blender obs-studio gimp ];
 
-  confirmDownload = "ask";
+  confirmDownload = "metered";
   minFreeSpaceMb = 2048;
-  # Not over a metered connection, as far as NetworkManager can tell
-  preDownloadCheck = "! ${pkgs.networkmanager}/bin/nmcli -t -f GENERAL.METERED device show | grep -q yes";
+  # Not while the laptop runs on battery
+  preDownloadCheck = "! grep -qx Discharging /sys/class/power_supply/*/status";
 
   extraApps.blender.offline = true;  # never download this one on launch
 };
@@ -209,10 +209,23 @@ programs.deferredApps = {
 
 - **`offline = true`** never downloads. For a single launch or session, set the environment variable `DEFERRED_APPS_OFFLINE=1`.
 - **`confirmDownload = "ask"`** asks first and names the size: in the terminal, or in a dialog if you started the app from the desktop. The dialog needs `zenity` or `kdialog`, which you have to install yourself. Without them the app is not downloaded.
+- **`confirmDownload = "metered"`** (experimental) asks the same question only if the connection is metered, such as a phone hotspot, and otherwise downloads without a question. See [below](#ask-only-on-a-metered-connection).
 - **`preDownloadCheck`** is a command for `/bin/sh`. If it fails, the app is not downloaded. It gets the variables `DEFERRED_APP_NAME` and, for `packages`, `DEFERRED_APP_PATH`. Packages it refers to become part of your system.
 - **`minFreeSpaceMb`** refuses a download that would leave less free space, in MiB, where the Nix store is. How much a build needs is not known, so for apps that are built on your machine, such as Spotify and Discord, only the space that is free before the build counts.
 
-To find out the size, `confirmDownload` and `minFreeSpaceMb` contact your binary caches before you agree. `preDownloadCheck` runs before that.
+To find out the size, `confirmDownload` and `minFreeSpaceMb` contact your binary caches before you agree. `preDownloadCheck` runs before that. An app given by name is looked up before the question, too, which can download its flake.
+
+### Ask only on a metered connection
+
+Needs v0.4.0, experimental. With `confirmDownload = "metered"`, the launcher asks NetworkManager, through `busctl` from systemd, if the connection is metered. "Yes" and "yes, guessed" count.
+
+- **It often guesses, and can be wrong.** If it does not notice your hotspot, the app is downloaded without a question. You can tell it, for example with `nmcli connection modify "My phone" connection.metered yes`.
+- Without NetworkManager, without `busctl`, or if there is no answer within 2 seconds, the connection counts as not metered.
+- The launcher looks once, before the download. It does not notice if you change to a hotspot meanwhile.
+- With [`updates = "background"`](#updates-in-the-background), an update is not downloaded over a metered connection. The old version starts, and its notification says why. When the update has been missing for longer than `updatesMaxAge`, the launch asks you.
+- `deferred-apps fetch` does not ask.
+
+We have tested this with a stand-in for `busctl`, not on a real hotspot.
 
 ## Packages that no cache has
 
@@ -372,9 +385,9 @@ When the launch waits for the download as with `"wait"`:
 - The old version is gone, for example after a garbage collection, or you have not started the app since you turned the option on.
 - The update has been missing for longer than `updatesMaxAge`, 7 days by default, counted from the first launch after the update. A newer update does not start this time again. **From then on, the app does not start without a network**, although the old version is still there: the notification says "Updating Libreoffice before it opens" and since when the update has been missing. For a longer time offline, set `updatesMaxAge` higher, for example `"8w"`.
 - You went back to an older system generation. The newer version does not start in its place. (One case is not recognised: the older build has the same version number, and you have never started it.)
-- `confirmDownload = "ask"`: you are asked first, then it waits.
+- `confirmDownload = "ask"`: you are asked first, then it waits. `"metered"` does not do that, see the next paragraph.
 
-If offline mode is on or `preDownloadCheck` fails, nothing is downloaded, and the old version starts with a message that says so. If `minFreeSpaceMb` forbids the download, a notification follows.
+If offline mode is on, `preDownloadCheck` fails, or `confirmDownload` is `"metered"` and the connection is, nothing is downloaded, and the old version starts with a message that says so. If `minFreeSpaceMb` forbids the download, a notification follows.
 
 Closing the app or the terminal does not stop the download; logging out can. Then the next launch starts it again. `deferred-apps status` shows which version is in use, for how long the update has been missing, and if the last download failed. For all this, the launcher keeps the last versions and the time of the first launch after an update in `~/.local/state/deferred-apps/updates/`. With `keepFor` or `gcRoot`, both versions are protected until the new one has started, so they take up space together.
 

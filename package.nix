@@ -568,7 +568,8 @@ let
   #                           DEFERRED_APPS_OFFLINE=1 at runtime does the same (defaults to false)
   #   preDownloadCheck      - shell command that must exit 0 before a download. It gets
   #                           DEFERRED_APP_NAME and DEFERRED_APP_PATH (defaults to null)
-  #   confirmDownload       - "never", or "ask" before each download (defaults to "never").
+  #   confirmDownload       - "never", "ask" before each download, or "metered" to ask only if
+  #                           NetworkManager calls the connection metered (defaults to "never").
   #                           Looking up the size contacts the binary cache; use
   #                           preDownloadCheck to control that, too
   #   minFreeSpaceMb        - refuse a download that would leave less free space (defaults to 0, off)
@@ -627,6 +628,7 @@ let
     assert lib.assertOneOf "deferred-apps: confirmDownload" confirmDownload [
       "never"
       "ask"
+      "metered"
     ];
     assert lib.assertOneOf "deferred-apps: notificationDetail" notificationDetail [
       "full"

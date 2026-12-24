@@ -71,6 +71,7 @@ let
     confirmDownload = lib.types.enum [
       "never"
       "ask"
+      "metered"
     ];
     minFreeSpaceMb = lib.types.ints.unsigned;
     notificationDetail = lib.types.enum [
@@ -982,8 +983,8 @@ in
       type = lib.types.nullOr downloadTypes.preDownloadCheck;
       default = null;
       example = lib.literalExpression ''
-        # Not over a connection that is paid by volume
-        "! ''${pkgs.networkmanager}/bin/nmcli -t -f GENERAL.METERED device show | grep -q yes"
+        # Not while the laptop runs on battery
+        "! grep -qx Discharging /sys/class/power_supply/*/status"
       '';
       description = ''
         Shell command that decides if an app may be downloaded. The launch stops
@@ -1005,6 +1006,12 @@ in
         The question appears in the terminal, or in a dialog if the app was
         started from the desktop. Dialogs need `zenity` or `kdialog`, which you
         have to install yourself; without them the app is not downloaded.
+
+        EXPERIMENTAL: `"metered"` only asks if NetworkManager says or guesses that
+        the connection is metered, for example a phone hotspot. Otherwise it
+        downloads without a question, also on systems without NetworkManager. With
+        `updates = "background"`, an update is not downloaded over a metered
+        connection, and the old version says so when it starts.
       '';
     };
 

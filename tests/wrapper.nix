@@ -2363,6 +2363,65 @@ in
         [ "$status" = 0 ] || fail "should start, got $status"
       '';
 
+  # NetworkManager: 1 is "yes", 2 "no", 3 "yes, guessed", 4 "no, guessed", 0 unknown
+  wrapper-metered = mkRuntimeCheck "wrapper-metered" (packageApp { confirmDownload = "metered"; }) ''
+    { echo "#!$BASH"; echo 'echo "busctl $*" >> "$CALLS"; eval "$ANSWER"'; } > fakes/busctl
+    { echo "#!$BASH"; echo 'echo "zenity $*" >> "$CALLS"; exit "''${NO:-0}"'; } > fakes/zenity
+    chmod +x fakes/busctl fakes/zenity
+    for value in 1 3; do
+      export ANSWER="echo u $value"
+      NO=1 launch
+      [ "$status" = 1 ] && [ "$(downloads)" = 0 ] || fail "$value: downloaded without consent"
+      called "Download Fake (8.1 MiB) over this metered connection?" || fail "$value: should ask"
+      launch
+      launched ""
+      [ "$(count zenity)" = 1 ] || fail "$value: should ask once"
+      launch
+      launched ""
+      ! called busctl || fail "nothing to ask"
+      uninstall
+    done
+    called "busctl" || launch
+    called "busctl --system --auto-start=no --timeout=2 get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Metered" ||
+      fail "wrong question to NetworkManager"
+    # Not metered, or nobody knows
+    for ANSWER in "echo u 0" "echo u 2" "echo u 4" "exit 1" "echo 'Failed to get property'; exit 1" "" "echo u 1; exit 1" "sleep 60"; do
+      uninstall
+      launch
+      launched ""
+      ! called zenity || fail "$ANSWER: should not ask"
+    done
+    unset ANSWER
+
+    export ANSWER="echo u 1"
+    uninstall
+    launch_tty $'n\n'
+    grep -q "Download fake (8.1 MiB) over this metered connection?" stdout || fail "should ask in the terminal"
+    rm fakes/zenity
+    launch
+    [ "$status" = 1 ] && [ "$(downloads)" = 0 ] || fail "downloaded without consent"
+    called "Fake was not downloaded: this connection is metered, and there is no way to ask for confirmation." || fail "should say why"
+    rm fakes/busctl
+    launch
+    launched ""
+  '';
+
+  # Nothing downloads in the background over a metered connection. The old version
+  # starts and says so.
+  wrapper-metered-update = mkUpdateCheck "wrapper-metered-update" { confirmDownload = "metered"; } ''
+    { echo "#!$BASH"; echo 'echo "u $METERED"'; } > fakes/busctl
+    chmod +x fakes/busctl
+    METERED=3 launch
+    started fake-out
+    settle
+    [ "$(downloads)" = 0 ] || fail "should not download"
+    called "Old version opened: Fake 1.0 The update to 2.0 is not downloaded: this connection is metered." || fail "should say why"
+    METERED=4 launch
+    started fake-out
+    settle
+    [ "$(downloads)" = 1 ] || fail "should download"
+  '';
+
   wrapper-free-space-refused =
     mkRuntimeCheck "wrapper-free-space-refused" (packageApp { minFreeSpaceMb = 999999999; })
       ''
@@ -2451,6 +2510,7 @@ in
       # By name, there is no version to wait for
       && (pnameApp { updates = "background"; }).drvPath == (pnameApp { }).drvPath
       && !fails { openAfterDownload = "ask"; }
+      && !fails { confirmDownload = "metered"; }
       # A terminal program has no window
       &&
         (packageApp {
