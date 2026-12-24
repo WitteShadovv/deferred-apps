@@ -118,7 +118,10 @@ program. Set another one with
   Extra entries in the menu of the launcher icon ("New window") are left out.
 - **Some launcher options are not supported.** `confirmDownload`,
   `minFreeSpaceMb`, `actions`, `updates = "background"` and
-  `openAfterDownload = "ask"` are errors in recipe mode.
+  `openAfterDownload = "ask"` are errors in recipe mode. A
+  [second click](options.md#a-second-click-and-stopping-a-download) during a
+  download starts a second copy, and there is no way to stop the download from the
+  desktop or with `deferred-apps stop`.
 
 Apps in [`preload`](../README.md#apps-that-must-work-offline) also start without a
 network the first time: only the sandbox wrapper is still built then.

@@ -299,6 +299,24 @@ When a download starts, a notification says "Starting {app}..." and "Downloading
 
 With v0.3.0 there is only the first notification. With `apps` it appears on every launch, so its text is not accurate there.
 
+### A second click, and stopping a download
+
+Needs v0.4.0. If you click the entry in the menu again while the app is downloading, no second copy starts. You get a notification instead:
+
+> **Still downloading: Obs Studio**<br>
+> 42% done. It opens by itself when it is ready.<br>
+> [Stop]
+
+With [`openAfterDownload = "ask"`](#a-question-before-the-app-opens), it says that the app opens or a notification asks you. If the launcher still waits for your answer to `confirmDownload`, it says that. If only [an update in the background](#updates-in-the-background) is downloading and the old version is gone, your click waits and opens the app.
+
+**Stop** ends the download. No window opens, and starts that were waiting for this download end too. What Nix had finished stays until the next garbage collection. The next click starts the download again. Without the button, for example because your desktop does not show it, use [`deferred-apps stop NAME`](cli.md#stop-a-download).
+
+This is only for a click without a file or a link. If you open a file, use a command, or start the app in a terminal, the start waits for the download, and then opens a window of its own. The same is true if the download is for another version, from before a rebuild. [flatnix's recipe mode](flatnix.md) does not have any of this.
+
+We have tested this with the real `notify-send` and a simulated desktop, not on a real one.
+
+### Details
+
 The modules always add `libnotify`, which provides `notify-send`. If the command is missing, the wrapper skips the notification.
 
 GNOME Shell shows no popup for notifications with low urgency, only an entry in the notification list. KDE Plasma shows a popup unless you turned that off for low-priority notifications. So the first notification of a download has normal urgency, like those about failures. The updates with the size and the progress have low urgency, and so has everything about a download that you start in a terminal. The notification of v0.3.0 has low urgency. We read this in the source of GNOME Shell 51.1 and Plasma and have not tested it on either desktop, also not if the popup stays on the screen when its text changes.
@@ -389,7 +407,7 @@ When the launch waits for the download as with `"wait"`:
 
 If offline mode is on, `preDownloadCheck` fails, or `confirmDownload` is `"metered"` and the connection is, nothing is downloaded, and the old version starts with a message that says so. If `minFreeSpaceMb` forbids the download, a notification follows.
 
-Closing the app or the terminal does not stop the download; logging out can. Then the next launch starts it again. `deferred-apps status` shows which version is in use, for how long the update has been missing, and if the last download failed. For all this, the launcher keeps the last versions and the time of the first launch after an update in `~/.local/state/deferred-apps/updates/`. With `keepFor` or `gcRoot`, both versions are protected until the new one has started, so they take up space together.
+Closing the app or the terminal does not stop the download; [`deferred-apps stop NAME`](cli.md#stop-a-download) does, and logging out can. Then the next launch starts it again. `deferred-apps status` shows which version is in use, for how long the update has been missing, and if the last download failed. For all this, the launcher keeps the last versions and the time of the first launch after an update in `~/.local/state/deferred-apps/updates/`. With `keepFor` or `gcRoot`, both versions are protected until the new one has started, so they take up space together.
 
 Not supported in [flatnix's recipe mode](flatnix.md), which stops with an error. We have tested this with small programs in a virtual machine, not yet on a real desktop.
 
