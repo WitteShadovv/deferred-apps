@@ -12,8 +12,10 @@
 #                     or, any number of times:
 #                       opener <PID> <start time> <kind>
 #                     The kind says what happens at the end: "open", "ask" (see
-#                     open.sh), or "update" if this process opens nothing (update.sh).
-#                     An opener is a launch that waits for an "update" to open the app.
+#                     open.sh), "update" if this process opens nothing (update.sh), or
+#                     "other" if it runs the app, but maybe without a window, as with
+#                     --version. An opener is a launch that waits for one of the last
+#                     two to open the app.
 #   <name>.stopped    <PID> <start time> of the last download that the user stopped
 #   <name>.notice     PID of the process that shows the newest answer to a click
 #
@@ -22,6 +24,7 @@
 # keeps the PID and the start time of its launcher.
 
 _deferred_DOWNLOAD_ID=""  # PID and start time, while this process is in the file
+_deferred_ENDING=""       # end_download is running
 _deferred_WAS_STOPPED=""  # the user stopped the download that this launch waited for
 
 # Result: _deferred_PROCESS_START, in clock ticks since the computer was started
@@ -52,6 +55,15 @@ note_download() {
   fi
 }
 
+# The same for a launch that runs the app itself
+#
+# Usage: note_launch <arguments of the app>...
+note_launch() {
+  local kind=other
+  ! opens_window "$@" || kind="${_deferred_OPEN_AFTER_DOWNLOAD/always/open}"
+  note_download "$kind"
+}
+
 # Usage: note_progress <a line for the file>
 note_progress() {
   if [ -n "$_deferred_DOWNLOAD_ID" ]; then
@@ -65,11 +77,18 @@ end_download() {
   local file="${_deferred_LOCK_FILE%.lock}.download" fd
   # Not in a child process
   [ "${_deferred_DOWNLOAD_ID%% *}" = "$BASHPID" ] || return 0
-  _deferred_DOWNLOAD_ID=""
-  { exec {fd}<"$file"; } 2>/dev/null || return 0
-  flock --wait 5 "$fd" || true
+  # A trap can come back here while the lines below wait for the lock. It then only
+  # has to do the rest. Until the end, stopped_by_user needs the ID.
+  if [ -z "$_deferred_ENDING" ]; then
+    _deferred_ENDING=1
+    if { exec {fd}<"$file"; } 2>/dev/null; then
+      flock --wait 5 "$fd" || true
+    fi
+  fi
   rm -f -- "$file" || true
-  exec {fd}<&-
+  _deferred_DOWNLOAD_ID=""
+  _deferred_ENDING=""
+  [ -z "${fd:-}" ] || exec {fd}<&-
 }
 
 # Read what the launch with the lock does. Fails if there is no such process.
@@ -81,7 +100,7 @@ read_download() {
   local -a lines=()
   [ -f "$file" ] && [ ! -L "$file" ] && [ -O "$file" ] || return 1
   { mapfile -t -n 1000 lines <"$file"; } 2>/dev/null || return 1
-  [[ ${lines[0]:-} =~ ^([1-9][0-9]*)\ ([0-9]+)\ (open|ask|update)$ ]] || return 1
+  [[ ${lines[0]:-} =~ ^([1-9][0-9]*)\ ([0-9]+)\ (open|ask|update|other)$ ]] || return 1
   pid="${BASH_REMATCH[1]}" start="${BASH_REMATCH[2]}" _deferred_RUNNING_KIND="${BASH_REMATCH[3]}"
   # Another process can have the PID by now
   [ -O "/proc/$pid" ] && process_start "$pid" && [ "$_deferred_PROCESS_START" = "$start" ] || return 1
@@ -92,7 +111,7 @@ read_download() {
     case "$line" in
       "opener "*)
         read -r _ pid start kind <<<"$line"
-        if [ "$_deferred_RUNNING_KIND" = update ] && process_start "$pid" &&
+        if [[ $_deferred_RUNNING_KIND == @(update|other) ]] && process_start "$pid" &&
           [ "$_deferred_PROCESS_START" = "$start" ]; then
           _deferred_RUNNING_KIND="$kind"
         fi
@@ -142,6 +161,17 @@ is_plain_click() {
   ! has_visible_terminal
 }
 
+# Is this launch sure to end with a window? The entry in the menu is there to open one,
+# also with a file or a link. A command can get anything, such as --version, or a file
+# that it only converts.
+opens_window() {
+  local rest="$*"
+  [ $# != 0 ] && [ "$rest" != "$_deferred_MENU_ARGS" ] || return 0
+  [[ $0 == */libexec/deferred-* ]] || return 1
+  rest="${rest#"$_deferred_MENU_ARGS"}"
+  [[ " $rest" != *" -"* ]]
+}
+
 # Take the lock of the app before a download. A second click does not wait for it, if
 # the launch that has the lock is going to open the app.
 #
@@ -177,7 +207,7 @@ lock_download() {
 # is going to open the app: then this one does.
 answer_click() {
   local title="Still downloading: {app}" body="" end="It opens by itself when it is ready." waits=""
-  if [ "$_deferred_RUNNING_KIND" = update ]; then
+  if [[ $_deferred_RUNNING_KIND == @(update|other) ]]; then
     waits=1
     _deferred_RUNNING_KIND="$_deferred_OPEN_AFTER_DOWNLOAD"
     [ "$_deferred_RUNNING_KIND" = ask ] || _deferred_RUNNING_KIND=open

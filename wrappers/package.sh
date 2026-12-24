@@ -90,7 +90,7 @@ main() {
     [ "$_deferred_UPDATES" != "background" ] || start_old_version "$@"
     lock_download "$@"
     if ! is_present "$_deferred_OUT_PATH"; then
-      note_download "${_deferred_OPEN_AFTER_DOWNLOAD/always/open}"
+      note_launch "$@"
       [ "$_deferred_UPDATES" != "background" ] || name_download
       open_log
       prepare_download

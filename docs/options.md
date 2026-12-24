@@ -307,7 +307,7 @@ Needs v0.4.0. If you click the entry in the menu again while the app is download
 > 42% done. It opens by itself when it is ready.<br>
 > [Stop]
 
-With [`openAfterDownload = "ask"`](#a-question-before-the-app-opens), it says that the app opens or a notification asks you. If the launcher still waits for your answer to `confirmDownload`, it says that. If only [an update in the background](#updates-in-the-background) is downloading and the old version is gone, your click waits and opens the app.
+With [`openAfterDownload = "ask"`](#a-question-before-the-app-opens), it says that the app opens or a notification asks you. If the launcher still waits for your answer to `confirmDownload`, it says that. If only [an update in the background](#updates-in-the-background) is downloading and the old version is gone, your click waits and opens the app. It does the same if the download was started with arguments that may not open a window, such as `blender --version`.
 
 **Stop** ends the download. No window opens, and starts that were waiting for this download end too. What Nix had finished stays until the next garbage collection. The next click starts the download again. Without the button, for example because your desktop does not show it, use [`deferred-apps stop NAME`](cli.md#stop-a-download).
 

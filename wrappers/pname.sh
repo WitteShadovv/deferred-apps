@@ -153,7 +153,7 @@ main() {
   if ! is_present "${_deferred_OUT_PATHS[@]}"; then
     lock_download "$@"
     if ! is_present "${_deferred_OUT_PATHS[@]}"; then
-      note_download "${_deferred_OPEN_AFTER_DOWNLOAD/always/open}"
+      note_launch "$@"
       open_log
       prepare_download
       fetch

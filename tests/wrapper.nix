@@ -1828,6 +1828,49 @@ in
     [ "$(downloads)" = 2 ] && [ "$(cat stdout-waiting)" = "launched: " ] || fail "should start what was clicked"
   '';
 
+  # The first launch may not open a window, so the click does it
+  wrapper-click-other = mkClickCheck "wrapper-click-other" { } ''
+    start_server
+    mkdir bin
+    ln -s ../wrapper bin/fake
+    # Usage: opened_by_click <first launch>...
+    opened_by_click() {
+      rm -f go
+      "$@" > stdout-first 2> stderr-first < /dev/null &
+      first=$!
+      eventually grep -qsx 42 "$DOWNLOAD"
+      start_waiting ./libexec/deferred-fake
+      eventually grep -q "Still downloading: Fake | 42% done. It opens by itself when it is ready." "$NOTIFICATIONS"
+      # Now there is somebody who opens it
+      click_again
+      answered
+      go
+      end_first
+      wait "$waiting" || fail "exit status $?"
+      [ "$(cat stdout-first)" = "launched: ''${*:2}" ] || fail "first launch"
+      [ "$(cat stdout-waiting)" = "launched: " ] || fail "the click should open the app"
+      [ "$(downloads)" = 1 ] || fail "should download once"
+      nothing_running
+      uninstall
+      : > "$CALLS"
+      : > "$NOTIFICATIONS"
+    }
+    opened_by_click ./bin/fake --version
+    opened_by_click ./bin/fake "a file"
+    opened_by_click ./libexec/deferred-fake --quit
+
+    # These open a window
+    for arguments in "" "a file"; do
+      start_first ''${arguments:+"$arguments"}
+      click_again
+      answered
+      go
+      end_first
+      [ "$(cat stdout-first)" = "launched: $arguments" ] || fail "first launch"
+      uninstall
+    done
+  '';
+
   wrapper-click-stop = mkClickCheck "wrapper-click-stop" { gcRoot = true; } ''
     start_server
     start_first
@@ -1891,6 +1934,53 @@ in
     exec 8<&-
     end_first
     [ "$first_status" = 143 ] && [ ! -s stdout-first ] || fail "the signal reached the app, or got lost: $first_status"
+    nothing_running
+  '';
+
+  # The button waits for the same lock, and then looks again who is downloading
+  wrapper-click-stop-lock = mkClickCheck "wrapper-click-stop-lock" { } ''
+    start_server
+    sleep 300 &
+    other=$!
+    other_start=$(sed 's/.*) //' "/proc/$other/stat" | cut -d ' ' -f 20)
+    sender_waits() { grep -qzx -- "[-]-wait" /proc/[0-9]*/cmdline 2>/dev/null; }
+    sender_gone() { ! sender_waits; }
+    press_while_locked() {
+      click_again
+      answered
+      stop_button
+      exec 8< "$DOWNLOAD"
+      flock 8
+      user Click "$id" stop
+      eventually sender_waits
+    }
+    nobody_stopped() {
+      exec 8<&-
+      eventually sender_gone
+      eventually no_notify_send
+      kill -0 "$first" || fail "$1: stopped the first launch"
+      kill -0 "$other" || fail "$1: stopped another process"
+      [ ! -e "''${DOWNLOAD%.download}.stopped" ] || fail "$1: told others that it was stopped"
+      : > "$NOTIFICATIONS"
+    }
+    start_first
+
+    # The button belongs to an earlier download
+    press_while_locked
+    cp "$DOWNLOAD" state
+    printf '%s\n' "$other $other_start open" "$STORE/fake-out" 42 > "$DOWNLOAD"
+    nobody_stopped "another download"
+    cat state > "$DOWNLOAD"
+
+    # The launcher is about to become the app
+    press_while_locked
+    rm "$DOWNLOAD"
+    nobody_stopped "download has ended"
+
+    go
+    end_first
+    [ "$(cat stdout-first)" = "launched: " ] || fail "should start: $first_status"
+    kill "$other"
   '';
 
   # `deferred-apps stop` on real launchers
@@ -2120,6 +2210,32 @@ in
     started fake-out
     settle
     called "The update to 2.0 is downloading. It opens next time." || fail "wrong words"
+    launch
+    started fake-new
+  '';
+
+  # Stopped when it has just finished
+  wrapper-click-update-stopped-late = mkUpdateCheck "wrapper-click-update-stopped-late" { } ''
+    ${clickHarness}
+    click_again
+    started fake-out
+    eventually grep -qsx 42 "$DOWNLOAD"
+    # As `deferred-apps stop` does it
+    exec 8< "$DOWNLOAD"
+    flock 8
+    read -r pid start _ < "$DOWNLOAD"
+    go
+    eventually called "Fake 2.0 is ready"
+    echo "$pid $start" > "''${DOWNLOAD%.download}.stopped"
+    kill -TERM "$pid"
+    exec 8<&-
+    settle
+    eventually gone "$pid"
+    ! called "could not be downloaded" || fail "reports a failure"
+    ! called "Stopped" || fail "nothing was stopped"
+    [ "$(wc -l < "$UPDATES/fake.waiting")" = 1 ] || [ -z "$(sed -n 2p "$UPDATES/fake.waiting")" ] ||
+      fail "recorded a failure: $(cat "$UPDATES/fake.waiting")"
+    [ ! -e "$DOWNLOAD" ] || fail "left the state behind"
     launch
     started fake-new
   '';

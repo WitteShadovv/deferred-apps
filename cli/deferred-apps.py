@@ -1227,7 +1227,7 @@ def cmd_fetch(args):
     return EXIT_FAILED if failed else EXIT_OK
 
 
-DOWNLOAD_RE = re.compile(r"([1-9][0-9]{0,9} [0-9]{1,20}) (open|ask|update)")
+DOWNLOAD_RE = re.compile(r"([1-9][0-9]{0,9} [0-9]{1,20}) (open|ask|update|other)")
 STOP_TIMEOUT = 20  # seconds
 
 

@@ -241,6 +241,12 @@ start_old_version() {
 stop_update() {
   trap '' HUP INT TERM
   [ -z "$_deferred_CHILD" ] || kill -TERM "$_deferred_CHILD" 2>/dev/null || true
+  # Too late: the update is there, and there is nothing to report
+  if is_present "$_deferred_OUT_PATH" && [ -z "$_deferred_STORE_UNREACHABLE" ]; then
+    note_failed_update ""
+    clean_up
+    exit 0
+  fi
   if stopped_by_user; then
     say "deferred-apps: The download of the update of $_deferred_PNAME was stopped"
     note_failed_update ""
