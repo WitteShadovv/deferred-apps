@@ -1518,7 +1518,16 @@ def check_menu(app, paths, session, add):
             break
     if not found:
         own = f"{share}/applications/{app.desktop_id}"
-        if os.path.lexists(own):
+        # The Home Manager module can put the manifest into the home directory and the
+        # launcher into another profile
+        places = [share] + [d.removesuffix(f"/{MANIFEST_DIR}") for d in manifest_dirs()]
+        for place in places:
+            if os.path.lexists(f"{place}/applications/{app.desktop_id}"):
+                share = place
+                break
+        else:
+            share = None
+        if share:
             report(
                 "error",
                 "not-searched",
