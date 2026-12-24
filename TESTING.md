@@ -15,7 +15,7 @@ Inside the development shell (`nix develop`), `just` lists the single steps:
 ```bash
 just lint              # formatting, statix, deadnix, shellcheck, ruff, actionlint, zizmor
 just test <test-name>  # one check
-just vm                # a VM test, `just vm system-fetch` for the other one
+just vm                # a VM test, `just vm updates` for another one
 just check-stable      # all checks on the current stable NixOS release
 just release-smoke     # rehearse a release
 ```
@@ -77,11 +77,14 @@ Two directories are flakes of their own, so that their inputs stay out of `flake
 ```bash
 nix build .#vmTests.first-launch -L
 nix build .#vmTests.system-fetch -L
+nix build .#vmTests.updates -L
 ```
 
 `first-launch` covers package mode: the app is absent from the store and the system closure at boot, is fetched from a local binary cache on first launch by an unprivileged user, runs again with the cache off, fails with a clear error when the cache is unreachable, and survives `nix-collect-garbage` when `gcRoot = true`. It also checks what `deferred-apps status` and `deferred-apps doctor` say about this.
 
 `system-fetch` covers the [fetch service](docs/selinux.md#the-fetch-service) on a machine where ordinary users may not use the Nix daemon.
+
+`updates` covers `updates = "background"` and `keepFor` with two versions of a small app: the old one starts without a network and the user is told, a download that is killed starts again, a second click does not download twice, the launch waits if nobody can be told, a rollback does not start the newer version, and the timer ends the protection after 60 days. A stand-in for `notify-send` records the notifications; how they look needs a real desktop.
 
 ## Test Helpers
 
