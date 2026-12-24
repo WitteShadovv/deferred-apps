@@ -2360,8 +2360,9 @@ def look_up_attributes(nix, apps):
       value = builtins.concatMap (path:
         let
           package = pkgs.lib.attrByPath path null pkgs;
+          # The name can also be that of a function or of a set of packages
           known = builtins.tryEval (
-            package != null && pkgs.lib.getName package == name
+            pkgs.lib.isDerivation package && pkgs.lib.getName package == name
           );
         in
         if known.value then [ {{
