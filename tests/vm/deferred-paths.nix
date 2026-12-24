@@ -133,7 +133,7 @@ pkgs.testers.runNixOSTest {
         return machine.execute(f"systemctl is-active deferred-{name}.mount")[0] == 0
 
 
-    def status(name: str) -> str:
+    def folder_state(name: str) -> str:
         """What `deferred-apps status` says about a folder. It must never hang."""
         out = machine.succeed("timeout 30 deferred-apps status")
         line = next(line for line in out.splitlines() if line.startswith(f"/deferred/{name} "))
@@ -209,8 +209,8 @@ pkgs.testers.runNixOSTest {
         out = machine.succeed(as_user("cat /deferred/docs/file"))
         assert "content of docs" in out, out
         assert not valid(SDK), "another folder was downloaded too"
-        assert status("docs") == "downloaded, protected", status("docs")
-        assert status("sdk") == "not downloaded", status("sdk")
+        assert folder_state("docs") == "downloaded, protected", folder_state("docs")
+        assert folder_state("sdk") == "not downloaded", folder_state("sdk")
         machine.fail("touch /deferred/docs/new")
 
     with subtest("Garbage collection spares a mounted folder, and takes an idle one"):
@@ -232,7 +232,7 @@ pkgs.testers.runNixOSTest {
         # The kernel also holds who only asks for the attributes of this folder now
         machine.fail("timeout 3 ls -l /deferred")
         machine.succeed("ls /deferred", "stat /deferred/sdk")
-        assert status("docs") == "downloading", status("docs")
+        assert folder_state("docs") == "downloading", folder_state("docs")
         machine.succeed("find / -xdev -path /deferred -prune -o -name nothing")
         machine.succeed("systemd-run --wait --pipe -p ProtectSystem=strict -p PrivateTmp=yes true")
         out = machine.succeed(as_user("systemctl status deferred-path-docs.service || true"))
@@ -256,7 +256,7 @@ pkgs.testers.runNixOSTest {
             assert status == 1 and "No such device" in out, out
         machine.succeed("systemctl is-active deferred-docs.automount")
         machine.succeed("systemctl is-failed deferred-path-docs.service")
-        assert status("docs") == "not downloaded, the last download failed", status("docs")
+        assert folder_state("docs") == "not downloaded, the last download failed", folder_state("docs")
         machine.succeed("deferred-apps doctor | grep '/deferred/docs: the last download failed'")
         out = machine.succeed("journalctl -o cat -u deferred-path-docs.service")
         assert "/deferred/docs: the download failed" in out, out
@@ -291,7 +291,7 @@ pkgs.testers.runNixOSTest {
         assert "content of docs\n" == machine.succeed("cat /deferred/docs/file")
         out = machine.succeed("journalctl -o cat -u deferred-paths-refresh.service")
         assert "/deferred/docs: in use" in out, out
-        assert status("docs") == "update waiting", status("docs")
+        assert folder_state("docs") == "update waiting", folder_state("docs")
         machine.sleep(2)
         machine.succeed("systemctl is-active user-of-docs", "systemctl stop user-of-docs")
         machine.wait_until_succeeds("! systemctl is-active deferred-docs.mount", timeout=60)
@@ -319,7 +319,7 @@ pkgs.testers.runNixOSTest {
         machine.succeed("nix-collect-garbage >&2")
         assert valid(DOCS)
         assert machine.succeed(f"ls {ROOTS}").split() == ["docs"]
-        assert status("docs") == "downloaded, protected", status("docs")
+        assert folder_state("docs") == "downloaded, protected", folder_state("docs")
 
     with subtest("A stalled download ends with the time limit"):
         assert not valid(SDK)
