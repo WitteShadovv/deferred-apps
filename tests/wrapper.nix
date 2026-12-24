@@ -3672,6 +3672,26 @@ in
     ! LC_ALL=C grep -q $'[\001-\010\013-\037\177]\|\302[\200-\237]' stderr || fail "control characters: $(cat -v stderr)"
   '';
 
+  # Whoever started the launcher and read its messages can end during the download
+  wrapper-messages-unread = mkRuntimeCheck "wrapper-messages-unread" (packageApp { }) ''
+    exec 8> >(exec true)
+    sleep 0.5
+    status=0
+    # The build sandbox can ignore the signal
+    FAKE_SLEEP=1 env --default-signal=PIPE ./wrapper file > stdout 2>&8 || status=$?
+    launched "file"
+    grep -q "^Result: started " "$LOGS/fake.log" || fail "wrong result"
+    grep -q "^Downloading fake" "$LOGS/fake.log" || fail "the log lacks a message"
+
+    # The app gets the signal as usual
+    echo 'trap -p PIPE; kill -s PIPE $$' >> "$STORE/fake-out/bin/fake"
+    touch wrapper
+    status=0
+    env --default-signal=PIPE ./wrapper > stdout 2> stderr || status=$?
+    [ "$status" = 141 ] || fail "changed the signal for the app: $status"
+    exec 8>&-
+  '';
+
   # Every pause is longer than the limit, which is shortened to a second
   wrapper-stall = mkRuntimeCheck "wrapper-stall" (packageApp { }) ''
     sed 's|^_deferred_STALL_AFTER=30|_deferred_STALL_AFTER=1|; s|^_deferred_PROGRESS_PAUSE=2|_deferred_PROGRESS_PAUSE=9|' wrapper > impatient

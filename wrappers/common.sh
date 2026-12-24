@@ -1114,7 +1114,7 @@ Available: $_deferred_programs"
   note_progress opens
   release_lock
   record_start
-  trap - HUP INT TERM EXIT
+  trap - HUP INT TERM PIPE EXIT
   # Try it even if it looks forbidden, so that the refusal is logged
   shopt -s execfail
   set +e
@@ -1147,4 +1147,7 @@ $(selinux_hint)" "$_deferred_status"
 trap 'stop_launch HUP' HUP
 trap 'stop_launch INT' INT
 trap 'stop_launch TERM' TERM
+# Whoever reads the messages can end before the download does. Without a trap, that ends
+# this process, too. An empty one would also hold for Nix and the app.
+trap : PIPE
 trap clean_up EXIT
