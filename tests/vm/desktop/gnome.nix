@@ -16,10 +16,12 @@ pkgs.testers.runNixOSTest {
   nodes.machine = {
     imports = [ common.module ];
 
-    services.displayManager.gdm.enable = true;
-    services.desktopManager.gnome.enable = true;
-    # Without them, the calculator is not installed
-    services.gnome.core-apps.enable = false;
+    services = {
+      displayManager.gdm.enable = true;
+      desktopManager.gnome.enable = true;
+      # Without them, the calculator is not installed
+      gnome.core-apps.enable = false;
+    };
     # Covers the screen after the first login
     environment.gnome.excludePackages = [ pkgs.gnome-tour ];
 
@@ -55,10 +57,6 @@ pkgs.testers.runNixOSTest {
         return json.loads(value) if value else None
 
 
-    def click() -> None:
-        shell(f"{ENTRY}.activate()")
-
-
     def notifications() -> list:
         """What the shell has, and if it is on the screen as a popup."""
         return shell(
@@ -84,6 +82,16 @@ pkgs.testers.runNixOSTest {
             print(notifications())
             raise AssertionError(f"not seen: {what}") from None
         return result
+
+
+    def click() -> None:
+        # GNOME ignores clicks on an app that is starting. Without a window, it waits 15
+        # seconds for one.
+        wait_for(
+            "end of the start",
+            lambda: shell(f"{ENTRY}.state !== Shell.AppState.STARTING"),
+        )
+        shell(f"{ENTRY}.activate()")
 
 
     def find(title: str):
@@ -112,7 +120,8 @@ pkgs.testers.runNixOSTest {
 
 
     def launchers() -> str:
-        return machine.execute("pgrep -f libexec/deferred-")[1].strip()
+        # The brackets keep pgrep from finding the shell that runs it
+        return machine.execute("pgrep -f libexec/[d]eferred-")[1].strip()
 
 
     machine.wait_for_unit("display-manager.service")

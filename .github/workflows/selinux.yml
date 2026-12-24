@@ -1,0 +1,39 @@
+# The fetch service for confined logins, on nixos-selinux in enforcing mode. Its
+# revision is pinned in tests/selinux/flake.lock. Separate from CI, because the policy
+# is built from source and a problem there must not block other changes.
+
+name: SELinux
+
+on:
+  push:
+    branches: [main, development]
+    paths: &paths
+      - ".github/workflows/selinux.yml"
+      - "modules/confined-logins.nix"
+      - "modules/nixos.nix"
+      - "modules/system-fetch.nix"
+      - "tests/selinux/**"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 3"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: selinux-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  selinux:
+    name: Confined logins
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: nix build --print-build-logs --no-link ./tests/selinux

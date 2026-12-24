@@ -266,6 +266,7 @@ in
         cat > fake/nix-store <<'FAKE'
         #!${pkgs.runtimeShell}
         echo "$*" >> calls
+        [ ! -e switch ] || ${pkgs.coreutils}/bin/mv switch current
         [ "''${3-}" != --add-root ] || ln -sfn "$2" "$4"
         exit "$(cat status)"
         FAKE
@@ -295,12 +296,20 @@ in
 
         # Taken off the list, or updated, while the download was running
         cp current saved
-        grep -v '^my-tree' saved > current
+        grep -v '^my-tree' saved > switch
         answer=$(request 'my-tree\n'); expect ok
+        grep -q -- --add-root calls
         [ -z "$(ls state/gcroots)" ]
-        sed 's|^\(my-tree\t\)[^\t]*|\1/nix/store/new|' saved > current
+        cp saved current
+        sed 's|^\(my-tree\t\)[^\t]*|\1/nix/store/new|' saved > switch
         answer=$(request 'my-tree\n'); expect ok
+        grep -q -- --add-root calls
         [ -z "$(ls state/gcroots)" ]
+        # Updated while the request waited, and a newer request was first: its root stays
+        ln -s /nix/store/new state/gcroots/my-tree
+        answer=$(request 'my-tree\n'); expect ok
+        [ "$(readlink state/gcroots/my-tree)" = /nix/store/new ] || { echo "the root of the new version is gone"; exit 1; }
+        rm state/gcroots/my-tree
         cp saved current
 
         for name in cowsay ../hello /hello hell 'hello ' ' hello' 'hello\t' -r --help . .. '*' 'h*' \
