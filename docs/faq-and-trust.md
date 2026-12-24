@@ -215,7 +215,7 @@ Yes. The public cache does not have unfree apps, so they are built on your machi
 
 ### 6. "A rebuild should prove that my system works."
 
-With `packages`, your configuration still decides the exact version. But you give up the proof that it can be downloaded and built: that now shows at first launch, perhaps at a bad moment. Copying your system to another machine does not copy the apps either. If an app must work, do not defer it, or put it in `preload` (v0.4.0).
+With `packages`, your configuration still decides the exact version. But you give up the proof that it can be downloaded and built: that now shows at first launch, perhaps at a bad moment. Copying your system to another machine does not copy the apps either. If an app must work, do not defer it, or put it in `preload` (v0.4.0). To check all apps before a switch or in CI, [build them at once](options.md#build-all-apps-at-once) (v0.4.0).
 
 ### 7. "Collect garbage or buy a bigger disk."
 

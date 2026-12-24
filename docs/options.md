@@ -18,6 +18,8 @@ The latest release is v0.3.0. Options marked **v0.4.0** need the next release, w
 - [Updates in the background](#updates-in-the-background)
 - [A question before the app opens](#a-question-before-the-app-opens)
 - [Terminal commands](#terminal-commands)
+- [Use an app elsewhere in the configuration](#use-an-app-elsewhere-in-the-configuration)
+- [Build all apps at once](#build-all-apps-at-once)
 - [What the modules change](#what-the-modules-change)
 
 ## All options
@@ -53,6 +55,7 @@ The latest release is v0.3.0. Options marked **v0.4.0** need the next release, w
 | `iconTheme.package` | package | `pkgs.papirus-icon-theme` | | Theme to copy icons from |
 | `iconTheme.name` | str | `"Papirus-Dark"` | | Theme directory inside that package |
 | `cli.enable` | bool | `false` | v0.4.0 | Install the [`deferred-apps` command](cli.md) |
+| `launchers.<name>` | package, read-only | the launcher of each app | v0.4.0 | For [other parts of your configuration](#use-an-app-elsewhere-in-the-configuration); you cannot set it |
 
 For each `extraApps.<name>`:
 
@@ -427,11 +430,146 @@ programs.deferredApps.extraApps = {
 
 These also get launcher entries. With v0.4.0, `cliOnly = true` leaves those out.
 
+## Use an app elsewhere in the configuration
+
+Needs v0.4.0. If you write `${pkgs.blender}` somewhere in your configuration, Blender becomes part of your system and is downloaded with the rebuild. `config.programs.deferredApps.launchers.<name>` is the launcher instead, and the app stays deferred:
+
+- `lib.getExe launchers.blender` is the program to start. This also works for apps with `createTerminalCommand = false`.
+- `launchers.blender.deferred.desktopId` is the name of the desktop file, here `"blender.desktop"`.
+
+`<name>` is the name in `apps`, `cliApps` or `extraApps`, and for a package its `pname`: `launchers.Pinta` for `pkgs.pinta`. With a wrong name, evaluation stops with "attribute missing", and Nix suggests similar names. You can read `launchers`, but not set it. It also works while `enable` is `false`, but then only what uses a launcher gets it: there is no menu entry and no command.
+
+We have tested the generated files of the examples, and a systemd user service in a virtual machine, but no login to a real desktop.
+
+### Start an app at login
+
+On NixOS, for all users:
+
+```nix
+{ config, pkgs, ... }:
+
+let
+  signal = config.programs.deferredApps.launchers.signal-desktop;
+in
+{
+  programs.deferredApps = {
+    enable = true;
+    packages = [ pkgs.signal-desktop ];
+    preload = [ "signal-desktop" ];  # see below
+  };
+
+  environment.etc."xdg/autostart/signal-desktop.desktop".source =
+    "${signal}/share/applications/${signal.deferred.desktopId}";
+}
+```
+
+With Home Manager, replace the last part:
+
+```nix
+xdg.autostart = {
+  enable = true;
+  entries = [ "${signal}/share/applications/${signal.deferred.desktopId}" ];
+};
+```
+
+**An app that starts at login also downloads at login**, the first time and after each update. If the network is not up yet, the launch fails and a notification says so. So add the app to [`preload`](../README.md#apps-that-must-work-offline): then it is downloaded with the rebuild. The experimental [`updates = "background"`](#updates-in-the-background) is the other way: the old version starts at once. It does not help with the first download.
+
+If you need arguments, or want systemd to look after the app, write a user service. On NixOS:
+
+```nix
+systemd.user.services.signal = {
+  description = "Signal";
+  wantedBy = [ "graphical-session.target" ];
+  partOf = [ "graphical-session.target" ];
+  after = [ "graphical-session.target" ];
+  path = [ "/run/current-system/sw" ];
+  serviceConfig.ExecStart = "${lib.getExe signal} --start-in-tray";
+};
+```
+
+Do not leave out `path`: NixOS gives services a short `PATH` without Nix, and the launcher needs `nix-store` and `notify-send`. Not every desktop starts `graphical-session.target`; if yours does not, use the desktop file.
+
+### Default app for a file type
+
+```nix
+{ config, pkgs, ... }:
+
+{
+  programs.deferredApps = {
+    enable = true;
+    packages = [ pkgs.blender ];
+    extraApps.blender.mimeTypes = [ "application/x-blender" ];
+  };
+
+  # With Home Manager: xdg.mimeApps = { enable = true; defaultApplications = ...; };
+  xdg.mime.defaultApplications."application/x-blender" =
+    config.programs.deferredApps.launchers.blender.deferred.desktopId;
+}
+```
+
+The value is the name of the launcher's desktop file, which can differ from the one of the real app. Set `mimeTypes` as well, unless [the types are taken over from the package](#desktop-entries): some programs ignore a default app that does not list the type. Opening such a file can start the download.
+
+## Build all apps at once
+
+Needs v0.4.0. A rebuild does not notice if an app cannot be downloaded or built. On NixOS, `system.build.deferredApps` downloads or builds the real apps behind all launchers, when you ask for it:
+
+```bash
+# Show what would be downloaded and what would be built on this machine
+nix build --dry-run .#nixosConfigurations.myhost.config.system.build.deferredApps
+
+# Do it. --keep-going also tries the rest after a failure
+nix build --keep-going .#nixosConfigurations.myhost.config.system.build.deferredApps
+```
+
+Without flakes: `nix-build '<nixpkgs/nixos>' -A config.system.build.deferredApps`.
+
+- **The dry run before a switch** shows which apps no cache has, under "will be built". `deferred-apps-packages` is always in that list: it is only a directory of links. What is in your store already is not listed. The dry run does not find a file that a vendor has removed; the real build does, unless the file is still in your store.
+- **It contains** the apps in `packages`, `cliPackages` and `extraApps.<name>.package`, each with the output that its launcher runs, and the [folders](deferred-folders.md) in `paths`. Apps that are configured by name only are missing, because their version is not known before the launch. A warning lists them.
+- **It needs the disk space of all apps.** The link `result` protects them from garbage collection until you delete it.
+
+This is not `preload`. Your system does not refer to this build, so a rebuild never downloads it and nothing changes on the machine that uses the system:
+
+| | `preload` | `system.build.deferredApps` |
+|---|---|---|
+| Downloads | with every rebuild | only when you build it |
+| Which apps | those you name | all with a known package |
+| Part of your system | yes | no |
+| Good for | apps that must work offline | checking before a switch, CI, filling a cache |
+
+**With CI or a home server**, build it there and put the result in a binary cache of your own. Your computers then download the apps that they would have to build otherwise. They must use that cache and trust its key, and have the same configuration and `flake.lock`:
+
+```bash
+nix copy --to ssh://homeserver .#nixosConfigurations.myhost.config.system.build.deferredApps
+```
+
+**Do not put unfree apps in a public cache.** Most of their licenses do not allow you to pass them on. The build contains the unfree apps of your configuration, so use a private cache, or leave them out of the configuration that CI builds.
+
+### With Home Manager
+
+Home Manager has no `system.build`, and on NixOS the build above does not contain the apps of your Home Manager users. Build them with an output of your flake. This is for the [standalone](home-manager.md#standalone) version:
+
+```nix
+packages.x86_64-linux.my-deferred-apps =
+  let
+    pkgs = nixpkgs.legacyPackages.x86_64-linux;
+    inherit (nixpkgs) lib;
+    inherit (self.homeConfigurations.myuser.config.programs.deferredApps) launchers;
+    # Apps that are configured by name only have no package
+    withPackage = lib.filterAttrs (_: app: app.deferred.package != null) launchers;
+  in
+  pkgs.linkFarm "my-deferred-apps" (
+    lib.mapAttrs (_: app: lib.getBin app.deferred.package) withPackage
+  );
+```
+
+Add `self` to the arguments of `outputs`, then run `nix build .#my-deferred-apps`, also with `--dry-run`. With Home Manager as a NixOS module, use `self.nixosConfigurations.myhost.config.home-manager.users.myuser.programs.deferredApps`. In [flatnix's recipe mode](flatnix.md), this leaves out further outputs that the sandbox of an app may need.
+
 ## What the modules change
 
 | | NixOS | Home Manager |
 |---|---|---|
 | Wrappers, `libnotify`, `preload` apps, the optional theme and command go to | `environment.systemPackages` | `home.packages` |
 | Also sets | `environment.pathsToLink` for applications, icons and `/share/deferred-apps` | links to the [manifests](cli.md#how-it-finds-apps) below `xdg.dataFile`, only with `home-manager.useUserPackages` |
+| Can be built, but is not part of the system (v0.4.0) | [`system.build.deferredApps`](#build-all-apps-at-once) | |
 | With `keepFor` (v0.4.0) | the systemd user timer and service `deferred-apps-keep-for`, for all users | `deferred-apps-keep-for-home`, for you |
 | `GTK_ICON_THEME` (v0.3.0 only, with `iconTheme.enable`) | in `environment.variables` | in `home.sessionVariables` |

@@ -12,7 +12,7 @@ This page describes v0.4.0, which is [not released yet](../README.md#v030-and-v0
 - **A second click starts the app twice.** It waits for the same download, then both copies start, unless the app itself prevents that.
 - **An app you have not opened yet does not start offline.** Neither does one whose package was updated or garbage collected since. You can [download it ahead of time](../README.md#faq), or [with every rebuild](../README.md#apps-that-must-work-offline).
 - **Updates are downloaded when you open the app**, not during the rebuild. The experimental [`updates = "background"`](options.md#updates-in-the-background) (v0.4.0) starts the old version meanwhile and tells you so. That version may have known security holes.
-- **Problems appear later.** If a package no longer builds, or a vendor removed a file, the rebuild still succeeds and the first launch fails.
+- **Problems appear later.** If a package no longer builds, or a vendor removed a file, the rebuild still succeeds and the first launch fails. On NixOS with v0.4.0, you can [build all apps at once](options.md#build-all-apps-at-once) to find out earlier.
 
 ## Disk and evaluation
 
