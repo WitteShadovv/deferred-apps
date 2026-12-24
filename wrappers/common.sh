@@ -419,28 +419,31 @@ _deferred_NIX_LOG_FILTER='
 #
 # Results:
 #   _deferred_NIX_ERRORS      warnings and errors
-#   _deferred_NIX_OUTPUT      lines of the command that are JSON or store paths
+#   _deferred_NIX_OUTPUT      what the command printed to stdout, one element per line
 #   _deferred_DOWNLOAD_SIZE, _deferred_UNPACKED_SIZE   as printed by Nix, empty if unknown
 #   _deferred_WILL_BUILD      1 if something has to be built
 #
 # Usage: run_nix <show progress: 1 or empty> <command>...
 run_nix() {
-  local show="$1" log_fd event_fd line part partial="" patience="" status=0
+  local show="$1" log_fd event_fd out_fd line part partial="" patience="" status=0
   shift
   _deferred_NIX_ERRORS=""
   _deferred_NIX_OUTPUT=()
   _deferred_PERCENT=0 _deferred_BUILDING="" _deferred_STALLED=""
 
+  # Results never share a pipe with messages: an error page of a cache is part of a
+  # message and could look like a result. They are short, so they fit into the pipe.
+  exec {out_fd}<> <(:)
   # LC_ALL=C: explain_failure looks for English messages
   if command -v awk >/dev/null 2>&1; then
-    exec {log_fd}< <(LC_ALL=C exec "$@" --log-format internal-json 2>&1 </dev/null)
+    exec {log_fd}< <(LC_ALL=C exec "$@" --log-format internal-json 2>&1 >&"$out_fd" </dev/null)
     _deferred_CHILD=$!
     exec {event_fd}< <(LC_ALL=C exec awk "$_deferred_NIX_LOG_FILTER" <&"$log_fd")
     exec {log_fd}<&-
     # Without awk, there is no progress that could stop
     [ -z "$show" ] || patience="$_deferred_STALL_AFTER"
   else
-    exec {event_fd}< <(LC_ALL=C exec "$@" 2>&1 </dev/null)
+    exec {event_fd}< <(LC_ALL=C exec "$@" 2>&1 >&"$out_fd" </dev/null)
     _deferred_CHILD=$!
   fi
 
@@ -481,7 +484,6 @@ run_nix() {
       $'\001E') _deferred_BUILDING="" ;;
       # Not a problem: with gcRoot = false, nobody expects the app to stay
       *"you did not specify '--add-root'"*) ;;
-      "[{"* | /*) _deferred_NIX_OUTPUT+=("$line") ;;
       *)
         _deferred_NIX_ERRORS+="$line"$'\n'
         [ -z "$show" ] || say "$line"
@@ -493,6 +495,11 @@ run_nix() {
   status=0
   wait "$_deferred_CHILD" || status=$?
   _deferred_CHILD=""
+  # This shell also holds the other end, so there is no end of file
+  while read -r -t 0 -u "$out_fd" && IFS= read -r -t 1 -u "$out_fd" line; do
+    _deferred_NIX_OUTPUT+=("$line")
+  done
+  exec {out_fd}>&-
   return "$status"
 }
 _deferred_ON_SLOW="" # function that run_nix calls once if Nix is silent for 3 seconds
@@ -836,8 +843,9 @@ selinux_hint() {
 _deferred_NETWORK_ERROR="Could( not|n't) (resolve|connect)|Failed to connect|Network is unreachable|"
 _deferred_NETWORK_ERROR+="Temporary failure in name resolution|Timeout was reached|Connection timed out"
 # The address of a cache in a message about its metadata. Some versions of Nix print it
-# with the password, which must not get into a notification.
-_deferred_CACHE_URL="'([a-z0-9+]+://)([^/']*@)?([^']*)/([a-z0-9]+\\.narinfo|nix-cache-info)"
+# with the password, which must not get into a notification. Nor may markup, which an
+# error page can contain.
+_deferred_CACHE_URL="'([a-z0-9+]+://)([^/']*@)?([^'[:space:]<>&\\]*)/([a-z0-9]+\\.narinfo|nix-cache-info)"
 # Nix does not even try to use the network
 _deferred_NO_NETWORK="have Internet access"
 
