@@ -2,8 +2,8 @@
   description = "deferred-apps on an enforcing nixos-selinux machine (VM test)";
 
   # A flake of its own, so that nixos-selinux and Fedora's policy sources do not
-  # end up in the lock files of deferred-apps' users. Not part of any other check.
-  # Run it by hand (needs KVM):
+  # end up in the lock files of deferred-apps' users. The workflow `SELinux` runs it
+  # weekly. By hand (needs KVM):
   #
   #   nix build ./tests/selinux -L
   #
