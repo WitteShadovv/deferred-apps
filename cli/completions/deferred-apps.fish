@@ -1,4 +1,4 @@
-set -l commands status list size savings fetch clean doctor
+set -l commands status list size savings fetch clean rescue doctor
 complete -c deferred-apps -f
 complete -c deferred-apps -s h -l help -d "Show help"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a "status list" -d "Show which apps are downloaded"
@@ -6,6 +6,7 @@ complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a size
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a savings -d "Show what deferring installed apps would free"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a fetch -d "Download apps now"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a clean -d "Remove GC roots"
+complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a rescue -d "Build a system without an app that fails"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a doctor -d "Look for problems"
 complete -c deferred-apps -n "__fish_seen_subcommand_from status list size fetch clean" -a "(deferred-apps __names 2>/dev/null)"
 complete -c deferred-apps -n "__fish_seen_subcommand_from status list size savings doctor" -l json -d "Print JSON"
@@ -15,4 +16,5 @@ complete -c deferred-apps -n "__fish_seen_subcommand_from savings" -l all -d "Al
 complete -c deferred-apps -n "__fish_seen_subcommand_from savings" -l min-size -x -d "Size of a large app in MiB"
 complete -c deferred-apps -n "__fish_seen_subcommand_from savings" -l check-cache -d "Ask the binary caches"
 complete -c deferred-apps -n "__fish_seen_subcommand_from clean" -l stale -d "Links without a use"
-complete -c deferred-apps -n "__fish_seen_subcommand_from clean" -s y -l yes -d "Do not ask"
+complete -c deferred-apps -n "__fish_seen_subcommand_from rescue" -l impure -d "Evaluate with --impure"
+complete -c deferred-apps -n "__fish_seen_subcommand_from clean rescue" -s y -l yes -d "Do not ask"

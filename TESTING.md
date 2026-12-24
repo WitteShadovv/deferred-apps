@@ -59,6 +59,7 @@ The test suite is organized in `tests/`.
 | `wrapper-output.nix` | manifest, desktop entry, icon and commands of a wrapper |
 | `app-set.nix` | how the modules combine the app lists, `extraApps` and global settings |
 | `cli.nix` | the `deferred-apps` command |
+| `cli-rescue.nix` | `deferred-apps rescue`, on made-up configurations and an evaluated NixOS |
 | `cli-savings.nix` | `deferred-apps savings`, on a small made-up profile |
 | `system-fetch.nix` | the fetch service and the warning for confined SELinux logins |
 | `templates.nix` | flake templates and examples |
