@@ -2402,7 +2402,7 @@ in
     click_again
     answered
     stop_button
-    closed=$(grep -nx "close $progress" "$NOTIFICATIONS" | head -n 1 | cut -d: -f1)
+    closed=$(grep -nx "close $progress" "$NOTIFICATIONS" | head -n 1 | cut -d: -f1) || true
     [ -n "$closed" ] && [ "$closed" -lt "$(grep -n "actions=stop" "$NOTIFICATIONS" | cut -d: -f1)" ] ||
       fail "the progress is still on the screen"
 
