@@ -35,12 +35,56 @@ $ nix run github:WitteShadovv/deferred-apps/development#deferred-apps -- status
 |---------|--------------|---------|
 | `status [NAME...] [--json]` | Downloaded or not, protected or not, size on disk. `list` is the same. | no, unless `--online` |
 | `size [NAME...\|--all] [--json]` | Download size, asked from your binary caches. Downloads no package. | yes |
+| `savings [NAME...] [--json]` | What deferring your installed apps would free. Needs v0.5.0. | no, unless `--check-cache` |
 | `fetch NAME...\|--all` | Downloads apps now, for example before a trip. Creates the GC root of apps with `gcRoot = true`. | yes |
 | `clean NAME...\|--stale\|--all` | Removes GC root links. | no |
+| `rescue FLAKE#NAME` | Builds your system without the one app that fails to build. Needs v0.5.0. | yes |
 | `doctor [--json]` | Looks for problems with Nix, the manifests and the GC roots. | no, unless `--online` |
 
 `deferred-apps COMMAND --help` lists all options. Completions for bash, zsh and
 fish are included.
+
+### What would I save?
+
+Experimental. Needs v0.5.0. `savings` answers this for your own computer, before
+you use Deferred Apps. It does not need the module, root or a configuration. The
+output looks like this, with made-up numbers:
+
+```console
+$ nix run github:WitteShadovv/deferred-apps#savings
+NAME        WOULD FREE  ADVICE
+blender     1.1 GiB     defer if you rarely open it
+obs-studio  350.0 MiB   defer if you rarely open it
+spotify     330.0 MiB   keep, unfree, no binary cache has it
+
+20 other app(s) would free less than 100 MiB each, see: --all
+Deferring 2 large apps frees 1.5 GiB together, which includes libraries that only they share.
+```
+
+It looks at the running system and your own profiles, and only reads. It does not
+know how often you open an app and does not try to find out. After the table comes
+the configuration for the large apps, to copy. For other apps, give their names:
+`savings blender gimp`. If it is not worth it, it says so.
+
+- **What counts:** an app frees only what nothing else in the system or your
+  profiles needs. Libraries that several apps share are freed when all of them are
+  deferred, so the total can be more than the sum.
+- **When the space is free:** after a rebuild, once old generations are deleted and
+  `nix-collect-garbage` has run. A `result` link or a development shell can still
+  keep something. With `auto-optimise-store`, it can be less than shown.
+- **Advice:** `keep` stands for apps that are smaller than `--min-size` (100 MiB),
+  that something else needs, that install services or device rules, or that no
+  binary cache has, such as unfree ones. Those would be built on your computer at
+  the first launch.
+- **`--check-cache`:** without it, Nix's own record of where a package came from
+  decides. With it, your configured binary caches are asked, and they see the
+  hashes of the store paths, as they do when Nix installs something. Nothing else
+  leaves your computer.
+- **Names:** the names in the configuration are looked up in the `nixpkgs` of your
+  flake registry, without a network. `# check this name` marks those that were not
+  found there.
+- **Apps from a module** such as `programs.firefox`: turn that module off, too.
+- The first `nix run` downloads this flake's nixpkgs and a small Python.
 
 ### Free space
 
@@ -53,6 +97,48 @@ garbage collection. To free the space, run `nix-collect-garbage` afterwards.
 not installed, it is another version than the installed one, or `gcRoot` is off. An older version
 that still starts because its update is missing is not one of them.
 If a manifest cannot be read, links of unknown apps are kept.
+
+### One app stops the rebuild
+
+Experimental. Needs v0.5.0. A rebuild fails as a whole when a single app cannot be
+built or downloaded, for example because the server of its vendor is down.
+`rescue` builds the same NixOS or Home Manager configuration once with a launcher
+in place of that app:
+
+```console
+$ deferred-apps rescue .#myhost
+...
+Failed: acme-src
+  Reason: builder failed with exit code 1.
+  > curl: (22) The requested URL returned error: 503
+
+Only the app acme needs it, installed for: the system.
+...
+Build with a launcher instead of acme? [y/N] y
+...
+Nothing is active yet. To switch to it, run:
+
+  sudo nix-env -p /nix/var/nix/profiles/system --set /nix/store/...-nixos-system-myhost \
+    && sudo /nix/store/...-nixos-system-myhost/bin/switch-to-configuration switch
+```
+
+- It first builds everything else, as your rebuild would, to find what fails.
+- It changes no file and does not switch. Without a terminal it stops at the
+  question, unless you add `--yes`.
+- It is for this one build. The next normal rebuild tries the real package again.
+- The launcher gets the app when you open it. As long as the problem lasts, that
+  fails, too.
+- Your configuration does not need the deferred-apps module. If it has the module,
+  the launcher follows its settings. Otherwise it has the default settings, and an
+  icon only if your icon theme has one.
+- The name can be a host in `nixosConfigurations` or a user in
+  `homeConfigurations`, such as `.#alice` or `.#alice@laptop`. Without a name, it is
+  the host name. Add `--impure` if your rebuild needs it.
+
+It explains the problem and stops when a launcher would not help: when several
+installed packages need what failed, more than one app failed, a service or
+another part of the system needs it as well, the package has no known program, or
+Nix refuses the package because it is marked as broken, insecure or unfree.
 
 ### Limits
 
@@ -77,8 +163,8 @@ If a manifest cannot be read, links of unknown apps are kept.
 | Code | Meaning |
 |------|---------|
 | 0 | Success |
-| 1 | Something failed: a download, an app that no cache has (`size`), an error found by `doctor`, or a "no" to the question of `clean` |
-| 2 | Wrong usage, or `clean` needs `--yes` |
+| 1 | Something failed: a download, an app that no cache has (`size`), an error found by `doctor`, a "no" to the question of `clean` or `rescue`, or a build that `rescue` cannot help with |
+| 2 | Wrong usage, or `clean` or `rescue` needs `--yes` |
 | 3 | No such app |
 | 4 | Nix is missing or does not answer |
 | 130 | Stopped with Ctrl+C |
@@ -96,6 +182,12 @@ without a new number. Sizes are in bytes, unknown values are `null`.
 - `size`: `apps`, `totalDownloadSize`, `totalUnpackedSize` and `problems`. Each
   app has `name`, `state` (`downloaded`, `download`, `build`, `unavailable`,
   `unknown`), `downloadSize`, `unpackedSize` and `reason`.
+- `savings`: `apps`, `chosen` (the names it suggests, or the ones you gave),
+  `chosenFreedSize`, `allFreedSize`, `installedSize`, `deferredApps` (how many
+  launchers are installed), `worthIt` and `config`. Each app has `name`,
+  `storePath`, `desktopIds`, `profiles` (`system`, `user`), `freedSize`, `verdict`
+  (`defer`, `small`, `needed`, `not-cached`, `integration`), `reason`, `neededBy`,
+  `source` (`cache`, `local`, `unknown`), `attr` and `unfree`.
 - `doctor`: `ok` and `checks`. Each check has `id`, `status` (`ok`, `warning`,
   `error`) and `message`. Messages are for people and can change.
 

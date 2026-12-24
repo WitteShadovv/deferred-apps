@@ -2,17 +2,21 @@
 _deferred_apps() {
   local current="${COMP_WORDS[COMP_CWORD]}" words
   if [ "$COMP_CWORD" -eq 1 ]; then
-    words="status list size fetch clean doctor --help"
+    words="status list size savings fetch clean rescue doctor --help"
   else
     case "${COMP_WORDS[1]}" in
       status | list) words="--json --online --help" ;;
       size) words="--all --json --help" ;;
+      savings)
+        # The names here are of installed apps, and finding them takes a while
+        words="--all --min-size --check-cache --json --help" ;;
       fetch) words="--all --help" ;;
       clean) words="--stale --all --yes --help" ;;
+      rescue) words="--impure --yes --help" ;;
       doctor) words="--json --online --help" ;;
       *) return ;;
     esac
-    if [ "${COMP_WORDS[1]}" != doctor ] && [[ $current != -* ]]; then
+    if [[ ${COMP_WORDS[1]} != @(doctor|savings|rescue) ]] && [[ $current != -* ]]; then
       words=$(deferred-apps __names 2>/dev/null)
     fi
   fi

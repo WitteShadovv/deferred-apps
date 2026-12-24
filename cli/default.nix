@@ -29,7 +29,14 @@ runCommand "deferred-apps-cli"
     install -Dm755 ${./deferred-apps.py} "$out/bin/deferred-apps"
     substituteInPlace "$out/bin/deferred-apps" \
       --replace-fail '#!/usr/bin/env python3' '#!${python3Minimal}/bin/python3 -I' \
-      --replace-fail 'STORE_DIR = "/nix/store"' 'STORE_DIR = "${builtins.storeDir}"'
+      --replace-fail 'STORE_DIR = "/nix/store"' 'STORE_DIR = "${builtins.storeDir}"' \
+      --replace-fail 'RESCUE_DIR = os.path.dirname(os.path.abspath(__file__))' \
+        "RESCUE_DIR = \"$out/libexec/deferred-apps\""
+
+    # For `rescue`, also when the configuration does not have the module
+    install -Dm644 ${./rescue.nix} "$out/libexec/deferred-apps/rescue.nix"
+    install -Dm644 ${../package.nix} "$out/libexec/deferred-apps/source/package.nix"
+    cp -r ${../wrappers} "$out/libexec/deferred-apps/source/wrappers"
 
     install -Dm644 ${./completions/deferred-apps.bash} \
       "$out/share/bash-completion/completions/deferred-apps"

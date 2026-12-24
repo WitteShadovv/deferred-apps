@@ -108,6 +108,24 @@
       });
 
       # =======================================================================
+      # Apps
+      # =======================================================================
+      # What deferring the installed apps of this computer would free. Does not
+      # need the module and changes nothing, see docs/cli.md
+      #
+      #   nix run github:WitteShadovv/deferred-apps#savings
+      #
+      apps = forAllSystems (system: {
+        savings = {
+          type = "app";
+          program = "${nixpkgs.legacyPackages.${system}.writeShellScript "deferred-apps-savings" ''
+            exec ${self.packages.${system}.deferred-apps}/bin/deferred-apps savings "$@"
+          ''}";
+          meta.description = "Show what deferring the installed apps would free";
+        };
+      });
+
+      # =======================================================================
       # Library
       # =======================================================================
       # Direct access to the deferred-apps functions per system
