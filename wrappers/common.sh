@@ -56,9 +56,14 @@ has_visible_terminal() {
   [ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] || [ "$device" -le 1024 ] || [ "$device" -ge 1088 ]
 }
 
+# Does somebody see what this launch writes?
+shows_messages() {
+  has_terminal && has_visible_terminal
+}
+
 # Launches without a terminal keep the messages of the last download in a file
 open_log() {
-  if has_terminal || [ -n "$_deferred_LOG_FILE" ] || [ -z "$_deferred_STATE_DIR" ]; then
+  if shows_messages || [ -n "$_deferred_LOG_FILE" ] || [ -z "$_deferred_STATE_DIR" ]; then
     return 0
   fi
   local file="$_deferred_STATE_DIR/log/$_deferred_PNAME.log"
@@ -751,7 +756,8 @@ ask_user() {
     details="$_deferred_DOWNLOAD_SIZE"
   fi
   question="Download $(public_name_in_text) ($details)$_deferred_OVER_METERED?"
-  if [ -t 0 ] && has_terminal; then
+  # A dialog needs a desktop
+  if [ -t 0 ] && has_terminal && { has_visible_terminal || [ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; }; then
     printf 'Download %s (%s)%s? [y/N] ' "$_deferred_PNAME" "$details" "$_deferred_OVER_METERED" >&2
     read -r answer || answer=""
     case "$answer" in
@@ -820,7 +826,7 @@ prepare_download() {
 announce_download() {
   # GNOME shows no popup for low urgency, and then a click seems to do nothing. A
   # terminal shows the download itself.
-  if has_terminal; then
+  if shows_messages; then
     notify "$_deferred_SIZE_URGENCY" "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
   else
     notify normal "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"

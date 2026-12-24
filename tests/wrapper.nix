@@ -285,7 +285,8 @@ let
       rm -rf "$STORE"/* && : > "$VALID"
     }
     # In a terminal that nobody looks at, as under a desktop that was started from a
-    # text console: it is not the controlling terminal
+    # text console: it is not the controlling terminal. With TERMINAL_INPUT=1, it is the
+    # standard input, too
     launch_hidden_tty() {
       status=0
       : > "$CALLS"
@@ -3874,6 +3875,30 @@ in
     launched ""
     called "Download Fake (8.1 MiB)?" || fail "should ask with the size"
   '';
+
+  # A desktop that was started from a text console passes that on to its apps
+  wrapper-hidden-terminal =
+    mkRuntimeCheck "wrapper-hidden-terminal" (packageApp { confirmDownload = "ask"; })
+      ''
+        export WAYLAND_DISPLAY=wayland-0 TERMINAL_INPUT=1
+        { echo "#!$BASH"; echo 'echo "zenity $*" >> "$CALLS"'; } > fakes/zenity
+        chmod +x fakes/zenity
+        launch_hidden_tty
+        launched ""
+        called "zenity --question" || fail "asked where nobody sees it"
+        called "--urgency=normal" || fail "there should be a popup"
+
+        uninstall
+        rm -r "$LOGS"
+        FAKE_FAIL=1 launch_hidden_tty
+        [ "$status" = 1 ] || fail "should exit with 1, got $status"
+        grep -q "fake download failure" "$LOGS/fake.log" || fail "nobody can read the reason"
+
+        # Without a desktop, there is no other place for the question
+        unset WAYLAND_DISPLAY
+        launch_hidden_tty
+        ! called zenity || fail "a dialog needs a desktop"
+      '';
 
   wrapper-confirm-pname =
     mkRuntimeCheck "wrapper-confirm-pname" (pnameApp { confirmDownload = "ask"; })
