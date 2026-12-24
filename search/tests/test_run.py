@@ -723,6 +723,12 @@ class Errors(Case):
         self.answer("dry", OFFLINE, "these 900 derivations will be built:", status=0)
         self.assert_error("offline", "vendor.app", "--yes")
 
+    def test_downloads_turned_off(self):
+        self.environment["DEFERRED_APPS_OFFLINE"] = "1"
+        events = self.assert_error("offline", "viewer", "--yes")
+        self.assertIn("turned off", events[-1]["message"])
+        self.assertEqual(self.steps(), ["lookup"])
+
     def test_one_cache_does_not_answer(self):
         self.scenario["dry"]["lines"].insert(0, OFFLINE)
         self.accept()

@@ -636,9 +636,18 @@ def explain(messages, what):
 # ----------------------------------------------------------------------------
 
 
+def refuse_offline():
+    """The same variable as for the launchers."""
+    if os.environ.get("DEFERRED_APPS_OFFLINE") == "1":
+        raise Failure(
+            "offline", "Downloads are turned off.", "DEFERRED_APPS_OFFLINE=1 is set."
+        )
+
+
 def locate(nixpkgs):
     """The directory to import. Downloads nixpkgs if it is not here yet."""
     if nixpkgs.path is None:
+        refuse_offline()
         status, output = nix_output(
             ["nix", *NIX_FEATURES, "flake", "metadata", "--json", nixpkgs.ref]
         )
@@ -1209,6 +1218,7 @@ def prepare(nixpkgs, attribute):
     found = remembered_lookup(nixpkgs, attribute) or look_up(nixpkgs, attribute)
     if is_valid(found["outpath"]):
         return found, None
+    refuse_offline()
     return found, examine(found)
 
 
