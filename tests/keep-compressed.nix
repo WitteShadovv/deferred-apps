@@ -529,6 +529,16 @@ in
         configure "file://$PWD/signed"
         attempt
 
+        # No answer in time, for example because the computer is busy: that is no damage
+        for problem in dies hangs; do
+          echo ${library} > "$problem"
+          touch -d "8 days ago" kept/checked
+          configure "file://$PWD/gone"
+          PATIENCE=2 attempt
+          said "Checking the archives" && has ${library} && ready ${app} || fail "$problem: a good archive was deleted"
+          rm "$problem"
+        done
+
         # A crash cut off the file that says what the app needs: the archives are good
         inode=$(stat -c %i "kept/nar/$(hash ${library}).nar")
         for content in "" "app app" "app app
