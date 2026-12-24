@@ -169,12 +169,19 @@ notify() {
   fi
 
   if [ -n "$_deferred_CAN_REPLACE" ]; then
-    _deferred_NOTIFICATION_ID=$(unlocked timeout 3 notify-send "${options[@]}" --print-id \
-      ${_deferred_NOTIFICATION_ID:+--replace-id="$_deferred_NOTIFICATION_ID"} \
-      -- "$title" "$body" 2>/dev/null </dev/null) || status=$?
-    if [ "$status" = 0 ]; then
-      note_notification "$_deferred_NOTIFICATION_ID"
-      return 0
+    local -a replacing=(--print-id ${_deferred_NOTIFICATION_ID:+--replace-id="$_deferred_NOTIFICATION_ID"})
+    if [[ " ${*:4} " == *" --expire-time=0 "* ]] && [ -z "$_deferred_WATCH_FD" ]; then
+      watch_notification "${replacing[@]}" "${options[@]}" -- "$title" "$body" || status=$?
+      [ "$status" != 0 ] || return 0
+    fi
+    if [ "$status" != 124 ]; then
+      status=0
+      _deferred_NOTIFICATION_ID=$(unlocked timeout 3 notify-send "${options[@]}" "${replacing[@]}" \
+        -- "$title" "$body" 2>/dev/null </dev/null) || status=$?
+      if [ "$status" = 0 ]; then
+        note_notification "$_deferred_NOTIFICATION_ID"
+        return 0
+      fi
     fi
     _deferred_NOTIFICATION_ID=""
     _deferred_CAN_REPLACE=""
@@ -186,8 +193,64 @@ notify() {
   fi
 }
 
+# On Plasma, the notification with the progress has no time limit. An update must not bring
+# it back if the user has closed it. So its notify-send runs until it is closed. If the
+# launcher is killed, that process closes it.
+_deferred_WATCH_FD="" # at its end once that notify-send has ended
+_deferred_WATCHER=""  # its PID
+
+# Returns 124 if nobody answers, and 1 if this is not possible, for example with an old
+# notify-send.
+#
+# Usage: watch_notification <argument of notify-send>...
+watch_notification() {
+  local id status=0
+  exec {_deferred_WATCH_FD}< <(unlocked env --default-signal=INT setpriv --pdeathsig INT \
+    notify-send --wait "$@" 2>/dev/null </dev/null)
+  _deferred_WATCHER=$!
+  # Not with `read`: a signal would interrupt it, and nobody would know the ID
+  id=$(timeout 3 head -n 1 <&"$_deferred_WATCH_FD") || status=$?
+  if [[ $id =~ ^[1-9][0-9]*$ ]]; then
+    _deferred_NOTIFICATION_ID="$id"
+    note_notification "$id"
+    return 0
+  fi
+  end_watch || true
+  [ "$status" = 124 ] || status=1
+  return "$status"
+}
+
+# Before the launcher ends or turns into the app. The notification stays. Returns the
+# exit status of notify-send.
+end_watch() {
+  local status=0
+  [ -n "$_deferred_WATCH_FD" ] || return 0
+  : "${_deferred_WATCHER:=$!}"
+  # If it has ended, another process can have the PID
+  if ! read -r -t 0 -u "$_deferred_WATCH_FD"; then
+    kill -TERM "$_deferred_WATCHER" 2>/dev/null || true
+    # As in stop_child
+    kill -CONT "$_deferred_WATCHER" 2>/dev/null || true
+  fi
+  wait "$_deferred_WATCHER" 2>/dev/null || status=$?
+  exec {_deferred_WATCH_FD}<&-
+  _deferred_WATCH_FD="" _deferred_WATCHER=""
+  return "$status"
+}
+
+# Has the user closed the progress? Then it stays closed. After a second click, which
+# closes it, too, it comes back.
+check_watch() {
+  [ -n "$_deferred_WATCH_FD" ] && read -r -t 0 -u "$_deferred_WATCH_FD" || return 0
+  if end_watch && ! was_withdrawn; then
+    _deferred_NOTIFICATION_ID=""
+    [ -z "$_deferred_LOCK_FILE" ] || rm -f -- "${_deferred_LOCK_FILE%.lock}.shown" || true
+  fi
+}
+
 # Only replaces a notification, never adds one
 update_notification() {
+  check_watch
   if [ -n "$_deferred_NOTIFICATION_ID" ]; then
     notify "$@"
   fi
@@ -301,6 +364,7 @@ stop_launch() {
 
 # shellcheck disable=SC2329 # called by the traps at the end of this file
 clean_up() {
+  end_watch || true
   remove_temp_roots
   end_download
 }
@@ -852,8 +916,8 @@ announce_download() {
   ! shows_messages || urgency="$_deferred_SIZE_URGENCY"
   if is_plasma; then
     # The popup stays until the download ends. An earlier one may be closed already.
-    _deferred_PROGRESS_OPTIONS=(--expire-time=0)
     retire_notification "$_deferred_NOTIFICATION_TITLE"
+    _deferred_PROGRESS_OPTIONS=(--expire-time=0)
   fi
   notify "$urgency" "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY" "${_deferred_PROGRESS_OPTIONS[@]}"
   note_progress download
@@ -1129,6 +1193,7 @@ Available: $_deferred_programs"
 
   clear_progress
   [ "$_deferred_OPEN_AFTER_DOWNLOAD" != "ask" ] || ask_to_open
+  end_watch || true
   note_progress opens
   release_lock
   record_start
