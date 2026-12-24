@@ -11,7 +11,7 @@ let
     notificationBody = fixedText;
     preDownloadCheck = "To decide about downloads, use `confirmDownload = \"ask\"` or `minFreeSpaceMb`.";
     offline = "To be asked before a download, use `confirmDownload = \"ask\"`. To forbid downloads for a launch or a session, set the environment variable DEFERRED_APPS_OFFLINE=1.";
-    openAfterDownloadThreshold = "`openAfterDownload = \"ask\"` now always asks after downloads of more than 45 seconds.";
+    openAfterDownloadThreshold = "The limit is fixed: `openAfterDownload = \"ask\"` asks after downloads of more than 45 seconds.";
   };
   global = perApp // {
     preload = "Install the app normally, or run `deferred-apps fetch NAME` ahead of time.";
