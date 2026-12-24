@@ -1,4 +1,3 @@
-- Wrapper scripts can be executed directly by programs that do not use a shell.
 - PNG icons of an icon theme are found, not only SVG ones.
 - The download notification no longer appears on every launch in pname mode.
 - A dangling or outdated GC root no longer counts as a downloaded package; the
