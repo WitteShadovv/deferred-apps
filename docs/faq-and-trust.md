@@ -214,7 +214,7 @@ By default, yes, and the next launch downloads them again. With automatic garbag
 
 ### 5. "It is bad at Spotify and Discord."
 
-Yes. The public cache does not have unfree apps, so they are built on your machine at first launch. That needs a build recipe which garbage collection can delete, and which is missing if your system was built on another machine. `keepDrv` can [keep the recipe](options.md#packages-that-no-cache-has) (12 to 19 MiB for one app, about 20 MiB for several), but the vendor's files are still downloaded at first launch and can disappear. Installing these apps normally is the safer choice.
+Yes. The public cache does not have unfree apps, so they are built on your machine at first launch. That needs a build recipe which garbage collection can delete, and which is missing if your system was built on another machine. `keepDrv` [keeps the recipe](options.md#packages-that-no-cache-has) (12 to 19 MiB for one app, about 20 MiB for several); after v0.4.0 it is on for unfree apps by default. But the vendor's files are still downloaded at first launch and can disappear. Installing these apps normally is the safer choice.
 
 ### 6. "A rebuild should prove that my system works."
 

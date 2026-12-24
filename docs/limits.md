@@ -43,7 +43,7 @@ This page describes v0.4.0 and names the most important [differences to v0.3.0](
 
 ## Unfree and custom packages can lose their build recipe
 
-cache.nixos.org has no builds of unfree packages such as Spotify, Discord, Steam or VS Code, and none of packages you changed with an overlay. If no other cache of yours has them, the wrapper builds them from the package's `.drv` file. Evaluating your configuration creates that file, but nothing protects it, unless you set [`keepDrv`](options.md#packages-that-no-cache-has) (v0.4.0). It is missing if:
+cache.nixos.org has no builds of unfree packages such as Spotify, Discord, Steam or VS Code, and none of packages you changed with an overlay. If no other cache of yours has them, the wrapper builds them from the package's `.drv` file. Evaluating your configuration creates that file, but in v0.4.0 nothing protects it, unless you set [`keepDrv`](options.md#packages-that-no-cache-has). The next version, not released yet, keeps it for unfree packages, but not for free packages that you changed. Without that protection, it is missing if:
 
 - garbage collection ran before the first launch, or
 - the system was built on another machine and copied over.

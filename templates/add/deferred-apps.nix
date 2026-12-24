@@ -20,5 +20,9 @@
     # The launchers have their own icons. `true` would also install the
     # whole Papirus icon theme, up to about 1 GB.
     iconTheme.enable = false;
+
+    # For the `deferred-apps` command. `deferred-apps status` shows what is downloaded,
+    # `deferred-apps doctor` looks for problems.
+    # cli.enable = true;
   };
 }

@@ -82,9 +82,9 @@ We chose this, and not to keep everything forever, because deferred apps work th
 
 ## Unfree packages, and packages no cache has
 
-Unfree packages are refused at the rebuild, because cache.nixos.org does not have them. For other packages Nix cannot know this in advance. Packages that you changed, and environments such as `texlive.withPackages (...)` or `python3.withPackages (...)`, are usually in no cache: reading the folder then fails.
+cache.nixos.org does not have unfree packages. v0.4.0 therefore refuses them at the rebuild. The next version, not released yet, keeps their build recipes, and builds the folder when it is first read. It only refuses them with `keepDrv = false`. For other packages Nix cannot know this in advance. Packages that you changed, and environments such as `texlive.withPackages (...)` or `python3.withPackages (...)`, are usually in no cache: reading the folder then fails.
 
-`pathSettings.keepDrv = true` is the way out for both. The system then keeps the build recipes, and a folder that no cache has is built when it is first read. The reading program waits for the build too.
+`pathSettings.keepDrv = true` is the way out for all of them. The system then keeps the build recipes, and a folder that no cache has is built when it is first read. The reading program waits for the build too.
 
 ## Options
 

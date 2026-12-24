@@ -41,7 +41,7 @@ The latest release is v0.4.0. Options marked **v0.4.0** do not exist in [v0.3.0]
 | `updates` | `"wait"` or `"background"` | `"wait"` | v0.4.0 | Experimental: wait for an update, or [start the old version and download it behind](#updates-in-the-background) |
 | `updatesMaxAge` | int or str | `7` | v0.4.0 | Experimental: how long an old version may still start, written like `keepFor` |
 | `openAfterDownload` | `"always"` or `"ask"` | `"always"` | v0.4.0 | Experimental: after a long download, open the app or [ask first](#a-question-before-the-app-opens) |
-| `keepDrv` | bool | `false` | v0.4.0 | Keep what is needed to [build packages that no cache has](#packages-that-no-cache-has) |
+| `keepDrv` | `"unfree"` or bool | `"unfree"`; v0.4.0: `false` | v0.4.0 | Keep what is needed to [build packages that no cache has](#packages-that-no-cache-has): for unfree packages, for all (`true`) or none (`false`) |
 | `confirmDownload` | `"never"`, `"ask"` or `"metered"` | `"never"` | v0.4.0 | [Ask](#when-an-app-may-be-downloaded) before each download, or (experimental) only on a metered connection |
 | `minFreeSpaceMb` | int, 0 or more | `0` | v0.4.0 | MiB that must [stay free](#when-an-app-may-be-downloaded) after a download; `0` turns this off |
 | `showNotification` | bool | `true` | v0.4.0 | Show [notifications](#notifications) about downloads and failures |
@@ -225,17 +225,20 @@ We have tested this with a stand-in for `busctl`, not on a real hotspot.
 
 ## Packages that no cache has
 
-Packages that are in no binary cache, such as Spotify and Discord or packages you changed, are built at first launch. That needs their build recipe, the `.drv` files, and [garbage collection may delete those](limits.md#unfree-and-custom-packages-can-lose-their-build-recipe). `keepDrv` keeps them. It needs v0.4.0:
+Packages that are in no binary cache, such as Spotify and Discord or packages you changed, are built at first launch. That needs their build recipe, the `.drv` files, and [garbage collection may delete those](limits.md#unfree-and-custom-packages-can-lose-their-build-recipe). `keepDrv` keeps them.
+
+The version after v0.4.0, which is not released yet, does so for unfree packages without any setting. Set it yourself for a free package that you changed, and with v0.4.0 also for unfree ones:
 
 ```nix
 programs.deferredApps = {
   enable = true;
-  packages = with pkgs; [ spotify blender ];
-  extraApps.spotify.keepDrv = true;
+  packages = with pkgs; [ spotify my-blender ];
+  extraApps.my-blender.keepDrv = true;
+  # extraApps.spotify.keepDrv = true;   # only needed with v0.4.0
 };
 ```
 
-It adds 12 to 19 MiB for one app and about 20 MiB for several, in thousands of small files, so turn it on only where it helps. The vendor's files are still downloaded at first launch and can disappear from the vendor's server.
+It adds 12 to 19 MiB for one app and about 20 MiB for several, in thousands of small files. They are part of every system generation, and are copied when you deploy to another computer. If a cache of yours has your unfree packages, `keepDrv = false` saves that. With `keep-outputs = true` in your Nix settings, garbage collection also keeps what was built from these recipes. The vendor's files are still downloaded at first launch and can disappear from the vendor's server.
 
 ## Another nixpkgs, or overlays
 
@@ -349,7 +352,7 @@ programs.deferredApps = {
 };
 ```
 
-- It uses the same link as [`gcRoot`](#garbage-collection). Every launch sets the date of that link to now. There is no other record of when you use an app. `deferred-apps fetch` renews it too, and `deferred-apps status` shows how long an app is still protected.
+- It uses the same link as [`gcRoot`](#garbage-collection). Every launch sets the date of that link to now. There is no other record of when you use an app. `deferred-apps fetch` renews it too, except with `--updates`, and `deferred-apps status` shows how long an app is still protected.
 - A systemd user timer, `deferred-apps-keep-for` (with Home Manager `deferred-apps-keep-for-home`), looks once a day, and a few minutes after you log in. It removes links that are older than the limit. It only touches links into the Nix store with the names of your apps with `keepFor`, in that one directory.
 - When you turn `keepFor` on, the time starts at the first run of the timer, not at the date of an older link.
 - That does not free space by itself. The next garbage collection does, for example the one from `nix.gc.automatic`.

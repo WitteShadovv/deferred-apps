@@ -523,6 +523,21 @@ in
         run status
         grep -q 'protected for 59 more days' stdout || fail "fetch does not renew the date"
 
+        # An update is no start, or an unused app would stay forever
+        : > "$VALID"
+        echo "$ALPHA_OLD" > "$VALID"
+        root alpha "$ALPHA_OLD"
+        touch -h -d '50 days ago 1 hour' "$ROOTS/alpha"
+        run fetch --updates
+        expect 0
+        [ "$(readlink "$ROOTS/alpha")" = "$ALPHA" ] || fail "update"
+        run status
+        grep -q 'protected for 10 more days' stdout || fail "an update may not renew the date"
+        run fetch --updates
+        grep -q "No app that you use" stdout || fail "nothing left to do"
+        run status
+        grep -q 'protected for 10 more days' stdout || fail "still not"
+
         rm "$ROOTS/alpha"
         run status --json
         json '.apps[0] | .protected == false and .protectedUntil == null'
@@ -847,6 +862,62 @@ in
     expect 1
   '';
 
+  # Only apps of which an older version is there
+  cli-fetch-updates = mkCliCheck "cli-fetch-updates" { } ''
+    printf '%s\n' "$ALPHA" "$BETA" > "$CACHED"
+    run fetch --updates --all
+    expect 2
+    run fetch --updates
+    expect 0
+    grep -q "No app that you use" stdout || fail "nobody uses an app"
+    [ ! -s "$VALID" ] || fail "downloaded an unused app"
+    ! called build || fail "asked for an unused app by name"
+
+    # Known by its root
+    echo "$ALPHA_OLD" > "$VALID"
+    root alpha "$ALPHA_OLD"
+    run fetch --updates beta
+    expect 0
+    ! grep -qxF "$ALPHA" "$VALID" || fail "alpha was not asked for"
+    run fetch --updates
+    expect 0
+    grep -qxF "$ALPHA" "$VALID" || fail "update was not downloaded"
+    ! grep -qxF "$BETA" "$VALID" || fail "beta is not used"
+    [ "$(readlink "$ROOTS/alpha")" = "$ALPHA" ] || fail "root of alpha"
+
+    # A root whose package is gone, and one of an app by name
+    echo "$ALPHA" > "$VALID"
+    root gamma "$OTHER"
+    run fetch --updates
+    ! called build || fail "gamma is gone, so it is not used"
+    echo "$OTHER" >> "$VALID"
+    run fetch --updates
+    expect 0
+    grep -qxF "$GAMMA" "$VALID" || fail "app by name"
+
+    # Known by its launcher, and hostile content
+    rm -r "$ROOTS"
+    records="$HOME/.local/state/deferred-apps/updates"
+    mkdir -p "$records"
+    echo "--delete|1|1" > "$records/alpha"
+    echo "$ALPHA_OLD" > "$VALID"
+    run fetch --updates
+    expect 0
+    ! called --delete || fail "not a store path"
+    ! grep -qxF "$ALPHA" "$VALID" || fail "no old version is known"
+    echo "$ALPHA_OLD|1|0.9" > "$records/alpha"
+    run fetch --updates
+    expect 0
+    grep -qxF "$ALPHA" "$VALID" || fail "update in the background"
+
+    # A failure is reported
+    : > "$CACHED"
+    echo "$ALPHA_OLD" > "$VALID"
+    run fetch --updates
+    expect 1
+    grep -q "failed: alpha" stderr || fail "failure"
+  '';
+
   # Launchers in flatnix's recipe mode need several outputs
   # Real launchers are in wrapper.nix. This is about what else can be in the files.
   cli-stop = mkCliCheck "cli-stop" { packages = [ pkgs.util-linux ]; } ''
@@ -1119,6 +1190,20 @@ in
     grep -q "https://cache.example/x" stdout || fail "caches are not shown"
     ! grep -q secret stdout || fail "secret in the output"
     ! called "store info" || fail "doctor must be offline"
+
+    run doctor --online
+    expect 0
+    grep -q "^warning *apps: alpha: cannot start" stdout || fail "alpha cannot start"
+    grep -q "^warning *apps: beta: cannot start" stdout || fail "beta cannot start"
+    ! grep -q "gamma: cannot start" stdout || fail "gamma is looked up at its launch"
+    echo "$ALPHA" > "$CACHED"
+    echo "$BETA" > "$VALID"
+    run doctor --online
+    ! grep -q "cannot start" stdout || fail "a cache has alpha, and beta is there"
+    : > "$CACHED"
+    FAKE_OFFLINE=1 run doctor --online
+    ! grep -q "cannot start" stdout || fail "not known without the caches"
+    : > "$VALID"
 
     run doctor --online --json
     expect 0
