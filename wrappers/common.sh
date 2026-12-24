@@ -18,15 +18,6 @@ _deferred_OFFLINE="${DEFERRED_APPS_OFFLINE:-}" # 1 forbids downloads
 _deferred_NOTIFICATION_TITLE="Starting {app}..."
 _deferred_NOTIFICATION_BODY="Downloading application (first run only)..."
 
-# Directory of this session. It is private to the user and gone after logout.
-_deferred_SESSION_DIR="${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/deferred-apps}"
-# Empty if there is no home directory, for example in some services
-_deferred_DATA_DIR="${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}}"
-_deferred_DATA_DIR="${_deferred_DATA_DIR:+$_deferred_DATA_DIR/deferred-apps}"
-_deferred_STATE_DIR="${XDG_STATE_HOME:-${HOME:+$HOME/.local/state}}"
-_deferred_STATE_DIR="${_deferred_STATE_DIR:+$_deferred_STATE_DIR/deferred-apps}"
-_deferred_GC_ROOT_DIR="${_deferred_DATA_DIR:+$_deferred_DATA_DIR/gcroots}"
-
 _deferred_CHILD=""            # process to stop together with the wrapper
 _deferred_LOCK_FD=""          # open while this launch holds the lock of the app
 _deferred_LOCK_FILE=""        # with updates = "background", it names what is being downloaded.
@@ -1112,8 +1103,12 @@ Available: $_deferred_programs"
   # Try it even if it looks forbidden, so that the refusal is logged
   shopt -s execfail
   set +e
-  exec "$_deferred_program" "$@"
-  _deferred_status=$?
+  # quick.sh may have tried it already. Twice would only repeat the message of bash.
+  _deferred_status="$_deferred_EXEC_STATUS"
+  if [ -z "$_deferred_status" ]; then
+    exec "$_deferred_program" "$@"
+    _deferred_status=$?
+  fi
   set -e
   # Some versions of bash return 126 for both reasons
   if [ "$_deferred_status" = 127 ] || { [ -r "$_deferred_program" ] && lacks_interpreter "$_deferred_program"; }; then

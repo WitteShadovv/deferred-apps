@@ -93,6 +93,8 @@ main() {
     _deferred_present=1
     leave_to_first "$@"
   else
+    # It may be another one after the download
+    _deferred_EXEC_STATUS=""
     remember_stopped
     # Before an old version starts: this is fast, and needs no network
     [ -z "$_deferred_ARCHIVE_DIR" ] || unpack_archives "$@"

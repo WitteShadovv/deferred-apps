@@ -64,6 +64,8 @@ let
   # Read once, not for every app
   scripts = lib.genAttrs [
     "prelude"
+    "directories"
+    "quick"
     "running"
     "common"
     "open"
@@ -963,6 +965,10 @@ let
               lib.mapAttrsToList (name: toShellAssignment "_deferred_${name}") wrapperConfig
               ++ [ ''_deferred_ICON="@icon@"'' ]
             ))
+            scripts.directories
+          ]
+          ++ lib.optional hasPackage scripts.quick
+          ++ [
             scripts.running
             scripts.common
           ]
