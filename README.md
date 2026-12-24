@@ -84,7 +84,7 @@ Run `sudo nixos-rebuild switch --flake .#myhost`, then open GIMP from your launc
 
 ### Start from a template
 
-The templates come with v0.4.0. Until it is released, they are only in the development branch, so the commands name it; after that, leave `/development` out. They pin v0.3.0 like the example above.
+The templates come with v0.4.0. Until it is released, the commands use the development branch; after that, leave `/development` out. They pin v0.3.0 like the example above.
 
 ```bash
 # You have a flake for NixOS or Home Manager: adds one file and prints the changes to make
