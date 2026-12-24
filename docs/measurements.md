@@ -69,15 +69,15 @@ These paths are only needed while building. Afterwards garbage collection can re
 
 | Wrapper | v0.3.0 | v0.4.0 |
 |---|--:|--:|
-| Spotify | 6,392 B | 63,888 B |
-| Blender | 7,952 B | 65,360 B |
-| OBS Studio | 8,664 B | 66,096 B |
-| Discord | 9,696 B | 67,392 B |
-| GIMP | 14,896 B | 72,280 B |
-| Spotify through `apps` | 5,000 B | 65,472 B |
-| OBS Studio through `apps` | 7,304 B | 67,784 B |
-| ripgrep through `cliPackages` | | 61,224 B |
-| ripgrep through `cliApps` | | 62,944 B |
+| Spotify | 6,392 B | 66,192 B |
+| Blender | 7,952 B | 67,656 B |
+| OBS Studio | 8,664 B | 68,392 B |
+| Discord | 9,696 B | 69,696 B |
+| GIMP | 14,896 B | 74,584 B |
+| Spotify through `apps` | 5,000 B | 67,776 B |
+| OBS Studio through `apps` | 7,304 B | 70,088 B |
+| ripgrep through `cliPackages` | | 63,528 B |
+| ripgrep through `cliApps` | | 65,240 B |
 
 v0.4.0 is larger because each wrapper contains the code for progress, error messages and download rules. The option [`keepDrv`](options.md#packages-that-no-cache-has) adds more.
 
