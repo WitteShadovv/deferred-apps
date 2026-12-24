@@ -48,7 +48,7 @@ let
   };
 
   # Import all test modules
-  internalTests = import ./internal.nix { inherit helpers; };
+  internalTests = import ./internal.nix { inherit pkgs lib helpers; };
   libraryTests = import ./library.nix { inherit helpers; };
   packageModeTests = import ./package-mode.nix { inherit pkgs lib helpers; };
   batchTests = import ./batch.nix { inherit pkgs helpers; };

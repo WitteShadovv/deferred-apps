@@ -54,6 +54,8 @@
   # false: desktop entries name their icon and the desktop has to find it. No icon
   # theme is needed to build them.
   resolveIcons ? true,
+  # Extra help for the error about an unfree app by name. The modules name their options.
+  unfreeAdvice ? "Set 'allowUnfree = true' to enable it (uses --impure).",
 }:
 
 let
@@ -132,20 +134,53 @@ let
     pname:
     let
       pkg = getPackage pname;
-      isNested = lib.hasInfix "." pname;
     in
-    if pkg == null then
-      throw ''
-        deferred-apps: Package '${pname}' not found in nixpkgs.
-        ${
-          if isNested then
-            "Nested package path checked: ${lib.concatStringsSep " -> " (parsePname pname)}"
-          else
-            "Check the spelling or use 'extraApps' with manual configuration."
-        }
-      ''
+    if pkg == null then throw (notFoundMessage pname) else pkg;
+
+  notFoundMessage =
+    pname:
+    let
+      similar = similarNames pkgs (parsePname pname);
+    in
+    ''
+      deferred-apps: Package '${pname}' not found in nixpkgs.
+      ${
+        if similar == [ ] then
+          "Check the spelling."
+        else
+          "Similar names: ${lib.concatStringsSep ", " similar}"
+      }
+      For an app from somewhere else, set its 'package', or its 'flakeRef' and 'exe'.
+      In the modules, these are options of extraApps.<name>.
+    '';
+
+  # Names in `set` that could be meant by a path that does not exist. For a nested
+  # one, the first part that is wrong counts. Only looks at names, because
+  # evaluating a package can fail.
+  similarNames =
+    set: path:
+    let
+      name = lib.head path;
+      lower = lib.toLower name;
+      names = lib.attrNames set;
+      sameLetters = lib.filter (other: lib.toLower other == lower) names;
+      # With so few letters, one wrong one gives too many names
+      close =
+        if lib.stringLength name <= 3 then
+          lib.sortOn lib.stringLength (lib.filter (lib.hasPrefix lower) names)
+        else
+          lib.filter (lib.strings.levenshteinAtMost 1 name) names;
+    in
+    if !lib.isAttrs set then
+      [ ]
+    else if set ? ${name} then
+      lib.optionals (lib.length path > 1) (
+        map (other: "${name}.${other}") (similarNames set.${name} (lib.tail path))
+      )
     else
-      pkg;
+      lib.take 6 (lib.unique (sameLetters ++ close));
+
+  unfreeMessage = pname: "deferred-apps: Package '${pname}' is unfree. ${unfreeAdvice}";
 
   # Extract mainProgram from package meta (e.g., obs-studio -> "obs")
   # This is evaluated lazily - no package build is triggered
@@ -943,8 +978,7 @@ let
 
       # Validation: unfree check for pname mode
     in
-    assert lib.assertMsg (hasPackage || !packageIsUnfree || allowUnfree)
-      "deferred-apps: Package '${validatedPname}' is unfree. Set 'allowUnfree = true' to enable it (uses --impure).";
+    assert lib.assertMsg (hasPackage || !packageIsUnfree || allowUnfree) (unfreeMessage validatedPname);
     assert lib.assertMsg (!createTerminalCommand || !lib.hasInfix "/" finalExe)
       "deferred-apps: The executable '${finalExe}' of '${validatedPname}' contains '/', so it cannot be a terminal command. Set 'exe' to a plain name or 'createTerminalCommand = false'.";
     # The version makes an update visible to tools that compare two systems
@@ -1255,8 +1289,10 @@ in
     # For the modules
     durationToHours
     durationPattern
-    # Where icons are taken from, for the tests
+    # For the tests: where icons are taken from, and error messages
     iconThemePath
+    notFoundMessage
+    unfreeMessage
     ;
 
   # Create multiple deferred apps from a list of package names

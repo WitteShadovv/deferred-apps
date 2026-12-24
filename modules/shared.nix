@@ -44,7 +44,12 @@ let
     iconThemePackage = cfg.iconTheme.package;
     iconThemeName = cfg.iconTheme.name;
     resolveIcons = cfg.iconTheme.resolve;
+    inherit unfreeAdvice;
   };
+
+  unfreeAdvice = ''
+    Recommended: list it in `packages` (or `cliPackages`) and set nixpkgs.config.allowUnfree = true.
+    To keep it by name, set programs.deferredApps.allowUnfree = true (uses --impure at every launch).'';
 
   # With flatnix's recipe mode, see ./flatnix.nix, launchers start apps in a sandbox
   deferredAppsLib = baseLib // {
