@@ -786,6 +786,22 @@ in
     ! called "--urgency=normal" || fail "the terminal shows it already"
   '';
 
+  # Plasma closes a popup after 5 seconds, and an update does not bring it back
+  wrapper-notify-plasma = mkRuntimeCheck "wrapper-notify-plasma" (packageApp { }) ''
+    export XDG_CURRENT_DESKTOP=KDE
+    launch
+    launched ""
+    [ "$(grep notify-send "$CALLS" | grep -v "is ready" | grep -vc -- --expire-time=0)" = 0 ] || fail "the popup would close"
+    grep "is ready" "$CALLS" | grep -q -- "--expire-time=2000" || fail "the popup would stay"
+    uninstall
+    FAKE_FAIL=1 launch
+    grep "Failed to start" "$CALLS" | tail -n 1 | grep -vq -- "--replace-id\|--expire-time" || fail "no popup for the failure"
+    export XDG_CURRENT_DESKTOP=GNOME
+    launch
+    launched ""
+    ! called "--expire-time=0" || fail "only for Plasma"
+  '';
+
   wrapper-notify-pname = mkRuntimeCheck "wrapper-notify-pname" (pnameApp { }) ''
     launch
     launched ""

@@ -197,10 +197,15 @@ update_notification() {
 # Some desktops show no popup for one that is replaced (Plasma).
 #
 # Usage: retire_notification <title for the old one, until it disappears>
-# shellcheck disable=SC2329 # only used by open.sh and update.sh
 retire_notification() {
   update_notification low "$1" "" --expire-time=1
   _deferred_NOTIFICATION_ID=""
+}
+
+# Plasma closes a popup after 5 seconds. An update of the notification does not bring it
+# back.
+is_plasma() {
+  case ":${XDG_CURRENT_DESKTOP:-}:" in *:KDE:*) ;; *) return 1 ;; esac
 }
 
 # Report a failed launch and exit. Desktop launches have no visible stderr, so
@@ -231,6 +236,7 @@ die() {
     notify normal "The update of {app} could not be downloaded" \
       "You are still using $_deferred_STILL_USED. $message"
   else
+    ! is_plasma || retire_notification "Failed to start {app}"
     notify normal "Failed to start {app}" "$message"
   fi
   exit "${3:-1}"
@@ -534,10 +540,11 @@ show_size() {
   fi
   say "Downloading $_deferred_PNAME: $_deferred_DOWNLOAD_SIZE ($_deferred_UNPACKED_SIZE unpacked)"
   update_notification "$_deferred_SIZE_URGENCY" "$_deferred_NOTIFICATION_TITLE" \
-    "$_deferred_NOTIFICATION_BODY"$'\n'"Download size: $_deferred_DOWNLOAD_SIZE"
+    "$_deferred_NOTIFICATION_BODY"$'\n'"Download size: $_deferred_DOWNLOAD_SIZE" "${_deferred_PROGRESS_OPTIONS[@]}"
   _deferred_LAST_UPDATE=$SECONDS
 }
 _deferred_LAST_UPDATE=0
+_deferred_PROGRESS_OPTIONS=() # for notify-send
 _deferred_SIZE_URGENCY=low
 _deferred_PROGRESS_PAUSE=2 # seconds between two updates of the notification
 
@@ -548,7 +555,8 @@ update_status() {
   ! is_answering || return 0
   # Xfce shows a bar instead of the text, as for the volume
   case "${XDG_CURRENT_DESKTOP:-}" in *[Xx][Ff][Cc][Ee]*) bar=() ;; esac
-  update_notification low "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"$'\n'"$1" "${bar[@]}"
+  update_notification low "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"$'\n'"$1" "${bar[@]}" \
+    "${_deferred_PROGRESS_OPTIONS[@]}"
 }
 
 show_progress() {
@@ -840,11 +848,14 @@ prepare_download() {
 announce_download() {
   # GNOME shows no popup for low urgency, and then a click seems to do nothing. A
   # terminal shows the download itself.
-  if shows_messages; then
-    notify "$_deferred_SIZE_URGENCY" "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
-  else
-    notify normal "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
+  local urgency=normal
+  ! shows_messages || urgency="$_deferred_SIZE_URGENCY"
+  if is_plasma; then
+    # The popup stays until the download ends. An earlier one may be closed already.
+    _deferred_PROGRESS_OPTIONS=(--expire-time=0)
+    retire_notification "$_deferred_NOTIFICATION_TITLE"
   fi
+  notify "$urgency" "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY" "${_deferred_PROGRESS_OPTIONS[@]}"
   note_progress download
 }
 _deferred_OVER_METERED="" # words for the question
