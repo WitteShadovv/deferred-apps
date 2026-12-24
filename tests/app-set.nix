@@ -814,6 +814,34 @@ in
       && lib.isString (builtins.unsafeDiscardStringContext (builtins.toJSON docs.optionsNix))
     );
 
+  # The expression from docs/options.md for Home Manager, which has no system.build
+  app-set-all-packages-expression =
+    let
+      inherit
+        ((evalApps [
+          {
+            packages = [ pkgs.hello ];
+            apps = [ "tree" ];
+            extraApps.cow = {
+              package = pkgs.cowsay;
+              createTerminalCommand = false;
+            };
+          }
+        ]).config.programs.deferredApps
+        )
+        launchers
+        ;
+      withPackage = lib.filterAttrs (_: app: app.deferred.package != null) launchers;
+      all = pkgs.linkFarm "my-deferred-apps" (
+        lib.mapAttrs (_: app: lib.getBin app.deferred.package) withPackage
+      );
+    in
+    pkgs.runCommand "check-app-set-all-packages-expression" { } ''
+      [ "$(ls ${all} | tr '\n' ' ')" = "cow hello " ] || { ls ${all}; exit 1; }
+      [ -x ${all}/hello/bin/hello ] && [ -x ${all}/cow/bin/cowsay ]
+      touch $out
+    '';
+
   # ===========================================================================
   # PRELOAD
   # ===========================================================================

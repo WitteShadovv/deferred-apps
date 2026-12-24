@@ -544,6 +544,84 @@ in
     '';
 
   # ===========================================================================
+  # ALL REAL APPS AS ONE BUILD
+  # ===========================================================================
+
+  module-all-packages =
+    let
+      build =
+        (evalNixos {
+          packages = [ pkgs.hello ];
+          cliPackages = [ pkgs.jq ];
+          # Left out, with a warning
+          apps = [ "tree" ];
+          extraApps.cow.package = pkgs.cowsay;
+          paths.folder = pkgs.jq.dev;
+        }).config.system.build.deferredApps;
+    in
+    pkgs.runCommand "check-module-all-packages" { } ''
+      fail() { echo "FAIL: $1"; find ${build}/ -type l -printf "%p -> %l\n"; exit 1; }
+      check() { [ "$(readlink ${build}/"$1")" = "$2" ] || fail "$1"; }
+      check apps/hello ${pkgs.hello}
+      # The output that the launcher runs
+      check apps/jq ${lib.getBin pkgs.jq}
+      check apps/cow ${pkgs.cowsay}
+      check folders/folder ${pkgs.jq.dev}
+      [ "$(find ${build}/ -type l | wc -l)" = 4 ] || fail "other content"
+      touch $out
+    '';
+
+  # No derivation that the system is built from may need a real app, or every app
+  # would be installed. Reads the .drv files, so that nothing has to be built.
+  module-all-packages-not-in-system =
+    let
+      app = pkgs.runCommand "only-in-the-build-1.0" { pname = "only-in-the-build"; } "mkdir $out";
+      buildWith =
+        extra:
+        (evalModule {
+          imports = [ extra ];
+          programs.deferredApps = {
+            enable = true;
+            packages = [ app ];
+            paths.folder = app;
+          };
+        }).config.system.build;
+      build = buildWith { };
+      recipe = drv: builtins.unsafeDiscardOutputDependency drv.drvPath;
+    in
+    # Not even evaluated
+    assert
+      build.toplevel.drvPath == (buildWith {
+        system.build.deferredApps = lib.mkForce (throw "the system uses system.build.deferredApps");
+      }).toplevel.drvPath;
+    pkgs.runCommand "check-module-all-packages-not-in-system"
+      {
+        toplevelRecipe = recipe build.toplevel;
+        appsRecipe = recipe build.deferredApps;
+      }
+      ''
+        needed() {
+          echo "$1" > todo
+          cp todo seen
+          while [ -s todo ]; do
+            # Only the inputs: the text of a launcher names the .drv file of its app
+            { xargs grep -oh "(\"$NIX_STORE/[^\"]*\.drv\",\[" < todo || true; } |
+              grep -o "/[^\"]*" | sort -u > found
+            comm -13 seen found > todo
+            sort -u -o seen seen todo
+          done
+          cat seen
+        }
+        needed "$appsRecipe" > all.txt
+        needed "$toplevelRecipe" > system.txt
+        app="/[0-9a-z]*-only-in-the-build-1[.]0[.]drv$"
+        grep -q -e "$app" all.txt || { echo "FAIL: the build has no app"; exit 1; }
+        grep -q -e "-deferred-only-in-the-build-" system.txt || { echo "FAIL: no launcher"; exit 1; }
+        if grep -e "$app" system.txt; then echo "FAIL: the system needs the app"; exit 1; fi
+        touch $out
+      '';
+
+  # ===========================================================================
   # LAUNCHERS IN THE REST OF THE CONFIGURATION
   # ===========================================================================
 

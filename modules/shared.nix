@@ -652,6 +652,25 @@ let
         ''
   ) launchers;
 
+  # Every real package, for system.build.deferredApps. The system must not refer to it.
+  allPackages =
+    let
+      byName = lib.attrNames (lib.filterAttrs (_: app: !(app ? package)) finalApps);
+    in
+    lib.warnIf (byName != [ ])
+      "deferred-apps: system.build.deferredApps leaves out the apps that are configured by name only: ${lib.concatStringsSep ", " byName}"
+      (
+        pkgs.linkFarm "deferred-apps-packages" (
+          lib.concatLists (
+            lib.mapAttrsToList (name: app: linksTo "apps" name app.package) (removeAttrs finalApps byName)
+          )
+          ++ lib.mapAttrsToList (name: path: {
+            name = "folders/${name}";
+            inherit path;
+          }) cfg.paths
+        )
+      );
+
   # All packages for the profile (shared between NixOS and HM)
   deferredPackages =
     wrappers
@@ -1328,6 +1347,9 @@ in
           # NixOS Configuration
           # -------------------------------------------------------------------------
           {
+            # Only evaluated by those who build it
+            system.build.deferredApps = allPackages;
+
             environment = {
               systemPackages = deferredPackages;
 
