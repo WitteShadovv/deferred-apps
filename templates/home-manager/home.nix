@@ -11,9 +11,7 @@
   # Installs the `home-manager` command.
   programs.home-manager.enable = true;
 
-  # On a distribution other than NixOS, turn this on. It adds your Nix profile to
-  # the directories where the desktop looks for menu entries. Log out and in
-  # afterwards. Deferred Apps has not been tested outside NixOS; graphics apps
-  # may also need Home Manager's GPU setup.
+  # Turn this on if you do not use NixOS. The desktop then finds the menu entries after
+  # you log out and in. Graphics apps may also need Home Manager's GPU setup.
   # targets.genericLinux.enable = true;
 }

@@ -1,28 +1,23 @@
-# Works in a NixOS and in a Home Manager configuration; the options are the same.
+# Works with NixOS and with Home Manager.
 { pkgs, ... }:
 {
   programs.deferredApps = {
     enable = true;
 
-    # These get a menu entry, an icon and a command now. Each app is downloaded
-    # the first time you open it, so that launch needs a network and has to wait
-    # for the whole download.
-    #
-    # Good candidates are large apps you rarely open. Install what you use every
-    # week, or need offline, the normal way. If an app is already installed,
-    # remove it from your other package lists, or it is still downloaded there.
+    # Each app gets a menu entry and a command, and is downloaded when you first open
+    # it. This is best for large apps you rarely open. If an app is already installed,
+    # remove it from your other package lists.
     packages = with pkgs; [
       blender
       obs-studio
       gimp
     ];
 
-    # The launchers have their own icons. `true` would also install the
-    # whole Papirus icon theme, up to about 1 GB.
+    # The launchers have their own icons. `true` also installs the whole Papirus icon
+    # theme, up to about 1 GB.
     iconTheme.enable = false;
 
-    # For the `deferred-apps` command. `deferred-apps status` shows what is downloaded,
-    # `deferred-apps doctor` looks for problems.
+    # Adds the `deferred-apps` command. `deferred-apps status` shows what is downloaded.
     # cli.enable = true;
   };
 }

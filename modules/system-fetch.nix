@@ -182,19 +182,18 @@ in
       default = false;
       description = ''
         Whether to run a service that downloads deferred apps for users who may
-        not use the Nix daemon themselves, because of
-        {option}`nix.settings.allowed-users` or because their login is confined
-        by SELinux.
+        not use the Nix daemon. This can be because of
+        {option}`nix.settings.allowed-users` or because SELinux confines their
+        login.
 
-        Users can ask it for the apps in {option}`programs.deferredApps.packages`,
-        {option}`programs.deferredApps.cliPackages` and those in
-        {option}`programs.deferredApps.extraApps` that set `package`, by name,
-        with `deferred-apps-fetch NAME`. Apps given only by name (`apps`,
-        `cliApps`) are not covered. Neither are packages that no configured
-        binary cache has: the service never builds.
+        Users run `deferred-apps-fetch NAME` to download an app. This works for
+        {option}`programs.deferredApps.packages`,
+        {option}`programs.deferredApps.cliPackages` and entries of
+        {option}`programs.deferredApps.extraApps` that set `package`. The service
+        never builds, so a binary cache must have the package.
 
-        The service runs as the user `${user}`, which is added to the users that
-        may connect to the Nix daemon.
+        The service runs as the user `${user}`, which may connect to the Nix
+        daemon.
       '';
     };
 
@@ -214,7 +213,10 @@ in
     maxRequests = lib.mkOption {
       type = lib.types.ints.positive;
       default = 16;
-      description = "How many requests may be open at the same time. More are turned away, and the client tries again for a minute.";
+      description = ''
+        How many requests may be open at the same time. If there are more, the client
+        retries for a minute.
+      '';
     };
 
     maxRequestsPerUser = lib.mkOption {
