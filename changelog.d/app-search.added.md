@@ -1,0 +1,3 @@
+- `programs.deferredApps.search.enable` lets you search for apps in GNOME, KRunner and
+  Noctalia and start them without a rebuild. A window asks before the first download.
+  The `deferred-apps` command gets `search`, `run` and `open` for this.

@@ -96,7 +96,7 @@ function onQuery(text: string)
             return
         end
         if #answer.results == 0 then
-            note(text, "No app found", "This trial knows only a short list of apps. Try other words.", "mood-empty")
+            note(text, "No app found", "Try other words", "mood-empty")
             return
         end
         local rows = {}

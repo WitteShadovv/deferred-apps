@@ -345,7 +345,7 @@ def main(arguments):
     else:
         if not results:
             print(
-                f"No app found. This trial knows only {len(load_index())} apps.",
+                f"No app found. The list has {len(load_index())} apps. Try other words.",
                 file=sys.stderr,
             )
         elif blocked:
