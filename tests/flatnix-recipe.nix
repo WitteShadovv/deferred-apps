@@ -145,6 +145,7 @@ let
     in
     lib.all (hasRecipe c) everyName
     && lib.all (installs c) everyName
+    && lib.all (n: c.programs.deferredApps.launchers.${n} ? deferredFlatnixRecipe) everyName
     && lib.all (n: !((find c n).flatnixWrapped or false)) everyName
     &&
       lib.sort lib.lessThan c.security.flatnix.exclude
@@ -164,7 +165,6 @@ let
     options = {
       gcRoot = true;
       showNotification = false;
-      preDownloadCheck = ''echo "check $DEFERRED_APP_NAME $DEFERRED_APP_PATH" >> "$CALLS"; [ -z "''${FAKE_FORBIDDEN-}" ]'';
     };
     recipe = {
       outPath = "/@test@/recipe";
@@ -384,17 +384,14 @@ in
   flatnix-module-recipe-nixos = mkCheck "flatnix-module-recipe-nixos" (recipeModeWorks nixos);
   flatnix-module-recipe-home = mkCheck "flatnix-module-recipe-home" (recipeModeWorks home);
 
-  # A launcher needs all outputs that flatnix wraps. Preloading and the
-  # deferred-apps command have to know them, or the app cannot start offline.
+  # A launcher needs all outputs that flatnix wraps. The deferred-apps command has to
+  # know them, or an app that it has downloaded cannot start offline.
   flatnix-module-recipe-all-outputs = mkCheck "flatnix-module-recipe-all-outputs" (
     let
       plain = builtins.unsafeDiscardStringContext;
       c = nixos {
         imports = [ recipeOn ];
-        programs.deferredApps = {
-          packages = [ appWithMan ];
-          preload = [ "manapp" ];
-        };
+        programs.deferredApps.packages = [ appWithMan ];
       };
       launcher = find c "manapp";
       wanted = lib.sort lib.lessThan [
@@ -402,21 +399,12 @@ in
         (plain appWithMan.man.outPath)
       ];
       sorted = lib.sort lib.lessThan;
-      preloaded = lib.findFirst (p: p.name == "deferred-apps-preload") null (packagesOf c);
-      # The stub wraps this package, too
-      outputs =
-        (builtins.getContext preloaded.unwrapped.buildCommand).${plain appWithMan.drvPath}.outputs;
       manifest = builtins.fromJSON (plain launcher.manifestJson);
     in
     sorted launcher.deferredFlatnixRecipe.appPaths == wanted
     && sorted manifest.outPaths == wanted
     && sorted launcher.deferred.outPaths == wanted
     && manifest.outPath == plain appWithMan.out.outPath
-    &&
-      sorted outputs == [
-        "man"
-        "out"
-      ]
   );
 
   flatnix-module-recipe-refuses-names = mkCheck "flatnix-module-recipe-refuses-names" (
@@ -526,6 +514,10 @@ in
         ]
         && !names broken [ "clipkg" ]
         && !names unsandboxed [ "guiapp" ]
+        # flatnix does not see the launchers that other parts of the configuration use
+        && (find c "guiapp").flatnixWrapped or false
+        && !(c.programs.deferredApps.launchers.guiapp.flatnixWrapped or false)
+        && lib.hasInfix "Started through programs.deferredApps.launchers" broken
         # The guard only warns
         && c.security.flatnix.exclude == [ ]
         && !hasRecipe c "guiapp"
@@ -677,11 +669,11 @@ in
 
     # The name in the menu, with characters that mean something in the text
     printf '%s\n' 'My \n <App> & Co' > name
-    printf '%s\n' "_deferred_DISPLAY_NAME='$(cat name)'" "_deferred_NOTIFICATION_BODY='{app}'" > names
+    printf '%s\n' "_deferred_DISPLAY_NAME='$(cat name)'" > names
     use '/^_deferred_PNAME=/r names'
-    expect 'SANDBOXED<>' ./notifying
-    notified "Starting"
-    grep -qF 'Starting My \n <App> & Co... My \\n &lt;App&gt; &amp; Co' calls || fail "wrong name"
+    FAKE_OFFLINE=1 refuse "Could not download" ./notifying
+    notified "Failed to start"
+    grep -qF 'Failed to start My \n <App> & Co Could not download My \\n &lt;App&gt; &amp; Co.' calls || fail "wrong name"
   '';
 
   # Exported variables keep their value, whatever the launcher calls its own
@@ -692,7 +684,7 @@ in
       COMMAND launch program arg word words path paths name; do
       [ "$name" = PATH ] || variables+=("$name=of the user")
     done
-    [ "''${#variables[@]}" -gt 25 ] || fail "does not know the variables of the launcher"
+    [ "''${#variables[@]}" -gt 20 ] || fail "does not know the variables of the launcher"
     for launcher in launcher launcher-desktop; do
       env "''${variables[@]}" "./$launcher" file:///1 > out 2> err || fail "start"
       for variable in "''${variables[@]}"; do
@@ -727,16 +719,13 @@ in
     refuse "no desktop entry" ./launcher-desktop
   '';
 
-  # Settings that forbid downloads apply, and only to downloads
-  flatnix-launcher-download-settings = mkRuntimeCheck "flatnix-launcher-download-settings" ''
-    FAKE_FORBIDDEN=1 refuse "the check before downloads failed" ./launcher
-    grep -qx "check guiapp ${builtins.unsafeDiscardStringContext app.outPath}" calls ||
-      fail "check did not run, or got another path"
+  # Downloads can be forbidden, and only downloads
+  flatnix-launcher-offline = mkRuntimeCheck "flatnix-launcher-offline" ''
     DEFERRED_APPS_OFFLINE=1 refuse "downloads are turned off" ./launcher
     ! grep -q -e " -r \|nix-build" calls || fail "Nix was asked to download or build"
     expect 'SANDBOXED<x>' ./launcher x
     grep -q "nix-build .*substitute false" calls || fail "the build may download"
-    FAKE_FORBIDDEN=1 DEFERRED_APPS_OFFLINE=1 expect 'SANDBOXED<x>' ./launcher x
+    DEFERRED_APPS_OFFLINE=1 expect 'SANDBOXED<x>' ./launcher x
   '';
   flatnix-launcher-unsupported-settings = mkCheck "flatnix-launcher-unsupported-settings" (
     lib.all

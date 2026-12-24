@@ -250,7 +250,7 @@ in
       && !warned { } (package // { silenceConfinedLoginWarning = true; })
       # Without the module of nixos-selinux
       && confinedWarnings (eval package) == [ ]
-      && lib.hasInfix "1. Preload" text
+      && lib.hasInfix "1. Install what these users need normally" text
       && lib.hasInfix "bob" text
     );
 

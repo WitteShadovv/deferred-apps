@@ -87,7 +87,6 @@ pkgs.testers.runNixOSTest {
         package = asking;
         gcRoot = false;
         openAfterDownload = "ask";
-        openAfterDownloadThreshold = 0;
       };
     };
 
@@ -288,9 +287,16 @@ pkgs.testers.runNixOSTest {
     with subtest("openAfterDownload: the app is protected while the question is open"):
         machine.succeed("systemctl kill --signal=STOP binary-cache.service")
         machine.execute(f"rm -f {NOTIFICATIONS}")
+        # The launcher, but this short download counts as a long one
+        machine.succeed(
+            "sed 's/^_deferred_LONG_DOWNLOAD=45 /_deferred_LONG_DOWNLOAD=0 /' "
+            "$(readlink -f /run/current-system/sw/bin/vm-asking) > /tmp/vm-asking",
+            "grep '^_deferred_LONG_DOWNLOAD=0 ' /tmp/vm-asking",
+            "chmod 755 /tmp/vm-asking",
+        )
         command = (
             "export XDG_RUNTIME_DIR=/run/user/$(id -u) PATH=${notifySend}/bin:$PATH; "
-            "vm-asking > asked 2>&1 < /dev/null &"
+            "/tmp/vm-asking > asked 2>&1 < /dev/null &"
         )
         machine.succeed(f"su - alice -c {shlex.quote(command)}")
         machine.succeed("sleep 3")

@@ -92,6 +92,41 @@ let
     (gamma // { gcRoot = true; })
   ];
 
+  # A normal install of alpha
+  installedAlpha = pkgs.writeTextDir "share/applications/alpha.desktop" ''
+    [Desktop Entry]
+    Type=Application
+    Exec=${pkgs.runtimeShell}
+  '';
+
+  # Launchers with menu entries, for `doctor NAME`
+  doctorProfile = pkgs.symlinkJoin {
+    name = "cli-test-doctor-profile";
+    paths = [
+      (mkProfile [
+        { outPath = builtins.unsafeDiscardStringContext installedAlpha.outPath; }
+        {
+          name = "a-b";
+          desktopId = "a-b.desktop";
+        }
+        {
+          name = "tool";
+          desktopId = null;
+          cliOnly = true;
+        }
+      ])
+      (pkgs.runCommand "launchers" { } ''
+        mkdir -p "$out/share/applications" "$out/libexec"
+        for name in alpha a-b; do
+          printf '#!/bin/sh\n' > "$out/libexec/deferred-$name"
+          chmod +x "$out/libexec/deferred-$name"
+          printf '%s\n' "[Desktop Entry]" Type=Application "Exec=$out/libexec/deferred-$name %U" \
+            > "$out/share/applications/$name.desktop"
+        done
+      '')
+    ];
+  };
+
   harness = ''
     fail() {
       echo "FAIL: $1"
@@ -254,9 +289,11 @@ in
         complete() { :; } # the bash of the build sandbox does not have it
         compgen() { printf '%s\n' $2 | grep -- "^$4"; }
         . "$completion"
-        COMP_WORDS=(deferred-apps fetch al) COMP_CWORD=2
-        _deferred_apps
-        [ "''${COMPREPLY[*]}" = alpha ] || fail "bash completion: ''${COMPREPLY[*]}"
+        for command in fetch doctor; do
+          COMP_WORDS=(deferred-apps "$command" al) COMP_CWORD=2
+          _deferred_apps
+          [ "''${COMPREPLY[*]}" = alpha ] || fail "bash completion of $command: ''${COMPREPLY[*]}"
+        done
 
         run --help
         expect 0
@@ -1077,6 +1114,190 @@ in
     run status
     expect 4
   '';
+
+  # Is the menu entry of an app where the desktop looks, and does it show it?
+  cli-doctor-menu =
+    mkCliCheck "cli-doctor-menu"
+      {
+        profiles = [ doctorProfile ];
+      }
+      ''
+        # Usage: menu <status> <code> [<part of the message>]
+        menu() {
+          run doctor alpha --json
+          jq -e --arg status "$1" --arg code "$2" '.checks[] | select(.id == "menu")
+            | .app == "alpha" and .status == $status and .code == $code' stdout > /dev/null ||
+            fail "menu should be: $1 $2"
+          grep -qF -- "''${3:-}" stdout || fail "menu should say: $3"
+          if [ "$1" = error ]; then expect 1; else expect 0; fi
+        }
+        # Usage: entry <file> <line>...
+        entry() {
+          mkdir -p "$(dirname "$1")"
+          { printf '%s\n' "[Desktop Entry]" "Type=Application"; printf '%s\n' "''${@:2}"; } > "$1"
+        }
+        # The program of an entry in the "Exec" line has to exist
+        launcher="$PWD/launcher/libexec/deferred-alpha"
+        mkdir -p "$(dirname "$launcher")"
+        printf '#!%s\n' "$BASH" > "$launcher"
+        chmod +x "$launcher"
+        profile="$XDG_DATA_DIRS"
+        user="$HOME/.local/share/applications/alpha.desktop"
+        first="$PWD/first/applications/alpha.desktop"
+        export WAYLAND_DISPLAY=wayland-0 XDG_CURRENT_DESKTOP=ubuntu:GNOME
+
+        menu ok visible "$profile/applications/alpha.desktop"
+        json '.ok and (.checks | map(.id) == ["menu", "last-start"])'
+
+        # The command still finds the app, but the desktop does not look there
+        mkdir -p "$HOME/.nix-profile"
+        ln -s "$profile" "$HOME/.nix-profile/share"
+        XDG_DATA_DIRS="$PWD/empty" menu error not-searched "$HOME/.nix-profile/share"
+
+        # A copy of the user comes first
+        for line in NoDisplay=true Hidden=true NoDisplay=1 Hidden=1 TryExec=/no/such/program "OnlyShowIn=KDE;" \
+          "NotShowIn=XFCE;GNOME;"; do
+          entry "$user" "Exec=$launcher %U" "$line"
+          menu error hidden "$user"
+        done
+        for line in NoDisplay=false "TryExec=$launcher" "OnlyShowIn=KDE;GNOME;" "NotShowIn=KDE;"; do
+          entry "$user" "Exec=$launcher %U" "$line"
+          menu ok visible "$user"
+        done
+        # Keys of an action do not count
+        entry "$user" "Exec=$launcher %U" "[Desktop Action x]" NoDisplay=true
+        menu ok visible
+        # An old copy, whose launcher is gone
+        entry "$user" "Exec=/no/such/libexec/deferred-alpha %U"
+        menu error hidden "its program does not exist"
+        # Desktops leave out an entry with an open quote
+        entry "$user" "Exec=$launcher it's"
+        menu error hidden "quotes"
+        # The command for the terminal is a link to the launcher
+        mkdir bin
+        ln -s "$launcher" bin/alpha-command
+        entry "$user" "Exec=alpha-command %U"
+        PATH="$PWD/bin:$PATH" menu ok visible "$user"
+        menu error replaced "its program does not exist"
+        entry "$user" "Exec=$BASH"
+        menu warning replaced "The menu starts that one"
+        entry "$user" "Exec=$BASH" NoDisplay=true
+        menu error replaced "NoDisplay=true"
+        rm "$user"
+        # The same ID can be a file in a subdirectory
+        entry "$PWD/first/applications/a/b.desktop" "Exec=$BASH"
+        export XDG_DATA_DIRS="$PWD/first:$profile"
+        menu ok visible
+        run doctor a-b --json
+        json '.checks[] | select(.id == "menu") | .code == "replaced"'
+
+        # A normal install of the app
+        mkdir -p "$(dirname "$first")"
+        ln -s "${installedAlpha}/share/applications/alpha.desktop" "$first"
+        menu warning installed "a normal install of the app"
+        rm "$first"
+
+        # The desktop has another search path than this shell
+        cat > fakes/systemctl <<FAKE
+        #!$BASH
+        [ "\$*" = "--user show-environment" ] || exit 1
+        echo "WAYLAND_DISPLAY=wayland-0"
+        echo "PATH=$PATH"
+        echo "XDG_CURRENT_DESKTOP=KDE"
+        echo "XDG_DATA_DIRS=\$'$PWD/empty'"
+        FAKE
+        chmod +x fakes/systemctl
+        menu error not-searched
+        # Also over SSH, because this is the real session
+        SSH_CONNECTION=x menu error not-searched
+        rm fakes/systemctl
+
+        # Over SSH or on a console, problems are only warnings
+        SSH_CONNECTION=x XDG_DATA_DIRS="$PWD/empty" menu warning not-searched "found no desktop session"
+        unset WAYLAND_DISPLAY
+        XDG_DATA_DIRS="$PWD/empty" menu warning not-searched "found no desktop session"
+
+        run doctor tool --json
+        json '.ok and .checks[0].code == "cli-only" and (.checks | map(.id) == ["menu", "last-start"])'
+        run doctor nosuch
+        expect 3
+        run doctor alpha --online
+        expect 2
+      '';
+
+  # Why the last start failed, from the first line of the log
+  cli-doctor-start =
+    mkCliCheck "cli-doctor-start"
+      {
+        profiles = [ doctorProfile ];
+        packages = [ pkgs.util-linux ];
+      }
+      ''
+        export WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR="$PWD/session"
+        log="$HOME/.local/state/deferred-apps/log/alpha.log"
+        mkdir -p "$(dirname "$log")" "$XDG_RUNTIME_DIR/deferred-apps"
+        # Usage: start <first line of the log> <status> <code or null> [<part of the message>]
+        start() {
+          printf '%-48s\nsome date\nhttps://user:secret@cache.example\n' "$1" > "$log"
+          run doctor alpha --json
+          expect 0
+          jq -e --arg status "$2" --arg code "$3" '.checks[] | select(.id == "last-start")
+            | .status == $status and (.code // "null") == $code' stdout > /dev/null ||
+            fail "last start should be: $2 $3"
+          grep -qF -- "''${4:-}" stdout || fail "last start should say: $4"
+          ! grep -q secret stdout stderr || fail "secret in the output"
+        }
+
+        run doctor alpha
+        expect 0
+        grep -q "^ok *last-start: alpha: there is no log" stdout || fail "no log"
+        ! called "store info" || fail "doctor must be offline"
+
+        start "Result: failed disk-full" warning disk-full "the disk was full"
+        start "Result: failed no-executable" warning no-executable "see the option exe"
+        start "Result: update-failed no-network" warning no-network "download of its update failed"
+        start "Result: failed new-word" warning new-word
+        start "Result: unfinished" warning unfinished "was cut off"
+        exec {lock}> "$XDG_RUNTIME_DIR/deferred-apps/alpha.lock"
+        flock "$lock"
+        start "Result: unfinished" ok downloading
+        start "Result: asking" ok asking "waits for your answer"
+        exec {lock}>&-
+        start "Result: asking" warning asking "was stopped"
+        start "Result: stopped" warning stopped
+        start "Result: update-stopped" ok update-stopped "you stopped the download of its update"
+        start "Result: declined" ok declined
+        start "Result: started" ok started "did not fail"
+        # Logs of older launchers, and nonsense
+        start "Mon Jan  1 00:00:00 UTC 2024" ok null
+        printf 'Result: failed \033]0;evil\007' > "$log"
+        run doctor alpha
+        expect 0
+        ! grep -q evil stdout || fail "printed the content of the log"
+
+        # The disk was full, also for the log
+        : > "$log"
+        run doctor alpha
+        expect 0
+        grep -q "^warning *last-start: alpha: .*The disk may be full" stdout || fail "empty log"
+
+        # Downloaded in the meantime: only a problem with the app itself is left
+        echo "${installedAlpha}" > "$VALID"
+        start "Result: failed disk-full" ok disk-full "By now, the app is downloaded"
+        start "Result: unfinished" ok unfinished
+        start "Result: failed no-executable" warning no-executable
+
+        # The command knows every reason that a launcher writes
+        codes=$(grep -rhoP '_deferred_CODE="\K[a-z-]+' ${../wrappers} | sort -u)
+        [ "$(wc -w <<< "$codes")" -gt 20 ] || fail "found too few reasons"
+        for code in $codes; do
+          grep -q "^    \"$code\": " ${cli}/bin/deferred-apps || fail "unknown reason: $code"
+        done
+
+        FAKE_NO_DAEMON=1 run doctor alpha
+        expect 1
+        grep -q "^error *nix: .*cannot connect" stdout || fail "Nix does not answer"
+      '';
 
   # A real Nix with a store below $PWD. "alpha" is only in a binary cache.
   cli-real-nix =

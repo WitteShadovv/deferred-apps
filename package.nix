@@ -559,19 +559,12 @@ let
   #   updatesMaxAge         - with "background", wait for an update that is missing for longer than
   #                           this, a duration like keepFor (defaults to 7)
   #   openAfterDownload     - "always", or "ask" with an Open button in a notification if the
-  #                           download took long (defaults to "always", no effect with cliOnly)
-  #   openAfterDownloadThreshold - with "ask", a download is long after this many seconds
-  #                           (defaults to 45)
+  #                           download took more than 45 seconds (defaults to "always", no effect with cliOnly)
   #
   # Optional (downloads):
-  #   offline               - never download, only start what is there. Setting
-  #                           DEFERRED_APPS_OFFLINE=1 at runtime does the same (defaults to false)
-  #   preDownloadCheck      - shell command that must exit 0 before a download. It gets
-  #                           DEFERRED_APP_NAME and DEFERRED_APP_PATH (defaults to null)
   #   confirmDownload       - "never", "ask" before each download, or "metered" to ask only if
   #                           NetworkManager calls the connection metered (defaults to "never").
-  #                           Looking up the size contacts the binary cache; use
-  #                           preDownloadCheck to control that, too
+  #                           Looking up the size contacts the binary cache
   #   minFreeSpaceMb        - refuse a download that would leave less free space (defaults to 0, off)
   #
   # Optional (notifications):
@@ -609,12 +602,8 @@ let
       createTerminalCommand ? true,
       allowUnfree ? false,
       gcRoot ? false,
-      notificationTitle ? null,
-      notificationBody ? null,
       showNotification ? true,
       cliOnly ? null,
-      offline ? false,
-      preDownloadCheck ? null,
       confirmDownload ? "never",
       minFreeSpaceMb ? 0,
       notificationDetail ? "full",
@@ -623,7 +612,6 @@ let
       updates ? "wait",
       updatesMaxAge ? 7,
       openAfterDownload ? "always",
-      openAfterDownloadThreshold ? 45,
     }:
     assert lib.assertOneOf "deferred-apps: confirmDownload" confirmDownload [
       "never"
@@ -642,9 +630,6 @@ let
       "always"
       "ask"
     ];
-    assert lib.assertMsg (
-      builtins.isInt openAfterDownloadThreshold && openAfterDownloadThreshold >= 0
-    ) "deferred-apps: openAfterDownloadThreshold must be a whole number of at least 0";
     assert lib.assertMsg (!(gcRoot && keepFor != null))
       "deferred-apps: set either gcRoot = true (keep the app forever) or keepFor (until it was not used for that time), not both";
     assert keepFor == null || durationToHours "keepFor" keepFor > 0;
@@ -910,8 +895,6 @@ let
       # parts fit together. Everything the scripts need to know is passed as a
       # shell variable; to add an option, add a variable here. The scripts see it
       # with the prefix _deferred_, see ./wrappers/common.sh.
-      # Unlike the other values, preDownloadCheck may refer to store paths. They
-      # become dependencies of the wrapper.
       wrapperConfig = {
         PNAME = validatedPname;
         DISPLAY_NAME = finalDesktopName;
@@ -919,22 +902,11 @@ let
         GC_ROOT = if hasGcRoot then "1" else "0";
         KEEP_FOR = if keepFor != null then "1" else "0";
         SHOW_NOTIFICATION = if showNotificationBool then "1" else "0";
-        NOTIFICATION_TITLE = if notificationTitle != null then notificationTitle else "Starting {app}...";
-        NOTIFICATION_BODY =
-          if notificationBody != null then
-            notificationBody
-          else
-            "Downloading application (first run only)...";
         NOTIFICATION_DETAIL = notificationDetail;
-        OFFLINE = if offline then "1" else "0";
-        PRE_DOWNLOAD_CHECK = if preDownloadCheck == null then "" else toString preDownloadCheck;
         CONFIRM_DOWNLOAD = confirmDownload;
         MIN_FREE_SPACE_MB = toString minFreeSpaceMb;
         OPEN_AFTER_DOWNLOAD = if asksToOpen then "ask" else "always";
         MENU_ARGS = menuArgs;
-      }
-      // lib.optionalAttrs asksToOpen {
-        OPEN_AFTER_DOWNLOAD_THRESHOLD = toString openAfterDownloadThreshold;
       }
       // (
         if hasPackage then

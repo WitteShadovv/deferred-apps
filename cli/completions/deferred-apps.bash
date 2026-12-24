@@ -16,7 +16,7 @@ _deferred_apps() {
       doctor) words="--json --online --help" ;;
       *) return ;;
     esac
-    if [[ ${COMP_WORDS[1]} != @(doctor|savings|rescue) ]] && [[ $current != -* ]]; then
+    if [[ ${COMP_WORDS[1]} != @(savings|rescue) ]] && [[ $current != -* ]]; then
       words=$(deferred-apps __names 2>/dev/null)
     fi
   fi

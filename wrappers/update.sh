@@ -208,9 +208,6 @@ start_old_version() {
   elif [ "$_deferred_OFFLINE" = "1" ]; then
     _deferred_download=""
     _deferred_status="is not downloaded: offline mode is on."
-  elif ! passes_pre_download_check; then
-    _deferred_download=""
-    _deferred_status="is not downloaded: the preDownloadCheck does not allow it now."
   elif is_metered; then
     # Asking would hold up the start, and nobody may pay for this without knowing
     _deferred_download=""
@@ -234,6 +231,7 @@ start_old_version() {
   fi
   release_lock
   ensure_gc_root "$_deferred_OLD_PATH"
+  _deferred_OLD_STARTS=1
   run_app "$_deferred_OLD_PATH/bin/$_deferred_EXE" "$@"
 }
 
@@ -244,15 +242,18 @@ stop_update() {
   # Too late: the update is there, and there is nothing to report
   if is_present "$_deferred_OUT_PATH" && [ -z "$_deferred_STORE_UNREACHABLE" ]; then
     note_failed_update ""
+    record_result "update-downloaded"
     clean_up
     exit 0
   fi
   if stopped_by_user; then
     say "deferred-apps: The download of the update of $_deferred_PNAME was stopped"
     note_failed_update ""
+    record_result "update-stopped"
     notify low "Stopped: the update of {app}" "It downloads the next time you open {app}." --expire-time=2000
     exit 1
   fi
+  _deferred_CODE="stopped"
   die "The download was stopped."
 }
 
@@ -287,6 +288,7 @@ download_update() {
   is_present "$_deferred_OUT_PATH" || die_download "$_deferred_NIX_ERRORS" "$_deferred_OUT_PATH"
   ensure_gc_root "$_deferred_OUT_PATH"
   clean_temp_roots
+  record_result "update-downloaded"
   note_failed_update ""
   retire_notification "The update of {app} is downloaded"
   # note_failed_update has read the files again

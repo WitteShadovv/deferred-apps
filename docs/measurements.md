@@ -79,7 +79,7 @@ These paths are only needed while building. Afterwards garbage collection can re
 | ripgrep through `cliPackages` | | 59,296 B |
 | ripgrep through `cliApps` | | 61,056 B |
 
-v0.4.0 is larger because each wrapper contains the code for progress, error messages and download rules. Two options add more: a `preDownloadCheck` that refers to packages, and [`keepDrv`](options.md#packages-that-no-cache-has).
+v0.4.0 is larger because each wrapper contains the code for progress, error messages and download rules. The option [`keepDrv`](options.md#packages-that-no-cache-has) adds more.
 
 This is the NAR size, which here equals the closure size: a wrapper has no runtime dependencies in the store. Most of the difference between apps is the icon. Files occupy whole disk blocks, so the space used on disk is somewhat larger. Repeat it with `nix path-info -sS <wrapper>`.
 

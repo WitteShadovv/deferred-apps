@@ -60,14 +60,17 @@ let
 
   inherit (import ../lib/keep-for.nix { inherit pkgs lib; }) mkExpireScript;
 
+  removedOptions = import ../lib/removed-options.nix { inherit lib; };
+  removedOptionMessages =
+    removedOptions.messages "programs.deferredApps." options.programs.deferredApps
+    ++ lib.concatMap (app: app.removedOptionMessages) (lib.attrValues cfg.extraApps);
+
   # ===========================================================================
   # Shared Options (identical for NixOS and Home Manager)
   # ===========================================================================
 
   # Types of the options that exist globally and for each app
   downloadTypes = {
-    offline = lib.types.bool;
-    preDownloadCheck = lib.types.str;
     confirmDownload = lib.types.enum [
       "never"
       "ask"
@@ -89,7 +92,6 @@ let
       "always"
       "ask"
     ];
-    openAfterDownloadThreshold = lib.types.ints.unsigned;
   };
 
   # A number of days, or "12h", "60d", "8w"
@@ -110,7 +112,7 @@ let
 
   # Submodule for extraApps configuration
   extraAppModule = lib.types.submodule (
-    { options, ... }:
+    { name, options, ... }:
     {
       options = {
         package = lib.mkOption {
@@ -341,34 +343,6 @@ let
           '';
         };
 
-        notificationTitle = lib.mkOption {
-          type = lib.types.nullOr lib.types.str;
-          default = null;
-          example = "Loading {app}";
-          description = ''
-            Custom notification title.
-
-            If null (default), uses the global `notificationTitle` option.
-
-            Use `{app}` as a placeholder for the name of the app in the menu.
-            Example: "Loading {app}" will show "Loading Obs Studio" for obs-studio.
-          '';
-        };
-
-        notificationBody = lib.mkOption {
-          type = lib.types.nullOr lib.types.str;
-          default = null;
-          example = "Please wait while {app} downloads...";
-          description = ''
-            Custom notification body text.
-
-            If null (default), uses the global `notificationBody` option.
-
-            Use `{app}` as a placeholder for the name of the app in the menu.
-            Example: "Downloading {app}" will show "Downloading Obs Studio" for obs-studio.
-          '';
-        };
-
         showNotification = lib.mkOption {
           type = lib.types.nullOr lib.types.bool;
           default = null;
@@ -395,8 +369,6 @@ let
           '';
         };
 
-        offline = mkOverride "offline" "";
-        preDownloadCheck = mkOverride "preDownloadCheck" " Set to `\"\"` for no check.";
         confirmDownload = mkOverride "confirmDownload" "";
         minFreeSpaceMb = mkOverride "minFreeSpaceMb" "";
         notificationDetail = mkOverride "notificationDetail" "";
@@ -405,8 +377,16 @@ let
         updates = mkOverride "updates" "\n\nNote: This has no effect on apps that are configured by name only.";
         updatesMaxAge = mkOverride "updatesMaxAge" "";
         openAfterDownload = mkOverride "openAfterDownload" "";
-        openAfterDownloadThreshold = mkOverride "openAfterDownloadThreshold" "";
-      };
+
+        removedOptionMessages = lib.mkOption {
+          type = lib.types.listOf lib.types.str;
+          internal = true;
+          readOnly = true;
+          default = removedOptions.messages "programs.deferredApps.extraApps.${name}." options;
+          description = "What to do instead of removed options that are set.";
+        };
+      }
+      // removedOptions.perAppOptions;
     }
   );
 
@@ -471,15 +451,10 @@ let
       gcRoot = own.keepFor == null && setting "gcRoot";
       keepFor = if own.gcRoot != null then null else setting "keepFor";
       showNotification = setting "showNotification";
-      notificationTitle = setting "notificationTitle";
-      notificationBody = setting "notificationBody";
-      offline = setting "offline";
-      preDownloadCheck = setting "preDownloadCheck";
       confirmDownload = setting "confirmDownload";
       minFreeSpaceMb = setting "minFreeSpaceMb";
       notificationDetail = setting "notificationDetail";
       openAfterDownload = setting "openAfterDownload";
-      openAfterDownloadThreshold = setting "openAfterDownloadThreshold";
     }
     // (
       if package != null then
@@ -568,48 +543,37 @@ let
 
   # name -> arguments of mkDeferredApp
   finalApps =
+    assert lib.assertMsg (
+      removedOptionMessages == [ ]
+    ) "deferred-apps: ${lib.concatStringsSep "\n" removedOptionMessages}";
     assert lib.assertMsg (lib.all (app: app.isFound) misnamedApps) "deferred-apps: ${misnamedText}";
     assert lib.assertMsg (collision == null) (
       lib.optionalString (misnamedApps != [ ]) "deferred-apps: ${misnamedText}\n\n" + collision
     );
     lib.listToAttrs (map (app: lib.nameValuePair app.name app.args) resolvedApps);
 
-  # Packages of the apps in `preload`. The wrappers have no reference to their
-  # packages, so this adds one: links in a package that is part of the profile.
-  preloadLinks =
-    name:
-    let
-      app =
-        finalApps.${name}
-          or (throw "deferred-apps: preload contains '${name}', but no app has that name. Configured apps: ${lib.concatStringsSep ", " (lib.attrNames finalApps)}");
-    in
-    # What `nix shell` resolves at runtime can differ from anything known here
-    if app ? package then
-      [
-        {
-          name = "share/deferred-apps/preload/${name}";
-          # The output that the wrapper runs
-          path = lib.getBin app.package;
-        }
-      ]
-      # flatnix's recipe mode needs every output that it wraps
-      ++
-        map
-          (output: {
-            name = "share/deferred-apps/preload/${name}^${output}";
-            path = app.package.${output};
-          })
-          (
-            lib.filter (output: app.package.${output}.outPath != (lib.getBin app.package).outPath) (
-              launchers.${name}.deferredFlatnixRecipe.appOutputs or [ ]
-            )
+  # Entries of a linkFarm for what the launcher of an app needs from its package
+  linksTo =
+    directory: name: package:
+    [
+      {
+        name = "${directory}/${name}";
+        # The output that the wrapper runs
+        path = lib.getBin package;
+      }
+    ]
+    # flatnix's recipe mode needs every output that it wraps
+    ++
+      map
+        (output: {
+          name = "${directory}/${name}^${output}";
+          path = package.${output};
+        })
+        (
+          lib.filter (output: package.${output}.outPath != (lib.getBin package).outPath) (
+            launchers.${name}.deferredFlatnixRecipe.appOutputs or [ ]
           )
-    else
-      throw "deferred-apps: preload needs the exact package of '${name}', but it is configured by name only. Move it from 'apps' to 'packages', or set 'extraApps.${name}.package'.";
-
-  preloadPackages = lib.optional (cfg.preload != [ ]) (
-    pkgs.linkFarm "deferred-apps-preload" (lib.concatMap preloadLinks (lib.unique cfg.preload))
-  );
+        );
 
   # CLI-only apps do not need an icon theme
   hasDesktopApps = lib.any (app: !app.cliOnly) (lib.attrValues finalApps);
@@ -618,10 +582,58 @@ let
   launchers = lib.mapAttrs (_: deferredAppsLib.mkDeferredApp) finalApps;
   wrappers = lib.attrValues launchers;
 
+  # The same for other parts of the configuration. lib.getExe needs a program in bin,
+  # so a launcher without terminal command gets one here. The installed one does not.
+  publicLaunchers = lib.mapAttrs (
+    name: launcher:
+    let
+      program = "deferred-${name}";
+    in
+    if launcher.meta ? mainProgram then
+      launcher
+    else
+      pkgs.runCommand launcher.name
+        {
+          inherit (launcher) pname version;
+          meta = lib.getAttrs [ "description" "priority" ] launcher.meta // {
+            mainProgram = program;
+          };
+          passthru = {
+            inherit (launcher) deferred;
+          }
+          // lib.optionalAttrs (launcher ? deferredFlatnixRecipe) {
+            inherit (launcher) deferredFlatnixRecipe;
+          };
+        }
+        ''
+          mkdir -p "$out/bin"
+          ln -s ${launcher}/* "$out"
+          ln -s ${launcher}/libexec/${lib.escapeShellArg program} "$out/bin/"
+        ''
+  ) launchers;
+
+  # Every real package, for system.build.deferredApps. The system must not refer to it.
+  allPackages =
+    let
+      byName = lib.attrNames (lib.filterAttrs (_: app: !(app ? package)) finalApps);
+    in
+    lib.warnIf (byName != [ ])
+      "deferred-apps: system.build.deferredApps leaves out the apps that are configured by name only: ${lib.concatStringsSep ", " byName}"
+      (
+        pkgs.linkFarm "deferred-apps-packages" (
+          lib.concatLists (
+            lib.mapAttrsToList (name: app: linksTo "apps" name app.package) (removeAttrs finalApps byName)
+          )
+          ++ lib.mapAttrsToList (name: path: {
+            name = "folders/${name}";
+            inherit path;
+          }) cfg.paths
+        )
+      );
+
   # All packages for the profile (shared between NixOS and HM)
   deferredPackages =
     wrappers
-    ++ preloadPackages
     ++ lib.optional cfg.cli.enable cli
     ++ lib.optional (cfg.iconTheme.enable && hasDesktopApps) cfg.iconTheme.package
     ++ [
@@ -746,9 +758,7 @@ let
           inherit (baseLib.getAppNames app) terminalCommand;
           found = lib.findFirst (isSame package) null (installed.${terminalCommand} or [ ]);
         in
-        lib.optional (
-          package != null && !isSeparate && !lib.elem name cfg.preload && found != null
-        ) "  - ${name} (${found.name})";
+        lib.optional (package != null && !isSeparate && found != null) "  - ${name} (${found.name})";
     in
     lib.concatLists (lib.mapAttrsToList check finalApps);
   installedTwiceWarnings = lib.optional (installedTwice != [ ]) ''
@@ -767,7 +777,7 @@ in
 
   imports = [ (import ./flatnix.nix { inherit target; }) ];
 
-  options.programs.deferredApps = {
+  options.programs.deferredApps = removedOptions.options // {
     enable = lib.mkEnableOption "deferred applications that download on first launch";
 
     apps = lib.mkOption {
@@ -909,19 +919,9 @@ in
         so that no window takes the keyboard while you do something else. If you close
         the notification, or after 30 minutes, the app does not start.
 
-        The app still opens by itself after a download of up to
-        `openAfterDownloadThreshold` seconds, if it was started in a terminal, and if
-        the desktop has no buttons in notifications. This has no effect on CLI-only
-        apps.
-      '';
-    };
-
-    openAfterDownloadThreshold = lib.mkOption {
-      type = downloadTypes.openAfterDownloadThreshold;
-      default = 45;
-      description = ''
-        With `openAfterDownload = "ask"`: ask if more than this many seconds have
-        passed since the app was started, or since the question of `confirmDownload`.
+        The app still opens by itself after a download of up to 45 seconds, if it was
+        started in a terminal, and if the desktop has no buttons in notifications.
+        This has no effect on CLI-only apps.
       '';
     };
 
@@ -935,26 +935,6 @@ in
       '';
     };
 
-    notificationTitle = lib.mkOption {
-      type = lib.types.nullOr lib.types.str;
-      default = null;
-      example = "Loading {app}";
-      description = ''
-        Title of the download notification for all apps. `{app}` stands for the
-        name of the app in the menu. If null (default), a built-in text is used.
-      '';
-    };
-
-    notificationBody = lib.mkOption {
-      type = lib.types.nullOr lib.types.str;
-      default = null;
-      example = "Please wait while {app} downloads...";
-      description = ''
-        Text of the download notification for all apps. `{app}` stands for the
-        name of the app in the menu. If null (default), a built-in text is used.
-      '';
-    };
-
     notificationDetail = lib.mkOption {
       type = downloadTypes.notificationDetail;
       default = "full";
@@ -965,35 +945,6 @@ in
 
         This is only about the screen. Logs, the Nix store and network traffic
         still show which app was started.
-      '';
-    };
-
-    offline = lib.mkOption {
-      type = downloadTypes.offline;
-      default = false;
-      description = ''
-        Never download on launch, only start apps that are there already.
-
-        To do the same for a single launch or session, set the environment
-        variable `DEFERRED_APPS_OFFLINE=1`.
-      '';
-    };
-
-    preDownloadCheck = lib.mkOption {
-      type = lib.types.nullOr downloadTypes.preDownloadCheck;
-      default = null;
-      example = lib.literalExpression ''
-        # Not while the laptop runs on battery
-        "! grep -qsx Discharging /sys/class/power_supply/BAT*/status"
-      '';
-      description = ''
-        Shell command that decides if an app may be downloaded. The launch stops
-        if it fails. It does not run for apps that are there already.
-
-        It runs with `/bin/sh` as the user who starts the app, and gets
-        `DEFERRED_APP_NAME` and, if it is known, the store path in
-        `DEFERRED_APP_PATH`. Packages it refers to become dependencies of the
-        launchers.
       '';
     };
 
@@ -1059,19 +1010,18 @@ in
       '';
     };
 
-    preload = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      default = [ ];
-      example = [ "firefox" ];
+    launchers = lib.mkOption {
+      type = lib.types.lazyAttrsOf lib.types.package;
+      readOnly = true;
+      default = publicLaunchers;
+      defaultText = lib.literalMD "the launchers of all configured apps";
       description = ''
-        Names of apps to download together with the system instead of on first
-        launch, for example because they have to work offline.
+        The launcher of each app, by the name of the app, for use in other parts of
+        the configuration. `lib.getExe` gives the program to start, and
+        `deferred.desktopId` the name of the desktop file.
 
-        The packages of these apps become part of the system closure, everything
-        else about the apps stays the same. This needs the exact package, so it
-        works for apps from `packages`, `cliPackages` and
-        `extraApps.<name>.package`, but not for apps that are only configured by
-        name.
+        Unlike `''${pkgs.blender}`, a launcher does not make the real package part of
+        your system. The launchers also exist if `enable` is false.
       '';
     };
 
@@ -1285,6 +1235,9 @@ in
           # NixOS Configuration
           # -------------------------------------------------------------------------
           {
+            # Only evaluated by those who build it
+            system.build.deferredApps = allPackages;
+
             environment = {
               systemPackages = deferredPackages;
 
