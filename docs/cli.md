@@ -60,14 +60,27 @@ $ nix run github:WitteShadovv/deferred-apps#deferred-apps -- status
 | `size [NAME...\|--all] [--json]` | Download size, asked from your binary caches. Downloads no package. | yes |
 | `savings [NAME...] [--json]` | What deferring your installed apps would free. Needs v0.4.0. | no, unless `--check-cache` |
 | `fetch NAME...\|--all` | Downloads apps now, for example before a trip. Creates the GC root of apps with `gcRoot = true` or `keepFor`. | yes |
+| `fetch --updates [NAME...]` | [Downloads updates](#updates-of-the-apps-you-use) of the apps that you use. Needs v0.5.0. | yes |
 | `stop NAME...\|--all` | Stops downloads that were started by opening an app. Needs v0.4.0. | no |
 | `clean NAME...\|--stale\|--all` | Removes GC root links. Does not touch compressed copies. | no |
 | `rescue FLAKE#NAME` | Builds your system without the one app that fails to build. Needs v0.4.0. | yes |
-| `doctor [--json]` | Looks for problems with Nix, the manifests and the GC roots. | no, unless `--online` |
+| `doctor [--json]` | Looks for problems with Nix, the manifests and the GC roots. With v0.5.0, `--online` also finds apps that are in no cache and cannot be built. | no, unless `--online` |
 | `doctor NAME... [--json]` | Says why an app is not in the menu, and why its last start from the menu failed. Needs v0.4.0. | no |
 
 `deferred-apps COMMAND --help` lists all options. Completions for bash, zsh and
 fish are included.
+
+### Updates of the apps you use
+
+Needs v0.5.0. After a rebuild with newer packages, the next launch of an app has to
+download it again. `deferred-apps fetch --updates` does that ahead of time, but only for
+apps of which an older version is still on your computer. Apps that you never opened are
+left alone.
+
+It knows an older version from the GC root of the app, so from `gcRoot = true` or `keepFor`,
+or from its launcher with `updates = "background"`. Other apps are not found; name them
+without `--updates`. The time of `keepFor` goes on: an app that you no longer start still
+goes away. Like every `fetch`, it does not ask first, also not on a metered connection.
 
 ### An app is missing in the menu, or does not start
 

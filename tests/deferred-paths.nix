@@ -31,7 +31,11 @@ let
   service = basic.systemd.services.deferred-path-hello;
   sleep = basic.systemd.services.deferred-paths-sleep;
   link = config: name: config.environment.etc."deferred-apps/paths/${name}".source;
-  unfree = pkgs.hello.overrideAttrs { meta.license = lib.licenses.unfree; };
+  unfree = pkgs.hello // {
+    meta = pkgs.hello.meta // {
+      license = lib.licenses.unfree;
+    };
+  };
 in
 {
   deferred-paths-off-by-default =
@@ -200,7 +204,10 @@ in
       ]
       && mentions "paths.app is unfree" (messages {
         paths.app = unfree;
+        pathSettings.keepDrv = false;
       })
+      # By default, the system keeps what is needed to build it
+      && messages { paths.app = unfree; } == [ ]
       &&
         messages {
           paths.app = unfree;
@@ -240,6 +247,7 @@ in
       && builtins.getContext recipe == { ${plain pkgs.hello.drvPath}.path = true; }
       && !(builtins.hasContext (link config "hello"))
       && !(basic.environment.etc ? "deferred-apps/path-recipes/hello")
+      && (eval { paths.app = unfree; }).environment.etc ? "deferred-apps/path-recipes/app"
     );
 
   deferred-paths-script =

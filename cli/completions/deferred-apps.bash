@@ -10,7 +10,8 @@ _deferred_apps() {
       savings)
         # The names here are of installed apps, and finding them takes a while
         words="--all --min-size --check-cache --json --help" ;;
-      fetch | stop) words="--all --help" ;;
+      fetch) words="--all --updates --help" ;;
+      stop) words="--all --help" ;;
       clean) words="--stale --all --yes --help" ;;
       rescue) words="--impure --yes --help" ;;
       doctor) words="--json --online --help" ;;

@@ -19,6 +19,8 @@ let
   # flatnixSpec.specVersion that recipes were tested with
   supportedSpecVersion = 1;
 
+  inherit (import ../package.nix { inherit pkgs lib; }) keepsRecipe;
+
   plain = builtins.unsafeDiscardStringContext;
 
   # The name by which flatnix sees the launcher of an app
@@ -198,7 +200,7 @@ let
               RECIPE = "${recipe}";
               APP_PATHS = recipe.appPaths;
               DRV_PATH =
-                if option "keepDrv" false then
+                if keepsRecipe (option "keepDrv" "unfree") package then
                   builtins.unsafeDiscardOutputDependency package.drvPath
                 else
                   plain package.drvPath;

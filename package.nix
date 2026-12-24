@@ -64,6 +64,8 @@ let
   # Read once, not for every app
   scripts = lib.genAttrs [
     "prelude"
+    "directories"
+    "quick"
     "running"
     "common"
     "open"
@@ -235,6 +237,9 @@ let
       hasUnfreeLicense = lib.any (l: !(l.free or true)) licenses;
     in
     hasUnfreeLicense;
+
+  # What the setting keepDrv means for a package
+  keepsRecipe = keepDrv: pkg: if keepDrv == "unfree" then isDerivationUnfree pkg else keepDrv;
 
   # ===========================================================================
   # Package Derivation Helpers (for direct package references)
@@ -561,7 +566,8 @@ let
   #   gcRoot                - create GC root to prevent garbage collection (defaults to false)
   #   cliOnly               - skip desktop file and icon generation (defaults to false)
   #   keepDrv               - keep the .drv closure of the package, so that it can be built again
-  #                           after a garbage collection (only used with package, defaults to false)
+  #                           after a garbage collection: true, false, or "unfree" (default) for
+  #                           unfree packages, which no cache has (only used with package)
   #   keepFor               - like gcRoot, but only until the app was not started for this long:
   #                           a number of days or "12h", "60d", "8w" (defaults to null). The
   #                           launcher only renews the date of the root. Removing old ones needs
@@ -623,7 +629,7 @@ let
       confirmDownload ? "never",
       minFreeSpaceMb ? 0,
       notificationDetail ? "full",
-      keepDrv ? false,
+      keepDrv ? "unfree",
       keepFor ? null,
       updates ? "wait",
       updatesMaxAge ? 7,
@@ -638,6 +644,11 @@ let
     assert lib.assertOneOf "deferred-apps: notificationDetail" notificationDetail [
       "full"
       "generic"
+    ];
+    assert lib.assertOneOf "deferred-apps: keepDrv" keepDrv [
+      true
+      false
+      "unfree"
     ];
     assert lib.assertOneOf "deferred-apps: updates" updates [
       "wait"
@@ -701,7 +712,7 @@ let
       #
       # CRITICAL: We store paths as PLAIN STRINGS (no Nix context).
       # This keeps .drv files OUT of the system closure entirely!
-      # The exception is keepDrv: it makes the .drv and everything needed to build
+      # The exception is keepDrv, by default for unfree packages: it makes the .drv and everything needed to build
       # it part of the closure, but not the outputs, so nothing is built early.
       #
       # How it works at runtime:
@@ -936,7 +947,11 @@ let
           # 2. If that fails and the .drv exists locally, nix-store --realise <DRV_PATH>
           # 3. If both fail, show a helpful error
           {
-            DRV_PATH = if keepDrv then builtins.unsafeDiscardOutputDependency package.drvPath else pkgDrvPath;
+            DRV_PATH =
+              if keepsRecipe keepDrv package then
+                builtins.unsafeDiscardOutputDependency package.drvPath
+              else
+                pkgDrvPath;
             OUT_PATH = pkgOutPath;
             UPDATES = updates;
             ARCHIVE_DIR = if archiveDir == null then "" else archiveDir;
@@ -963,6 +978,10 @@ let
               lib.mapAttrsToList (name: toShellAssignment "_deferred_${name}") wrapperConfig
               ++ [ ''_deferred_ICON="@icon@"'' ]
             ))
+            scripts.directories
+          ]
+          ++ lib.optional hasPackage scripts.quick
+          ++ [
             scripts.running
             scripts.common
           ]
@@ -1324,6 +1343,7 @@ in
     getDescriptionFromPackage
     isDerivationUnfree
     # For the modules
+    keepsRecipe
     getPackage
     getAppNames
     durationToHours

@@ -38,6 +38,7 @@ let
   inherit (import ../package.nix { inherit pkgs lib; })
     getPnameFromPackage
     getMainProgramFromPackage
+    keepsRecipe
     ;
   recipes = import ../lib/flatnix-recipe.nix { inherit pkgs lib; };
   inherit (recipes) launcherName;
@@ -151,7 +152,9 @@ let
       # Only a build on this machine can produce flatnix's wrappers, no binary
       # cache has them. Without its .drv the launcher stops working after the
       # next garbage collection.
-      if package != null && package.flatnixWrapped or false && !(args.keepDrv or false) then
+      if
+        package != null && package.flatnixWrapped or false && !keepsRecipe (args.keepDrv or false) package
+      then
         throw ''
           deferred-apps: '${name}' is a flatnix wrapper, which cannot be downloaded on first launch.
           Pass the original package and set programs.deferredApps.flatnix.enable = true

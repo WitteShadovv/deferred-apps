@@ -382,6 +382,7 @@ OFFLINE_ARGS = ["--offline", "--option", "download-attempts", "1"]
 FETCHED_RE = re.compile(
     r"will be fetched \(([0-9.]+) ([KMGT]?i?B) download, ([0-9.]+) ([KMGT]?i?B) unpacked\)"
 )
+NO_CACHE = "in no cache"
 UNITS = {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3, "TiB": 1024**4}
 
 
@@ -573,7 +574,7 @@ class Nix:
                 None,
                 None,
                 False,
-                clean(problems[-1])[:300] if problems else "in no cache",
+                clean(problems[-1])[:300] if problems else NO_CACHE,
             )
         builds = "will be built" in output
         match = FETCHED_RE.search(output)
@@ -777,16 +778,23 @@ def lock_dir():
     return os.path.join(os.path.dirname(gc_root_dir()), "locks")
 
 
-def version_until_update(app, nix):
-    """The older version that the launcher starts because the installed one is missing,
-    or None. Also right after a rebuild, before a launch has noticed the update."""
+def versions_that_ran(app):
+    """Store paths of the app, the last one first. Launchers note them only with
+    updates in the background."""
     if not app.updates_in_background:
-        return None
+        return []
     try:
         with open(update_record(app), errors="replace") as file:
             ran = [line.partition("|")[0] for line in file.read(20000).splitlines()]
     except OSError:
-        return None
+        return []
+    return [path for path in ran if STORE_PATH_RE.fullmatch(path)]
+
+
+def version_until_update(app, nix):
+    """The older version that the launcher starts because the installed one is missing,
+    or None. Also right after a rebuild, before a launch has noticed the update."""
+    ran = versions_that_ran(app)
     # A version that ran before is no update, so the launcher waits for it
     if not ran or set(ran) & set(app.out_paths) or not nix.invalid(app.out_paths):
         return None
@@ -1175,7 +1183,23 @@ def cmd_size(args):
     return EXIT_FAILED if failed else EXIT_OK
 
 
-def fetch_app(nix, app, manifests):
+def misses_update(nix, app, manifests):
+    """Is another version of the app on this computer, but not the installed one?
+    Known from its GC roots and, with updates in the background, from its launcher."""
+    roots = roots_of(app, scan_roots()[0], manifests.apps)
+    versions = {root.target for root in roots} | set(versions_that_ran(app))
+    if not versions or nix.invalid(versions) == versions:
+        return False
+    evaluation = nix.evaluate(app, online=True)
+    if evaluation.paths is None:
+        raise CliError(evaluation.reason)
+    if nix.invalid(evaluation.paths):
+        return True
+    # The update is there, but a garbage collection would remove it
+    return app.gc_root and not is_protected(app, evaluation.paths, roots, nix)
+
+
+def fetch_app(nix, app, manifests, counts_as_start=True):
     """Download one app like its launcher does. Raises CliError."""
     evaluation = nix.evaluate(app, online=True)
     if evaluation.paths is None:
@@ -1227,8 +1251,9 @@ def fetch_app(nix, app, manifests):
             raise CliError("could not be downloaded")
 
     if app.gc_root:
-        roots, _ = scan_roots()
-        if not is_protected(app, paths, roots_of(app, roots, manifests.apps), nix):
+        roots = roots_of(app, scan_roots()[0], manifests.apps)
+        last_start = max((root.date for root in roots), default=None)
+        if not is_protected(app, paths, roots, nix):
             try:
                 os.makedirs(gc_root_dir(), exist_ok=True)
             except OSError as error:
@@ -1248,31 +1273,48 @@ def fetch_app(nix, app, manifests):
             if result.returncode != 0:
                 raise CliError("downloaded, but the GC root could not be created")
         if app.keep_for_hours:
-            # Counts like a start, or the timer could remove the app during a trip
+            # Counts like a start, or the timer could remove the app during a trip. An
+            # update does not, or an app that nobody uses would stay forever.
+            if counts_as_start:
+                times = None
+            elif last_start is None:
+                return
+            else:
+                times = (last_start, last_start)
             for root in roots_of(app, scan_roots()[0], manifests.apps):
                 try:
                     os.utime(
-                        os.path.join(gc_root_dir(), root.name), follow_symlinks=False
+                        os.path.join(gc_root_dir(), root.name),
+                        times,
+                        follow_symlinks=False,
                     )
                 except OSError as error:
                     warn(f"{root.name}: {error.strerror}")
 
 
 def cmd_fetch(args):
-    if bool(args.names) == args.all:
-        raise CliError("give the names of apps, or --all", EXIT_USAGE)
+    if args.updates and args.all:
+        raise CliError("use either --updates or --all", EXIT_USAGE)
+    if bool(args.names) == args.all and not args.updates:
+        raise CliError("give the names of apps, --all or --updates", EXIT_USAGE)
     manifests = load_manifests()
-    apps = select_apps(manifests, args.names)
+    selected = select_apps(manifests, args.names)
     nix = Nix()
+    apps = []
     failed = []
-    for app in apps:
+    for app in selected:
         try:
-            fetch_app(nix, app, manifests)
+            if args.updates and not misses_update(nix, app, manifests):
+                continue
+            apps.append(app)
+            fetch_app(nix, app, manifests, counts_as_start=not args.updates)
         except CliError as error:
             if error.code == EXIT_NO_NIX:
                 raise
             warn(f"{app.name}: {error}")
             failed.append(app.name)
+    if args.updates and not apps and not failed:
+        say("No app that you use misses an update.")
     unprotected = [
         app.name for app in apps if not app.gc_root and app.name not in failed
     ]
@@ -1873,6 +1915,23 @@ def finish_doctor(checks, as_json):
     return EXIT_OK if ok else EXIT_FAILED
 
 
+def cannot_start(nix, apps):
+    """Apps that are not downloaded, in no cache, and cannot be built either."""
+    invalid = nix.invalid([path for app in apps for path in app.out_paths or []])
+    missing = [
+        app
+        for app in apps
+        if app.mode == "package"
+        and app.copy_state != "ready"
+        and invalid.intersection(app.out_paths)
+        and not (app.drv_path and os.path.isfile(app.drv_path))
+    ]
+    # Mostly all is well, and one question is faster than one for each app
+    if not missing or not nix.dry_run([p for app in missing for p in app.out_paths])[3]:
+        return []
+    return [app for app in missing if nix.dry_run(app.out_paths)[3] == NO_CACHE]
+
+
 def cmd_doctor(args):
     checks = []
     if args.names and args.online:
@@ -1944,12 +2003,23 @@ def cmd_doctor(args):
             )
         else:
             add("caches", "ok", "configured: " + ", ".join(map(hide_secrets, caches)))
+            online = args.online
             for cache in caches if args.online else []:
                 result = nix.run("nix", "store", "info", "--store", cache, timeout=30)
                 if result.returncode == 0:
                     add("caches", "ok", f"{hide_secrets(cache)} answers")
                 else:
                     add("caches", "error", f"{hide_secrets(cache)} does not answer")
+                    online = False
+            if online:
+                for app in cannot_start(nix, manifests.apps.values()):
+                    add(
+                        "apps",
+                        "warning",
+                        f"{app.name}: cannot start, it is in no cache, and what is "
+                        "needed to build it is gone. Rebuild your system with "
+                        f"extraApps.{app.name}.keepDrv = true",
+                    )
 
     try:
         roots, others = scan_roots()
@@ -2881,6 +2951,12 @@ def build_parser():
         "Download apps now. Apps with gcRoot = true or keepFor also get their GC root.",
     )
     fetch.add_argument("--all", action="store_true", help="all apps")
+    fetch.add_argument(
+        "--updates",
+        action="store_true",
+        help="only apps of which an older version is on this computer; finds those "
+        'with gcRoot, keepFor or updates = "background"',
+    )
 
     stop = command(
         "stop",

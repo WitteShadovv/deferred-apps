@@ -479,14 +479,29 @@ in
       && fails [ (apps // { minFreeSpaceMb = -1; }) ]
     );
 
-  # Only with keepDrv does a wrapper refer to the derivation of its package
+  # Only with keepDrv does a wrapper refer to the derivation of its package. By
+  # default, that is for unfree packages.
   app-set-keepDrv =
     let
       keeps = module: builtins.hasContext (lib.head (wrappersOf [ module ])).wrapperScript.text;
       packages.packages = [ pkgs.hello ];
+      unfree.packages = [
+        (
+          pkgs.hello
+          // {
+            meta = pkgs.hello.meta // {
+              license = lib.licenses.unfree;
+            };
+          }
+        )
+      ];
     in
     mkCheck "app-set-keepDrv" (
       !keeps packages
+      && keeps unfree
+      && !keeps (unfree // { keepDrv = false; })
+      && !keeps (packages // { keepDrv = "unfree"; })
+      && fails [ (packages // { keepDrv = "free"; }) ]
       && keeps (packages // { keepDrv = true; })
       && keeps (packages // { extraApps.hello.keepDrv = true; })
       && !keeps (

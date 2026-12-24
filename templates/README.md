@@ -1,6 +1,6 @@
 # Templates
 
-Starting points for `nix flake init`. They pin v0.4.0, the latest release.
+Starting points for `nix flake init`. They pin v0.5.0, the latest release.
 
 Each one defers Blender, OBS Studio and GIMP. Edit the list in `deferred-apps.nix` before you switch.
 
@@ -33,7 +33,7 @@ This adds one file, `deferred-apps.nix`. Then change your `flake.nix` in three p
 ```nix
 # 1. In `inputs`:
 deferred-apps = {
-  url = "github:WitteShadovv/deferred-apps/v0.4.0";
+  url = "github:WitteShadovv/deferred-apps/v0.5.0";
   inputs.nixpkgs.follows = "nixpkgs";
 };
 

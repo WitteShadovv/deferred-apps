@@ -33,7 +33,9 @@ _deferred_apps() {
       _arguments '--all[all apps]' '--json[print JSON]' '*:app:_deferred_apps_names' ;;
     savings)
       _arguments '--all[also list small apps]' '--min-size[size of a large app]:MiB:' '--check-cache[ask the binary caches]' '--json[print JSON]' ;;
-    fetch|stop)
+    fetch)
+      _arguments '--all[all apps]' '--updates[only updates of apps you use]' '*:app:_deferred_apps_names' ;;
+    stop)
       _arguments '--all[all apps]' '*:app:_deferred_apps_names' ;;
     clean)
       _arguments '--stale[links without a use]' '--all[all links]' '--yes[do not ask]' '*:app:_deferred_apps_names' ;;

@@ -3,6 +3,38 @@
 What changed for users, newest release first. Changes since the last release
 are in [changelog.d](changelog.d/).
 
+## v0.5.0 - 2026-12-24
+
+### Upgrading
+
+- With unfree packages in `packages` or `cliPackages`, your system grows by 12 to 20 MiB,
+  and so does what you copy to other computers. If a cache of yours has these packages,
+  you can set `keepDrv = false`.
+
+### Added
+
+- `deferred-apps fetch --updates` downloads updates, but only of apps that you use. It
+  finds apps with `gcRoot`, `keepFor` or `updates = "background"`.
+- `deferred-apps doctor --online` finds apps that cannot start, because no cache has them
+  and what is needed to build them is gone.
+
+### Changed
+
+- `deferred-apps status` lists the downloaded apps first and says how many there are.
+- When an app is in no binary cache, the message links to a way to start it now. Before,
+  it only said how to avoid this in future.
+- Apps from `packages` and `cliPackages` that are downloaded already start faster. In our
+  measurement, the launcher added about 5 ms instead of 17 ms in v0.4.0. The first start
+  after a login takes as long as before, and so does every start with `keepFor` or with
+  updates in the background.
+- `keepDrv` is `"unfree"` by default: the system keeps what is needed to build unfree
+  packages such as Spotify and Discord, so they still start after a garbage collection.
+  This takes 12 to 20 MiB. `keepDrv = false` turns it off.
+
+### Fixed
+
+- With Lix, a failed launch also says if the app is in no binary cache, and what to do.
+
 ## v0.4.0 - 2026-12-24
 
 ### Upgrading

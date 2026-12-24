@@ -13,6 +13,7 @@ complete -c deferred-apps -n "__fish_seen_subcommand_from status list size fetch
 complete -c deferred-apps -n "__fish_seen_subcommand_from status list size savings doctor" -l json -d "Print JSON"
 complete -c deferred-apps -n "__fish_seen_subcommand_from status list doctor" -l online -d "Use the network"
 complete -c deferred-apps -n "__fish_seen_subcommand_from size fetch stop clean" -l all -d "All apps"
+complete -c deferred-apps -n "__fish_seen_subcommand_from fetch" -l updates -d "Only updates of apps you use"
 complete -c deferred-apps -n "__fish_seen_subcommand_from savings" -l all -d "Also list small apps"
 complete -c deferred-apps -n "__fish_seen_subcommand_from savings" -l min-size -x -d "Size of a large app in MiB"
 complete -c deferred-apps -n "__fish_seen_subcommand_from savings" -l check-cache -d "Ask the binary caches"

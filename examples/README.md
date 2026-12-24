@@ -10,6 +10,6 @@ Five situations, each as one module. Import the file next to the Deferred Apps m
 | Unfree apps such as Spotify, and why to think twice | [unfree-apps.nix](unfree-apps.nix) | NixOS, Home Manager |
 | A package with several programs, such as `adb` and `fastboot` | [several-commands.nix](several-commands.nix) | NixOS, Home Manager |
 
-All of them evaluate with v0.4.0, the latest release. We started only `adb` and `fastboot`, with the package already downloaded.
+All of them evaluate with v0.5.0, the latest release. We started only `adb` and `fastboot`, with the package already downloaded.
 
 In every example, the first launch waits for the whole download and needs a network. A notification shows the size and the progress. Install the apps you use every week, or need offline, the normal way.

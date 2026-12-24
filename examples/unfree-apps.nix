@@ -2,10 +2,10 @@
 #
 # Think twice. cache.nixos.org has no builds of them, so the first launch fetches
 # the vendor's files and builds the package on your machine. That needs the build
-# recipe (.drv file), which exists on the machine that evaluated the configuration
-# until garbage collection removes it. If the recipe is gone, the launch fails.
+# recipe (.drv file). Without keepDrv it only exists on the machine that evaluated the
+# configuration, until garbage collection removes it, and then the launch fails.
 #
-# To do the slow part right after a rebuild, while the recipe is there:
+# To do the slow part right after a rebuild:
 #
 #   nix build --no-link .#nixosConfigurations.myhost.pkgs.spotify
 #
@@ -33,7 +33,8 @@
     # its link in ~/.local/share/deferred-apps/gcroots/.
     gcRoot = true;
 
-    # Garbage collection also keeps the build recipes, about 20 MiB.
+    # Garbage collection also keeps the build recipes, about 20 MiB. Since v0.5.0 this
+    # is the default for unfree apps.
     keepDrv = true;
   };
 }

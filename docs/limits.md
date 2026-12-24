@@ -2,7 +2,7 @@
 
 What Deferred Apps does not do, and what can go wrong. This is a small project with one maintainer, for Linux on x86_64 and aarch64. CI checks evaluation and the generated files on both. Only on x86_64, it also downloads and launches small test programs in a virtual machine. No test launches a real desktop app.
 
-This page describes v0.4.0 and names the most important [differences to v0.3.0](../README.md#v030-and-v040).
+This page describes v0.5.0 and names the most important [differences to v0.3.0](../README.md#differences-between-versions).
 
 ## First launch and network
 
@@ -43,7 +43,7 @@ This page describes v0.4.0 and names the most important [differences to v0.3.0](
 
 ## Unfree and custom packages can lose their build recipe
 
-cache.nixos.org has no builds of unfree packages such as Spotify, Discord, Steam or VS Code, and none of packages you changed with an overlay. If no other cache of yours has them, the wrapper builds them from the package's `.drv` file. Evaluating your configuration creates that file, but nothing protects it, unless you set [`keepDrv`](options.md#packages-that-no-cache-has) (v0.4.0). It is missing if:
+cache.nixos.org has no builds of unfree packages such as Spotify, Discord, Steam or VS Code, and none of packages you changed with an overlay. If no other cache of yours has them, the wrapper builds them from the package's `.drv` file. Evaluating your configuration creates that file, but in v0.4.0 nothing protects it, unless you set [`keepDrv`](options.md#packages-that-no-cache-has). v0.5.0 keeps it for unfree packages, but not for free packages that you changed. Without that protection, it is missing if:
 
 - garbage collection ran before the first launch, or
 - the system was built on another machine and copied over.

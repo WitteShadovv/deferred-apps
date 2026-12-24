@@ -39,7 +39,7 @@ let
   sleepingDir = "${user}.sleeping";
   stateDir = "/var/lib/${user}";
 
-  inherit (import ../package.nix { inherit pkgs lib; }) isDerivationUnfree;
+  inherit (import ../package.nix { inherit pkgs lib; }) isDerivationUnfree keepsRecipe;
 
   # For the deferred-apps command. A list, because toJSON treats a set with a member
   # called outPath as a package.
@@ -201,12 +201,13 @@ in
       };
 
       keepDrv = lib.mkOption {
-        type = lib.types.bool;
+        type = lib.types.either lib.types.bool (lib.types.enum [ "unfree" ]);
         default = cfg.keepDrv;
         defaultText = lib.literalExpression "config.programs.deferredApps.keepDrv";
         description = ''
           Whether to keep what is needed to build the packages, and build a package
-          that no binary cache delivers. Unfree packages need this.
+          that no binary cache delivers. Unfree packages need this, so `"unfree"` does
+          it for them only.
         '';
       };
     };
@@ -233,10 +234,10 @@ in
           message = "deferred-apps: paths cannot have a folder named '${name}': use letters, digits, '.', '_' and '-'.";
         }
         {
-          assertion = pathCfg.keepDrv || !isDerivationUnfree package;
+          assertion = keepsRecipe pathCfg.keepDrv package || !isDerivationUnfree package;
           message = ''
             deferred-apps: paths.${name} is unfree, so cache.nixos.org does not have it, and reading the folder would fail.
-            Set programs.deferredApps.pathSettings.keepDrv = true to build it on this machine when it is first read, or install it normally.
+            Set programs.deferredApps.pathSettings.keepDrv = "unfree" to build it on this machine when it is first read, or install it normally.
           '';
         }
       ]) cfg.paths
@@ -270,7 +271,7 @@ in
           # Without its context, the path does not pull in the package
           "${etcDir}/${name}".source = builtins.unsafeDiscardStringContext package.outPath;
         }
-        // lib.optionalAttrs pathCfg.keepDrv {
+        // lib.optionalAttrs (keepsRecipe pathCfg.keepDrv package) {
           # The recipe and what it needs, but not the outputs
           "${recipeDir}/${name}".source = builtins.unsafeDiscardOutputDependency package.drvPath;
         }

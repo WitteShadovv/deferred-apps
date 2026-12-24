@@ -109,6 +109,16 @@ The package was already in the store and the machine was very busy with other wo
 
 We started the three in turn, 500 to 620 times each, in three series. The table has the fastest launch of all and the middle one of the three medians. So a v0.4.0 wrapper added about 10 to 20 ms, a v0.3.0 one about 5 to 10 ms.
 
+Since v0.5.0, a launcher starts an app from `packages` right away if there is nothing else to do. We measured that on 2026-12-24 on a laptop with an Intel Core i7-9750H and a load average of 6 to 7, in three series of 500 launches each:
+
+| `packages`: `hello` | Fastest | Median |
+|---|--:|--:|
+| v0.4.0 wrapper | 14.4 ms | 19.1 ms |
+| v0.5.0 wrapper | 5.3 ms | 7.3 ms |
+| without a wrapper | 1.7 ms | 2.5 ms |
+
+So the new wrapper added about 5 ms, most of it to start bash, and the v0.4.0 one about 17 ms. This is not the first launch of a session, which asks Nix. It also does not apply with `keepFor` or `updates = "background"`.
+
 | `apps`: `hello` | v0.3.0 | v0.4.0 |
 |---|--:|--:|
 | First launch, two single runs | 0.96 s and 4.65 s | 1.73 s and 3.94 s |

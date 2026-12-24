@@ -5,6 +5,8 @@
 #   #!/bin/sh
 #   prelude.sh               this file
 #   _deferred_NAME="value"   the configuration of the app, see `wrapperConfig`
+#   directories.sh           where the files are
+#   quick.sh                 only in package mode: starts an app that is there
 #   running.sh               what others can know about a running download
 #   common.sh                functions shared by both modes
 #   open.sh                  only with openAfterDownload = "ask"

@@ -45,7 +45,7 @@ Already have a flake? Add the four marked parts.
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     # 1. The input, pinned to the latest release.
     deferred-apps = {
-      url = "github:WitteShadovv/deferred-apps/v0.4.0";
+      url = "github:WitteShadovv/deferred-apps/v0.5.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -81,7 +81,7 @@ Run `sudo nixos-rebuild switch --flake .#myhost`, then open GIMP from your launc
 
 ### Start from a template
 
-They pin v0.4.0, like the example above.
+They pin v0.5.0, like the example above.
 
 ```bash
 # You have a flake for NixOS or Home Manager: adds one file and prints the changes to make
@@ -96,9 +96,9 @@ nix flake init -t github:WitteShadovv/deferred-apps#home-manager
 
 Existing files are not overwritten. **The last two follow nixos-unstable: on a stable release, change the inputs first.** The next steps, and how to turn flakes on, are in [templates](templates/README.md). For several machines, unfree apps, one app from unstable or `adb` and `fastboot`, see [examples](examples/README.md).
 
-### v0.3.0 and v0.4.0
+### Differences between versions
 
-The latest release is v0.4.0, and this page describes it. The reference pages also say what is different in v0.3.0:
+The latest release is v0.5.0, and this page describes it. New since v0.4.0: build recipes of unfree apps are kept by default, downloaded apps start faster, and `deferred-apps fetch --updates`. This table compares v0.3.0 with v0.4.0:
 
 | | v0.3.0 | v0.4.0 |
 |---|---|---|
@@ -145,7 +145,7 @@ This is a small project with one maintainer. The automated tests check evaluatio
 
 1. **Rebuild.** Nix evaluates your packages as usual, but only builds a small wrapper for each: 51 to 58 KB for the three apps above. The wrapper stores the package's exact store path as plain text, so the package does not become a dependency of your system. Evaluation takes as much work as installing the apps normally.
 2. **First launch.** The wrapper runs `nix-store -r` on that path, which fetches it from your binary caches. If no cache has it, Nix builds it locally.
-3. **Later launches.** The wrapper checks that the path exists and starts the app. This added roughly 10 to 20 ms per launch on a busy machine.
+3. **Later launches.** The wrapper checks that the path exists and starts the app. This adds about 5 ms. It is roughly 10 to 20 ms with `keepFor` or `updates = "background"`, and with v0.4.0, and more on the first launch after a login.
 
 The version is the one in your `flake.lock`, and overlays apply, because the wrapper is made from your own package. The app runs with your full user rights, like any installed app; deferring adds no sandbox. On NixOS or Home Manager with [flatnix](https://github.com/WitteShadovv/flatnix), an experimental option [starts deferred apps in its sandbox](docs/flatnix.md).
 
@@ -186,7 +186,7 @@ Allow them in nixpkgs, as you would for a normal install. Without this, evaluati
 
 This works in the NixOS module and in standalone Home Manager. With Home Manager as a NixOS module, put `nixpkgs.config.allowUnfree = true;` and `home-manager.useGlobalPkgs = true;` in the NixOS configuration, not in `home-manager.users.<name>`. Only `programs.deferredApps` goes there.
 
-cache.nixos.org has no builds of Spotify, Discord, Steam or VS Code. Unless you use another cache that does, the first launch downloads the vendor's files and builds the package on your machine. That needs the package's build recipe (its `.drv` file), which **garbage collection may delete and which is missing on a machine that got its system from another one**. The launch then fails. `keepDrv = true` [keeps the recipe](docs/options.md#packages-that-no-cache-has). [How to recover](docs/limits.md#unfree-and-custom-packages-can-lose-their-build-recipe).
+cache.nixos.org has no builds of Spotify, Discord, Steam or VS Code. Unless you use another cache that does, the first launch downloads the vendor's files and builds the package on your machine. That needs the package's build recipe (its `.drv` file), which **garbage collection may delete and which is missing on a machine that got its system from another one**. The launch then fails. v0.5.0 [keeps the recipe](docs/options.md#packages-that-no-cache-has) of unfree apps in `packages`, v0.4.0 only with `keepDrv = true`. [How to recover](docs/limits.md#unfree-and-custom-packages-can-lose-their-build-recipe).
 
 ### Command-line tools
 
@@ -219,8 +219,8 @@ These examples pin the latest release. The import also downloads the nixpkgs rev
 
 let
   deferred-apps = import (fetchTarball {
-    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.4.0/deferred-apps-v0.4.0.tar.gz";
-    sha256 = "06wlf87wmylv84sj1f6zn82rmd8h4jhkw279x4nqjscsnkvmk8c5";
+    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.5.0/deferred-apps-v0.5.0.tar.gz";
+    sha256 = "11i3cjcpy4v9glki9xs9rwci7zv7ck9wpbcxkpnd0w998w79sqfb";
   });
 in {
   imports = [ deferred-apps.nixosModules.default ];
@@ -244,8 +244,8 @@ in {
 
 let
   deferred-apps = import (fetchTarball {
-    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.4.0/deferred-apps-v0.4.0.tar.gz";
-    sha256 = "06wlf87wmylv84sj1f6zn82rmd8h4jhkw279x4nqjscsnkvmk8c5";
+    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.5.0/deferred-apps-v0.5.0.tar.gz";
+    sha256 = "11i3cjcpy4v9glki9xs9rwci7zv7ck9wpbcxkpnd0w998w79sqfb";
   });
 in {
   imports = [ deferred-apps.homeManagerModules.default ];

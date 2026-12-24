@@ -81,7 +81,7 @@ let
       "full"
       "generic"
     ];
-    keepDrv = lib.types.bool;
+    keepDrv = lib.types.either lib.types.bool (lib.types.enum [ "unfree" ]);
     keepFor = duration;
     updates = lib.types.enum [
       "wait"
@@ -1014,21 +1014,24 @@ in
 
     keepDrv = lib.mkOption {
       type = downloadTypes.keepDrv;
-      default = false;
+      default = "unfree";
+      example = true;
       description = ''
         Keep what is needed to build the packages of `packages`, `cliPackages` and
-        `extraApps.<name>.package`, but not the packages themselves.
+        `extraApps.<name>.package`, but not the packages themselves: for all of
+        them (`true`), for none (`false`), or only for the unfree ones (`"unfree"`).
 
         Packages that are in no binary cache, such as Spotify, Discord and other
         unfree ones, are built on first launch. That needs their `.drv` files,
         which the garbage collector removes. Without them, such an app can only be
         started again after the next rebuild of your configuration.
 
-        This is off because of its size: 12 to 19 MiB for one app and about 20 MiB
-        for several, in thousands of small files that become part of every system
-        generation. To pay this only where it helps, set
-        `extraApps.<name>.keepDrv`. Apps that are configured by name do not need
-        it: they are evaluated on each launch.
+        This takes 12 to 19 MiB for one app and about 20 MiB for several, in
+        thousands of small files that become part of every system generation, and
+        are copied when you deploy to another computer. If a cache of yours has your
+        unfree packages, `false` saves that. Free packages that you changed are in no
+        cache either: set `extraApps.<name>.keepDrv = true` for them. Apps that are
+        configured by name do not need it: they are evaluated on each launch.
       '';
     };
 

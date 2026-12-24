@@ -111,6 +111,7 @@ let
         chmod +x "$1/bin/$name"
       done
       echo "$1" >> "$VALID"
+      touch -d @1 "$1"
     }
     export -f install_fake
 
@@ -199,9 +200,9 @@ let
     n=1
     for path in "''${paths[@]}"; do
       case "$path" in
-        *.drv) install_fake "$STORE/fake-out"; link "$STORE/fake-out" "" ;;
+        *.drv) install_fake "$STORE/fake-out"; touch -d @1 "$STORE/fake-out"; link "$STORE/fake-out" "" ;;
         *)
-          grep -qxF "$path" "$VALID" || install_fake "$path"
+          grep -qxF "$path" "$VALID" || { install_fake "$path"; touch -d @1 "$path"; }
           if [ "$n" = 1 ]; then link "$path" ""; else link "$path" "-$n"; fi
           n=$((n + 1))
           ;;
@@ -251,17 +252,20 @@ let
     done
     export PATH="$PWD/fakes:$PATH:${pkgs.util-linux}/bin"
 
-    # Copy the wrapper and point it at the fake store
+    # Copy the wrapper and point it at the fake store. Like everything in the Nix store,
+    # wrapper and packages are from second 1.
     useWrapper() {
       sed "s|/@store@|$STORE|g; s|/.flatpak-info|$PWD/flatpak-info|g; s|/sys/fs/selinux/enforce|$PWD/enforce|g" \
         "$1" > wrapper
       chmod +x wrapper
+      touch -d @1 wrapper
     }
 
     # Change after how many seconds a download is long
     long_after() {
       sed -i "s/^_deferred_LONG_DOWNLOAD=[0-9]* /_deferred_LONG_DOWNLOAD=$1 /" wrapper
       grep -q "^_deferred_LONG_DOWNLOAD=$1 " wrapper || fail "could not change the time"
+      touch -d @1 wrapper
     }
 
     # Run the wrapper; the exit status ends up in $status
@@ -591,6 +595,12 @@ let
       env "''${variables[@]}" ./wrapper 2> stderr || fail "second launch"
       expect_unchanged seen-by-app
       ! grep -q _deferred_ seen-by-app || fail "the app sees variables of the wrapper"
+      # The same without the short way of quick.sh
+      rm seen-by-app
+      touch wrapper
+      env "''${variables[@]}" ./wrapper 2> stderr || fail "third launch"
+      expect_unchanged seen-by-app
+      ! grep -q _deferred_ seen-by-app || fail "the app sees variables of the wrapper"
     '';
 
   # Checks that hold for both modes
@@ -647,6 +657,39 @@ let
       [ "$(downloads)" = 0 ] || fail "should not download again"
     '';
 
+  # A launch that starts the app right away does not get as far as running.sh, where this
+  # leaves a mark
+  mkQuickCheck =
+    name: args: script:
+    mkRuntimeCheck name (packageApp args) ''
+      # Usage: use_marked [<launcher>]
+      use_marked() {
+        [ $# = 0 ] || useWrapper "$1"
+        sed -i "s|^_deferred_DOWNLOAD_ID=|: > '$PWD/slow'; &|" wrapper
+        grep -q "/slow'; _def" wrapper || fail "could not change the wrapper"
+        touch -d @1 wrapper
+      }
+      use_marked
+      STAMP="$XDG_RUNTIME_DIR/deferred-apps/fake.valid"
+      # Usage: quick <what this is about>
+      quick() {
+        rm -f slow
+        launch "a b" "" c
+        launched "a b  c"
+        [ ! -e slow ] || fail "not quick: $1"
+        [ ! -s "$CALLS" ] && [ ! -s stderr ] || fail "did more than to start the app: $1"
+      }
+      not_quick() {
+        rm -f slow
+        launch "a b" "" c
+        launched "a b  c"
+        [ -e slow ] || fail "too quick: $1"
+      }
+
+      not_quick "the first launch"
+      ${script}
+    '';
+
   mkShellcheck =
     name: drv:
     pkgs.runCommand "check-${name}" { nativeBuildInputs = [ pkgs.shellcheck-minimal ]; } ''
@@ -677,6 +720,8 @@ in
         '')
         [
           "prelude.sh"
+          "directories.sh"
+          "quick.sh"
           "running.sh"
           "common.sh"
           "open.sh"
@@ -996,6 +1041,287 @@ in
     [ "$(downloads)" = 0 ] || fail "should not download"
     [ ! -s stderr ] || fail "should be quiet"
   '';
+
+  # ===========================================================================
+  # QUICK START
+  # ===========================================================================
+
+  # An app that is there starts before bash has read most of the launcher
+  wrapper-quick = mkQuickCheck "wrapper-quick" { } ''
+    quick "nothing to do"
+    # Through links, as from a profile
+    mkdir -p libexec bin
+    ln -s ../wrapper libexec/deferred-fake
+    ln -s ../libexec/deferred-fake bin/fake
+    rm -f slow
+    WAYLAND_DISPLAY=wayland-0 ./bin/fake > stdout < /dev/null
+    WAYLAND_DISPLAY=wayland-0 ./libexec/deferred-fake >> stdout < /dev/null
+    [ "$(grep -c "^launched: $" stdout)" = 2 ] && [ ! -e slow ] || fail "not quick: links"
+
+    # Nix has to look again at another directory, even if it has the same time
+    mv "$STORE/fake-out" "$STORE/moved"
+    cp -a "$STORE/moved" "$STORE/fake-out"
+    not_quick "another directory"
+    called "--check-validity" || fail "did not ask Nix about another directory"
+    quick "Nix knows the other directory"
+    mv "$STORE/fake-out" "$STORE/moved-2"
+    cp -a "$STORE/moved" "$STORE/fake-out"
+    : > "$VALID"
+    not_quick "another directory that is not valid"
+    [ "$(downloads)" = 1 ] || fail "started an app that is not valid"
+    quick "downloaded again"
+
+    # The same directory, changed
+    touch "$STORE/fake-out"
+    not_quick "another time"
+    called "--check-validity" || fail "did not ask Nix about another time"
+    touch -d @1 "$STORE/fake-out"
+    not_quick "the first time again"
+    quick "asked again"
+    # A launcher that is not from the store
+    touch wrapper
+    not_quick "the time of the launcher"
+    touch -d @1 wrapper
+
+    # Without a session, or with one from before
+    rm "$STAMP"
+    not_quick "no stamp"
+    session="$XDG_RUNTIME_DIR"
+    unset XDG_RUNTIME_DIR
+    not_quick "no session"
+    XDG_RUNTIME_DIR=/no/such/directory not_quick "no such session"
+    export XDG_RUNTIME_DIR="$session"
+    home="$HOME"
+    unset HOME
+    not_quick "no home"
+    export HOME="$home"
+    quick "a session and a home"
+    chmod 000 "$STAMP"
+    not_quick "a stamp that cannot be read"
+    chmod 600 "$STAMP"
+    quick "a stamp that can be read"
+  '';
+
+  # What the stamp says can only be right or wrong. It names nothing that is started.
+  wrapper-quick-stamp = mkQuickCheck "wrapper-quick-stamp" { } ''
+    cp "$STAMP" good
+    inode=$(stat -c %i "$STORE/fake-out")
+    [ "$(cat good)" = "$STORE/fake-out $inode 1" ] || fail "this test does not know the stamp"
+    install_fake "$STORE/evil"
+    sed -i 's/launched/evil/' "$STORE/evil/bin/fake"
+    evil_inode=$(stat -c %i "$STORE/evil")
+    for stamp in "" "$STORE/evil $evil_inode 1" "$STORE/fake-out $evil_inode 1" "$STORE/fake-out" \
+      "$STORE/fake-out $inode" "$STORE/fake-out $inode 2" "$STORE/fake-out * 1" "* $inode 1" \
+      "$STORE/fake-out $inode 1 " " $STORE/fake-out $inode 1" "$STORE/fake-out $inode 1"$'\n' \
+      "$STORE/fake-out $inode 1"$'\n'"$STORE/evil $evil_inode 1" "$STORE/fake-out a[\$(touch pwned)] 1" \
+      "\$(touch pwned)" '`touch pwned`' "-e" "[" "$STORE/fake-out ''${inode}0 1" "$STORE/fake-out ''${inode%?} 1"; do
+      printf '%s\n' "$stamp" > "$STAMP"
+      not_quick "stamp: $stamp"
+      quick "after the stamp: $stamp"
+    done
+    [ ! -e pwned ] || fail "the stamp was executed"
+    printf '%s' "$(cat good)" > "$STAMP"
+    not_quick "a stamp that is not complete"
+    rm "$STAMP"
+    mkdir "$STAMP"
+    not_quick "a directory"
+    rmdir "$STAMP"
+    ln -s /dev/zero "$STAMP"
+    rm -f slow
+    # The rest of the launcher would read it forever
+    timeout 2 ./wrapper > stdout 2> stderr || true
+    [ -e slow ] || fail "a device"
+  '';
+
+  # Something else has to be done first
+  wrapper-quick-not = mkQuickCheck "wrapper-quick-not" { } ''
+    # Somebody downloads the app or has just done so
+    DOWNLOAD="$XDG_RUNTIME_DIR/deferred-apps/fake.download"
+    echo "1 1 open" > "$DOWNLOAD"
+    not_quick "a download"
+    rm "$DOWNLOAD"
+    quick "no download"
+
+    # The first line of the log
+    mkdir -p "$LOGS"
+    log="$LOGS/fake.log"
+    for result in "failed other" stopped unfinished; do
+      printf 'Result: %-40s\n' "$result" > "$log"
+      not_quick "the last result is: $result"
+      grep -q "^Result: started " "$log" || fail "did not change the result: $result"
+      quick "the last result is a start"
+    done
+    : > "$log"
+    not_quick "an empty log"
+    echo "old log" > "$log"
+    not_quick "an old log"
+    [ "$(cat "$log")" = "old log" ] || fail "changed an old log"
+    rm "$log"
+    quick "no log"
+
+    # Roots of a launch that was killed, from when the app had gcRoot
+    mkdir -p "$ROOTS/.download-fake-abcdef" "$ROOTS/.download-fake-2-abcdef"
+    not_quick "temporary roots"
+    [ ! -e "$ROOTS/.download-fake-abcdef" ] || fail "left the temporary roots"
+    quick "temporary roots of another app"
+
+    # The app is gone
+    uninstall
+    not_quick "no package"
+    [ "$(downloads)" = 1 ] || fail "should download"
+    quick "the package is back"
+    mv "$STORE/fake-out/bin/fake" "$STORE/fake-out/bin/other"
+    rm -f slow
+    launch
+    [ -e slow ] && [ "$status" = 1 ] || fail "started an app without its program"
+    grep -q "'exe' option" stderr || fail "wrong advice"
+  '';
+
+  # The app is there, but this system cannot start it. The message is the same as
+  # without the short way.
+  wrapper-quick-failure = mkQuickCheck "wrapper-quick-failure" { } ''
+    quick "nothing to do"
+    program="$STORE/fake-out/bin/fake"
+    cp "$program" program
+    refused() {
+      chmod +x "$program"
+      for way in quick slow; do
+        rm -rf "$LOGS"
+        [ "$way" = quick ] || touch wrapper
+        launch "a b"
+        touch -d @1 wrapper
+        echo "exit status $status" >> stderr
+        # The line in the launcher, and the time in the log
+        sed 's/line [0-9]*:/line:/' stderr > "stderr-$way"
+        cat "$CALLS" > "calls-$way"
+        sed 2d "$LOGS/fake.log" > "log-$way"
+      done
+      [ "$status" -gt 1 ] || fail "exit status $status"
+      [ "$(grep -c "^./wrapper: " stderr-quick)" = 1 ] || fail "should have one message of bash"
+      diff stderr-quick stderr-slow || fail "other messages"
+      diff calls-quick calls-slow || fail "other notifications"
+      diff log-quick log-slow || fail "another log"
+      grep -q "^Result: failed $1 " log-quick || fail "wrong result"
+    }
+    printf '#!/no/such/interpreter\n' > "$program"
+    refused missing-file
+    printf '\177ELF\0\0\0\0' > "$program"
+    refused not-startable
+
+    # After the failure, another launch works and says so
+    cat program > "$program"
+    not_quick "the last start failed"
+    quick "it works again"
+
+    # The package goes away while the quick way fails
+    printf '#!/no/such/interpreter\n' > "$program"
+    sed -i "s|: > '$PWD/slow'|&; rm -rf '$STORE/fake-out'; : > '$VALID'|" wrapper
+    touch -d @1 wrapper
+    not_quick "the package is gone"
+    [ "$(downloads)" = 1 ] || fail "should download"
+  '';
+
+  # The app gets the same from both ways
+  wrapper-quick-same = mkQuickCheck "wrapper-quick-same" { } ''
+    cat > "$STORE/fake-out/bin/fake" <<APP
+    #!$BASH
+    {
+      printf '<%s>' "\$0" "\$@"
+      echo
+      env -0 | sort -z | tr '\0' '\n'
+      pwd; umask; ulimit -a; ulimit -aH
+      grep -E "^(Sig|Shd)(Blk|Ign|Cgt|Pnd)|^NoNewPrivs|^Groups" /proc/\$\$/status
+      # 255 is this script
+      for fd in /proc/\$\$/fd/*; do echo "\''${fd##*/}"; done
+      cat /proc/\$\$/comm; tr '\0' '\n' < /proc/\$\$/cmdline
+      cat
+    } > seen
+    exit 7
+    APP
+    see() {
+      rm -f slow seen
+      status=0
+      printf 'one\ntwo' | (
+        trap "" INT USR1
+        umask 027
+        ulimit -n 200
+        exec env "XDG_ACTIVATION_TOKEN=token" DESKTOP_STARTUP_ID=id LD_LIBRARY_PATH=/lib LD_PRELOAD= \
+          "IFS=x" "lines=two"$'\n'"lines" "dotted.name=x" present=x known=x info=x stamp=x file=x fd=x line=x link=x \
+          ./wrapper "a  b" "" "*" '$HOME' $'new\nline' -- -x 7< wrapper
+      ) > stdout 2> stderr || status=$?
+      [ "$status" = 7 ] || fail "exit status $status"
+      [ ! -s stdout ] && [ ! -s stderr ] || fail "should be quiet"
+      mv seen "$1"
+    }
+    see seen-quick
+    [ ! -e slow ] || fail "not quick"
+    touch wrapper
+    see seen-slow
+    [ -e slow ] || fail "too quick"
+    diff seen-quick seen-slow || fail "the app sees a difference"
+    grep -qx "present=x" seen-quick && grep -qx two seen-quick || fail "this test sees nothing"
+  '';
+
+  # Variables of the user cannot make it quick, wrong, or change what is started
+  wrapper-quick-environment = mkQuickCheck "wrapper-quick-environment" { } ''
+    grep -oE '_deferred_[A-Za-z0-9_]+' wrapper | sort -u > names
+    [ "$(wc -l < names)" -gt 50 ] || fail "found too few names"
+    for value in "" 0 1 wait /evil; do
+      mapfile -t variables < <(sed "s|\$|=$value|" names)
+      rm -f slow
+      env "''${variables[@]}" ./wrapper > stdout 2> stderr || fail "with $value"
+      [ "$(cat stdout)" = "launched: " ] && [ ! -s stderr ] && [ ! -e slow ] || fail "with $value"
+      # There is something to do
+      cp "$STAMP" stamp
+      echo other > "$STAMP"
+      env "''${variables[@]}" ./wrapper > stdout 2> stderr || fail "with $value"
+      [ "$(cat stdout)" = "launched: " ] && [ -e slow ] || fail "too quick with $value"
+      cmp stamp "$STAMP" || fail "did not ask Nix with $value"
+    done
+  '';
+
+  # Options that need more than a start, and those that do not
+  wrapper-quick-root = mkQuickCheck "wrapper-quick-root" { gcRoot = true; } ''
+    quick "the root is there"
+    rm "$ROOTS/fake"
+    not_quick "no root"
+    [ "$(readlink "$ROOTS/fake")" = "$STORE/fake-out" ] || fail "did not add the root"
+    quick "a new root"
+    mkdir "$STORE/fake-old"
+    ln -sfn "$STORE/fake-old" "$ROOTS/fake"
+    not_quick "the root of another version"
+    [ "$(readlink "$ROOTS/fake")" = "$STORE/fake-out" ] || fail "did not change the root"
+    # Not a link, so it is no root
+    rm "$ROOTS/fake"
+    mkdir "$ROOTS/fake"
+    not_quick "a directory instead of a root"
+    HOME="" not_quick "no place for a root"
+  '';
+  wrapper-quick-options =
+    let
+      app = args: "${packageApp args}/libexec/deferred-fake";
+    in
+    mkQuickCheck "wrapper-quick-options" { } ''
+      quick "no options"
+      use_marked ${app { keepFor = "60d"; }}
+      not_quick "keepFor, first launch"
+      touch --no-dereference -d 2020-01-01 "$ROOTS/fake"
+      not_quick "keepFor"
+      [ "$(date -r "$ROOTS/fake" +%Y)" ] && [ "$(stat -c %Y "$ROOTS/fake")" -gt 1700000000 ] ||
+        fail "did not renew the root"
+      use_marked ${app { updates = "background"; }}
+      not_quick "updates, first launch"
+      not_quick "updates"
+      [ -s "$HOME/.local/state/deferred-apps/updates/fake" ] || fail "did not remember the version"
+      use_marked ${app { archiveDir = "/var/lib/deferred-apps/archive"; }}
+      quick "keepCompressed"
+      use_marked ${app { openAfterDownload = "ask"; }}
+      quick "openAfterDownload"
+      mkfifo "$XDG_RUNTIME_DIR/deferred-apps/fake.question"
+      not_quick "a question of another launch"
+      [ ! -e "$XDG_RUNTIME_DIR/deferred-apps/fake.question" ] || fail "did not withdraw the question"
+      quick "the question is gone"
+    '';
 
   # What the app reads from its standard input must still be there, in every way
   # to get to the app
