@@ -8,17 +8,11 @@
       <property name="monitorVirtual-1" type="empty">
         <property name="workspace0" type="empty">
           <property name="image-style" type="int" value="0"/>
-          <property name="color-style" type="int" value="1"/>
+          <property name="color-style" type="int" value="0"/>
           <property name="rgba1" type="array">
-            <value type="double" value="0.16"/>
-            <value type="double" value="0.25"/>
+            <value type="double" value="0.114"/>
             <value type="double" value="0.42"/>
-            <value type="double" value="1"/>
-          </property>
-          <property name="rgba2" type="array">
-            <value type="double" value="0.30"/>
-            <value type="double" value="0.52"/>
-            <value type="double" value="0.70"/>
+            <value type="double" value="0.388"/>
             <value type="double" value="1"/>
           </property>
         </property>
