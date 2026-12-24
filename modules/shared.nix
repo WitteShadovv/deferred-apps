@@ -984,7 +984,7 @@ in
       default = null;
       example = lib.literalExpression ''
         # Not while the laptop runs on battery
-        "! grep -qx Discharging /sys/class/power_supply/*/status"
+        "! grep -qsx Discharging /sys/class/power_supply/BAT*/status"
       '';
       description = ''
         Shell command that decides if an app may be downloaded. The launch stops

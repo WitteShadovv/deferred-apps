@@ -201,7 +201,7 @@ programs.deferredApps = {
   confirmDownload = "metered";
   minFreeSpaceMb = 2048;
   # Not while the laptop runs on battery
-  preDownloadCheck = "! grep -qx Discharging /sys/class/power_supply/*/status";
+  preDownloadCheck = "! grep -qsx Discharging /sys/class/power_supply/BAT*/status";
 
   extraApps.blender.offline = true;  # never download this one on launch
 };
