@@ -1286,6 +1286,15 @@ in
     expect 1
     grep -q "^error *manifests: .*bad.json: not valid JSON" stdout || fail "manifest"
 
+    # A launcher that downloads has a directory there
+    : > "$VALID"
+    rm -r "$ROOTS"
+    mkdir -p "$ROOTS/.download-alpha-aB3xYz" "$ROOTS/.download-alpha"
+    ln -s "$HOME" "$ROOTS/.download-beta-aB3xYz"
+    run doctor
+    [ "$(grep -c "not made by Deferred Apps" stdout)" = 2 ] || fail "strange files"
+    ! grep -q "download-alpha-aB3xYz" stdout || fail "does not know the directory of a download"
+
     # Without Nix
     rm fakes/nix fakes/nix-store
     run doctor

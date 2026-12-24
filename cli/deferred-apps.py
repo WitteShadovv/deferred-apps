@@ -69,6 +69,8 @@ STORE_PATH_RE = re.compile(
 )
 COPY_RE = re.compile(r"(/[A-Za-z0-9_][A-Za-z0-9._-]*)+/ready/[A-Za-z0-9+._?=-]+")
 UPDATE_ROOT = ".update-"
+# A directory of a launcher while it downloads, see make_temp_roots in wrappers/common.sh
+DOWNLOAD_ROOTS_RE = re.compile(r"\.download-.+-[A-Za-z0-9]{6}")
 FOLDER_NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
 FOLDER_PARENT_RE = re.compile(r"(/[A-Za-z0-9_][A-Za-z0-9._-]*)+")
 ATTR_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_'+-]*(\.[A-Za-z0-9_][A-Za-z0-9_'+-]*)*")
@@ -653,8 +655,11 @@ def scan_roots():
     try:
         for name in sorted(os.listdir(fd)):
             try:
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                if stat.S_ISDIR(info.st_mode) and DOWNLOAD_ROOTS_RE.fullmatch(name):
+                    continue
                 target = os.readlink(name, dir_fd=fd)
-                date = os.stat(name, dir_fd=fd, follow_symlinks=False).st_mtime
+                date = info.st_mtime
             except OSError:
                 target = ""
             app_name = name.removeprefix(UPDATE_ROOT)
