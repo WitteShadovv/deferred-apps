@@ -180,7 +180,7 @@ announce_old_version() {
     _deferred_UPDATE_READY="The update of {app} is ready"
     _deferred_OLD="the old version"
   fi
-  _deferred_ANNOUNCED="$_deferred_UPDATE $1"
+  _deferred_ANNOUNCED="$(escape_text "$_deferred_UPDATE") $1"
   # Normal urgency: GNOME shows no popup for low
   notify normal "$_deferred_OPENED" "$_deferred_ANNOUNCED"
   # Sending it turns notifications off if nobody listens
@@ -273,7 +273,7 @@ download_update() {
   # Until the end, the notification says that this is the old version
   _deferred_NOTIFICATION_TITLE="$_deferred_OPENED"
   _deferred_NOTIFICATION_BODY="$_deferred_ANNOUNCED"
-  _deferred_STILL_USED="$_deferred_OLD"
+  _deferred_STILL_USED=$(escape_text "$_deferred_OLD")
   # Add the size while the first notification is still on the screen. After that,
   # change it rarely and quietly.
   _deferred_SIZE_URGENCY=normal
