@@ -24,7 +24,9 @@ look_up_size() {
 # What to do about a package that is in no binary cache
 cache_advice() {
   echo "This happens with packages from overlays, modified, unfree and private packages.
-Solutions:
+To start it now, build it in your configuration:
+https://github.com/WitteShadovv/deferred-apps/blob/main/docs/limits.md#unfree-and-custom-packages-can-lose-their-build-recipe
+To avoid this from the next rebuild on:
   1. Set 'keepDrv = true' for this app, so that it can be built when needed
   2. Use the 'apps' option instead of 'packages' for this package
   3. Set up your own binary cache"
