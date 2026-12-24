@@ -199,8 +199,8 @@ Nix refuses the package because it is marked as broken, insecure or unfree.
   refreshes it.
 - Nix reports download sizes rounded. For an app that `must be built`, the build
   can download more than shown, such as an installer of the vendor.
-- `fetch` always downloads. The options `offline`, `preDownloadCheck`,
-  `confirmDownload` and `minFreeSpaceMb` are only about launches.
+- `fetch` always downloads. The options `confirmDownload` and `minFreeSpaceMb`
+  are only about launches.
 - An app fetched without `gcRoot = true` or `keepFor` is only there until the next garbage
   collection.
 - Launchers from v0.3.0 and older have no manifest and are not seen: `status` then

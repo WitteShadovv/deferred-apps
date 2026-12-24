@@ -241,6 +241,12 @@ let
       chmod +x wrapper
     }
 
+    # Change after how many seconds a download is long
+    long_after() {
+      sed -i "s/^_deferred_LONG_DOWNLOAD=[0-9]* /_deferred_LONG_DOWNLOAD=$1 /" wrapper
+      grep -q "^_deferred_LONG_DOWNLOAD=$1 " wrapper || fail "could not change the time"
+    }
+
     # Run the wrapper; the exit status ends up in $status
     launch() {
       status=0
@@ -316,7 +322,6 @@ let
       use_new() { useWrapper ${app new}/libexec/deferred-fake; }
       use_newer() { useWrapper ${app newer}/libexec/deferred-fake; }
 
-      touch allowed
       launch
       started fake-out
       use_new
@@ -327,73 +332,66 @@ let
   # notification server on a D-Bus of its own. Each download takes more than a second.
   mkQuestionCheck =
     name: args: script:
-    mkRuntimeCheck name
-      (packageApp (
-        {
-          openAfterDownload = "ask";
-          openAfterDownloadThreshold = 0;
-        }
-        // args
-      ))
-      ''
-        rm fakes/notify-send
-        export PATH="$PATH:${pkgs.libnotify}/bin:${pkgs.dbus}/bin" NOTIFICATIONS="$PWD/notifications"
-        PIPE="$XDG_RUNTIME_DIR/deferred-apps/fake.question"
-        LOCK="$XDG_RUNTIME_DIR/deferred-apps/fake.lock"
-        export FAKE_SLEEP=1.2
-        # Usage: start_server [<variable>=<value>...]
-        start_server() {
-          : > "$NOTIFICATIONS"
-          DBUS_SESSION_BUS_ADDRESS=$(dbus-daemon --config-file=${pkgs.dbus}/share/dbus-1/session.conf \
-            --fork --print-address)
-          export DBUS_SESSION_BUS_ADDRESS
-          env "$@" ${notificationServer} ${./notification-server.py} 2> server-errors &
-          server=$!
-          eventually grep -qx ready "$NOTIFICATIONS"
-        }
-        eventually() {
-          for ((try = 0; try < 200; try++)); do
-            "$@" && return
-            sleep 0.05
-          done
-          cat server-errors "$NOTIFICATIONS" || true
-          fail "waited too long for: $*"
-        }
-        # Usage: user Click|Dismiss <id> [<action>]
-        user() {
-          dbus-send --session --print-reply --dest=org.freedesktop.Notifications \
-            /org/freedesktop/Notifications "org.freedesktop.Notifications.$1" \
-            "uint32:$2" ''${3:+string:"$3"} > /dev/null
-        }
-        # Start in the background, as from the desktop
-        click() {
-          : > stdout
-          ./wrapper "$@" > stdout 2> stderr < /dev/null &
-          launcher=$!
-        }
-        # Result: the ID of the question in $id
-        question() {
-          eventually grep -q "actions=default" "$NOTIFICATIONS"
-          id=$(sed -n 's/^notify \([0-9]*\) .*actions=default.*/\1/p' "$NOTIFICATIONS" | tail -n 1)
-        }
-        questions() { grep -c "actions=default" "$NOTIFICATIONS" || true; }
-        # No question is left on the screen. notify-send can close one twice: after
-        # the click, and when the launcher stops it.
-        all_closed() {
-          local shown
-          for shown in $(sed -n 's/^notify \([0-9]*\) .*actions=default.*/\1/p' "$NOTIFICATIONS"); do
-            grep -qx "close $shown" "$NOTIFICATIONS" || return 1
-          done
-        }
-        ended() { status=0; wait "$launcher" || status=$?; }
-        nothing_left() {
-          [ ! -e "$PIPE" ] || fail "left the pipe behind"
-          eventually no_notify_send
-        }
-        no_notify_send() { ! grep -qz notify-send /proc/[0-9]*/cmdline 2>/dev/null; }
+    mkRuntimeCheck name (packageApp ({ openAfterDownload = "ask"; } // args)) ''
+      long_after 0
+      rm fakes/notify-send
+      export PATH="$PATH:${pkgs.libnotify}/bin:${pkgs.dbus}/bin" NOTIFICATIONS="$PWD/notifications"
+      PIPE="$XDG_RUNTIME_DIR/deferred-apps/fake.question"
+      LOCK="$XDG_RUNTIME_DIR/deferred-apps/fake.lock"
+      export FAKE_SLEEP=1.2
+      # Usage: start_server [<variable>=<value>...]
+      start_server() {
+        : > "$NOTIFICATIONS"
+        DBUS_SESSION_BUS_ADDRESS=$(dbus-daemon --config-file=${pkgs.dbus}/share/dbus-1/session.conf \
+          --fork --print-address)
+        export DBUS_SESSION_BUS_ADDRESS
+        env "$@" ${notificationServer} ${./notification-server.py} 2> server-errors &
+        server=$!
+        eventually grep -qx ready "$NOTIFICATIONS"
+      }
+      eventually() {
+        for ((try = 0; try < 200; try++)); do
+          "$@" && return
+          sleep 0.05
+        done
+        cat server-errors "$NOTIFICATIONS" || true
+        fail "waited too long for: $*"
+      }
+      # Usage: user Click|Dismiss <id> [<action>]
+      user() {
+        dbus-send --session --print-reply --dest=org.freedesktop.Notifications \
+          /org/freedesktop/Notifications "org.freedesktop.Notifications.$1" \
+          "uint32:$2" ''${3:+string:"$3"} > /dev/null
+      }
+      # Start in the background, as from the desktop
+      click() {
+        : > stdout
+        ./wrapper "$@" > stdout 2> stderr < /dev/null &
+        launcher=$!
+      }
+      # Result: the ID of the question in $id
+      question() {
+        eventually grep -q "actions=default" "$NOTIFICATIONS"
+        id=$(sed -n 's/^notify \([0-9]*\) .*actions=default.*/\1/p' "$NOTIFICATIONS" | tail -n 1)
+      }
+      questions() { grep -c "actions=default" "$NOTIFICATIONS" || true; }
+      # No question is left on the screen. notify-send can close one twice: after
+      # the click, and when the launcher stops it.
+      all_closed() {
+        local shown
+        for shown in $(sed -n 's/^notify \([0-9]*\) .*actions=default.*/\1/p' "$NOTIFICATIONS"); do
+          grep -qx "close $shown" "$NOTIFICATIONS" || return 1
+        done
+      }
+      ended() { status=0; wait "$launcher" || status=$?; }
+      nothing_left() {
+        [ ! -e "$PIPE" ] || fail "left the pipe behind"
+        eventually no_notify_send
+      }
+      no_notify_send() { ! grep -qz notify-send /proc/[0-9]*/cmdline 2>/dev/null; }
 
-        ${script}
-      '';
+      ${script}
+    '';
 
   notificationServer = lib.getExe (pkgs.python3.withPackages (python: [ python.dbus-next ]));
 
@@ -405,9 +403,9 @@ let
       ${script}
     '';
 
-  # The app and the check before downloads see the environment of the user. The
-  # shell passes a variable on if its name is exported already, so the names in
-  # the wrapper must not be names that a user could have exported.
+  # The app sees the environment of the user. The shell passes a variable on if its
+  # name is exported already, so the names in the wrapper must not be names that a
+  # user could have exported.
   mkEnvironmentCheck =
     name: drv:
     mkRuntimeCheck name drv ''
@@ -431,16 +429,14 @@ let
       mapfile -t variables < expected
       expect_unchanged() {
         sort "$1" > sorted
-        changed=$(grep -vE '^DEFERRED_APP_(NAME|PATH)=' expected | comm -23 - sorted)
+        changed=$(comm -23 expected sorted)
         [ -z "$changed" ] || fail "$1 lacks: $changed"
       }
 
       env "''${variables[@]}" ./wrapper 2> stderr || fail "first launch"
-      expect_unchanged seen-by-check
       expect_unchanged seen-by-app
-      rm seen-by-*
+      rm seen-by-app
       env "''${variables[@]}" ./wrapper 2> stderr || fail "second launch"
-      [ ! -e seen-by-check ] || fail "second launch downloaded something"
       expect_unchanged seen-by-app
       ! grep -q _deferred_ seen-by-app || fail "the app sees variables of the wrapper"
     '';
@@ -492,7 +488,6 @@ let
       export -f install_fake
 
       launch_with_input # downloads
-      [ -e check-input ] && [ ! -s check-input ] || fail "the check read the input"
       [ "$(downloads)" = 1 ] || fail "should download"
       launch_with_input # is there already
       rm -rf "$XDG_RUNTIME_DIR"/* "$ROOTS"
@@ -524,12 +519,12 @@ in
     mkRuntimeCheck "wrapper-values-are-literal"
       (packageApp {
         icon = "/icons/$(touch pwned-icon).png";
-        notificationTitle = ''"{app}" costs $5 `touch pwned` \ $(touch pwned)'';
+        desktopName = ''"Fake" costs $5 `touch pwned` \ $(touch pwned)'';
       })
       ''
         launch
         launched ""
-        called '"Fake" costs $5 `touch pwned` \ $(touch pwned)' || fail "title was changed"
+        called 'Starting "Fake" costs $5 `touch pwned` \ $(touch pwned)...' || fail "name was changed"
         called '/icons/$(touch pwned-icon).png' || fail "icon was changed"
         [ ! -e pwned ] && [ ! -e pwned-icon ] || fail "option value was executed"
       '';
@@ -590,7 +585,6 @@ in
     mkQuestionCheck "wrapper-display-name"
       {
         desktopName = "Größe &amp; <b>\"Fake\"</b>\n\\n\\t $HOME `id`";
-        notificationBody = "<i>{app}</i>\\n2nd line";
         confirmDownload = "ask";
       }
       ''
@@ -615,7 +609,7 @@ in
         launched ""
         grep -qxF -- "--text=Download $(cat name-in-dialog) (8.1 MiB)?" dialog || fail "zenity: $(cat dialog)"
         ! grep -qx -- --no-markup dialog || fail "zenity would show the markup"
-        grep -qF " Starting $(cat name)... | <i>$(cat name-in-text)</i> 2nd line" "$NOTIFICATIONS" || fail "wrong name: $(cat "$NOTIFICATIONS")"
+        grep -qF " Starting $(cat name)... | Downloading application" "$NOTIFICATIONS" || fail "wrong name: $(cat "$NOTIFICATIONS")"
         grep -qF " $(cat name) is ready |" "$NOTIFICATIONS" || fail "wrong question: $(cat "$NOTIFICATIONS")"
         # What the user has to type or to look for
         grep -q "Downloading fake: 8.1 MiB" stderr && [ -s "$LOGS/fake.log" ] || fail "should keep the technical name"
@@ -640,7 +634,6 @@ in
       (packageApp {
         desktopName = "Secret";
         notificationDetail = "generic";
-        notificationBody = "{app}";
         confirmDownload = "ask";
       })
       ''
@@ -825,11 +818,9 @@ in
   # to get to the app
   wrapper-stdin-package = mkStdinCheck "wrapper-stdin-package" (packageApp {
     gcRoot = true;
-    preDownloadCheck = "cat > check-input";
   });
   wrapper-stdin-pname = mkStdinCheck "wrapper-stdin-pname" (pnameApp {
     gcRoot = true;
-    preDownloadCheck = "cat > check-input";
   });
 
   # Two launches at once: one download, both start the app
@@ -846,17 +837,18 @@ in
     grep -q "Waiting for another launch" stderr1 stderr2 || fail "should say why it waits"
   '';
 
-  # Something that a check leaves running must not keep the app locked
-  wrapper-lock-check =
-    mkRuntimeCheck "wrapper-lock-check"
-      (packageApp { preDownloadCheck = "sleep 20 >/dev/null 2>&1 & [ -e allowed ]"; })
+  # Something that a dialog leaves running must not keep the app locked
+  wrapper-lock-dialog =
+    mkRuntimeCheck "wrapper-lock-dialog" (packageApp { confirmDownload = "ask"; })
       ''
+        printf '#!%s\nsleep 20 >/dev/null 2>&1 &\n[ -e allowed ]\n' "$BASH" > fakes/zenity
+        chmod +x fakes/zenity
         launch
         [ "$status" = 1 ] || fail "should exit with 1, got $status"
         touch allowed
         launch
         launched ""
-        ! grep -q "Waiting for another launch" stderr || fail "the check holds the lock"
+        ! grep -q "Waiting for another launch" stderr || fail "the dialog holds the lock"
       '';
 
   # The app must not hold the lock, or a second launch would wait for its end
@@ -1157,27 +1149,6 @@ in
     called "Old version opened: Fake 1.0 The update to 2.0 is not downloaded: offline mode is on." || fail "should say why"
     ! called "is ready" || fail "nothing is ready"
   '';
-
-  wrapper-update-pre-download-check =
-    mkUpdateCheck "wrapper-update-pre-download-check"
-      {
-        preDownloadCheck = ''echo "check $DEFERRED_APP_PATH" >> "$CALLS"; [ -e allowed ]'';
-      }
-      ''
-        rm allowed
-        launch
-        started fake-out
-        settle
-        [ "$(downloads)" = 0 ] || fail "should not download"
-        called "The update to 2.0 is not downloaded: the preDownloadCheck does not allow it now." || fail "should say why"
-        touch allowed
-        launch
-        started fake-out
-        settle
-        [ "$(count "check $NEW")" = 1 ] || fail "should check once"
-        launch
-        started fake-new
-      '';
 
   # Asked first, so there is nothing to do in the background
   wrapper-update-confirm = mkUpdateCheck "wrapper-update-confirm" { } ''
@@ -1605,10 +1576,10 @@ in
     wait "$hidden" || fail "exit status $?"
     : > "$NOTIFICATIONS"
     uninstall
-    sed -i 's/THRESHOLD="0"/THRESHOLD="45"/' wrapper
+    long_after 45
     opens
     [ "$(questions)" = 0 ] || fail "asked in a terminal, or after a short download"
-    sed -i 's/THRESHOLD="45"/THRESHOLD="0"/' wrapper
+    long_after 0
 
     # An old notify-send
     uninstall
@@ -1631,12 +1602,9 @@ in
 
   # The time that the user needs to agree to the download does not count
   wrapper-question-confirm =
-    mkQuestionCheck "wrapper-question-confirm"
-      {
-        confirmDownload = "ask";
-        openAfterDownloadThreshold = 2;
-      }
+    mkQuestionCheck "wrapper-question-confirm" { confirmDownload = "ask"; }
       ''
+        long_after 2
         printf '#!%s\nsleep "$THINKING"\n' "$BASH" > fakes/zenity
         chmod +x fakes/zenity
         start_server
@@ -1667,12 +1635,9 @@ in
       '';
 
   wrapper-question-pname =
-    mkRuntimeCheck "wrapper-question-pname"
-      (pnameApp {
-        openAfterDownload = "ask";
-        openAfterDownloadThreshold = 0;
-      })
+    mkRuntimeCheck "wrapper-question-pname" (pnameApp { openAfterDownload = "ask"; })
       ''
+        long_after 0
         # The user presses the button at once
         cat > fakes/notify-send <<'FAKE'
         #!${pkgs.runtimeShell}
@@ -1699,20 +1664,13 @@ in
       '';
 
   # An old version starts at once. The update behind it never opens a window.
-  wrapper-question-update =
-    mkUpdateCheck "wrapper-question-update"
-      {
-        openAfterDownload = "ask";
-        # Not for the first launch, which waits for its download
-        openAfterDownloadThreshold = 60;
-      }
-      ''
-        sed -i 's/THRESHOLD="60"/THRESHOLD="0"/' wrapper
-        FAKE_SLEEP=1.2 launch
-        started fake-out
-        settle
-        ! called --action || fail "asked for an app that is open"
-      '';
+  wrapper-question-update = mkUpdateCheck "wrapper-question-update" { openAfterDownload = "ask"; } ''
+    long_after 0
+    FAKE_SLEEP=1.2 launch
+    started fake-out
+    settle
+    ! called --action || fail "asked for an app that is open"
+  '';
 
   # ===========================================================================
   # PROTECTION FOR A TIME
@@ -1783,32 +1741,24 @@ in
     openAfterDownload = "ask";
     gcRoot = true;
     minFreeSpaceMb = 1;
-    preDownloadCheck = "env > seen-by-check";
   });
   wrapper-environment-pname = mkEnvironmentCheck "wrapper-environment-pname" (pnameApp {
     gcRoot = true;
     minFreeSpaceMb = 1;
-    preDownloadCheck = "env > seen-by-check";
   });
 
-  wrapper-environment-update =
-    mkUpdateCheck "wrapper-environment-update"
-      { preDownloadCheck = "[ ! -e log-check ] || env > seen-by-check"; }
-      ''
-        printf '#!%s\nenv > seen-by-app\n' "$BASH" > "$OLD/bin/fake"
-        touch log-check
-        grep -oE '[A-Za-z_][A-Za-z0-9_]*' wrapper | sort -u | grep -vxE \
-          '_|_deferred_.*|PATH|HOME|XDG_.*|TERM|LC_ALL|IFS|SECONDS|BASH.*|DEFERRED_APPS_OFFLINE|DEFERRED_APP_.*' |
-          sed 's/.*/&=of the user: &/' > expected
-        mapfile -t variables < expected
-        env "''${variables[@]}" ./wrapper 2> stderr || fail "launch"
-        settle
-        for file in seen-by-check seen-by-app; do
-          changed=$(sort "$file" | comm -23 <(sort expected) -)
-          [ -z "$changed" ] || fail "$file lacks: $changed"
-          ! grep -q _deferred_ "$file" || fail "$file has variables of the wrapper"
-        done
-      '';
+  wrapper-environment-update = mkUpdateCheck "wrapper-environment-update" { } ''
+    printf '#!%s\nenv > seen-by-app\n' "$BASH" > "$OLD/bin/fake"
+    grep -oE '[A-Za-z_][A-Za-z0-9_]*' wrapper | sort -u | grep -vxE \
+      '_|_deferred_.*|PATH|HOME|XDG_.*|TERM|LC_ALL|IFS|SECONDS|BASH.*|DEFERRED_APPS_OFFLINE' |
+      sed 's/.*/&=of the user: &/' > expected
+    mapfile -t variables < expected
+    env "''${variables[@]}" ./wrapper 2> stderr || fail "launch"
+    settle
+    changed=$(sort seen-by-app | comm -23 <(sort expected) -)
+    [ -z "$changed" ] || fail "the app lacks: $changed"
+    ! grep -q _deferred_ seen-by-app || fail "the app sees variables of the wrapper"
+  '';
 
   wrapper-no-home = mkRuntimeCheck "wrapper-no-home" (packageApp { gcRoot = true; }) ''
     unset HOME XDG_RUNTIME_DIR
@@ -2388,7 +2338,8 @@ in
   # OPTIONS
   # ===========================================================================
 
-  wrapper-offline = mkRuntimeCheck "wrapper-offline" (packageApp { offline = true; }) ''
+  wrapper-offline = mkRuntimeCheck "wrapper-offline" (packageApp { }) ''
+    export DEFERRED_APPS_OFFLINE=1
     launch
     [ "$status" = 1 ] || fail "should exit with 1, got $status"
     [ "$(downloads)" = 0 ] || fail "should not download"
@@ -2398,7 +2349,7 @@ in
     launched ""
   '';
 
-  wrapper-offline-env = mkRuntimeCheck "wrapper-offline-env" (pnameApp { }) ''
+  wrapper-offline-pname = mkRuntimeCheck "wrapper-offline-pname" (pnameApp { }) ''
     export DEFERRED_APPS_OFFLINE=1
     launch
     [ "$status" = 1 ] || fail "should exit with 1, got $status"
@@ -2417,35 +2368,6 @@ in
     FAKE_NO_EVAL=1 launch
     launched ""
   '';
-
-  wrapper-pre-download-check =
-    mkRuntimeCheck "wrapper-pre-download-check"
-      (packageApp {
-        preDownloadCheck = ''echo "check $DEFERRED_APP_NAME $DEFERRED_APP_PATH" >> "$CALLS"; echo noise; [ -e allowed ]'';
-      })
-      ''
-        launch
-        [ "$status" = 1 ] || fail "should exit with 1, got $status"
-        called "check fake $STORE/fake-out" || fail "check did not run"
-        ! called "nix-store --realise" || fail "should not contact a cache"
-        [ ! -s stdout ] || fail "stdout should stay clean"
-        touch allowed
-        launch
-        launched ""
-        rm allowed
-        launch
-        launched ""
-        ! called check || fail "no download, no check"
-      '';
-
-  wrapper-pre-download-check-pname =
-    mkRuntimeCheck "wrapper-pre-download-check-pname" (pnameApp { preDownloadCheck = "false"; })
-      ''
-        launch
-        [ "$status" = 1 ] || fail "should exit with 1, got $status"
-        [ "$(count "nix build")" = "$(count " --offline ")" ] || fail "network before the check"
-        [ "$(downloads)" = 0 ] || fail "should not download"
-      '';
 
   wrapper-confirm = mkRuntimeCheck "wrapper-confirm" (packageApp { confirmDownload = "ask"; }) ''
     # No terminal and no dialog program
@@ -2478,18 +2400,32 @@ in
   '';
 
   wrapper-confirm-pname =
-    mkRuntimeCheck "wrapper-confirm-pname"
-      (pnameApp {
-        confirmDownload = "ask";
-        preDownloadCheck = "true";
-      })
+    mkRuntimeCheck "wrapper-confirm-pname" (pnameApp { confirmDownload = "ask"; })
       ''
-        # The first lookup is offline, where Nix knows no sizes
         launch_tty $'n\n'
         grep -q "Download hello (8.1 MiB)?" stdout || fail "should ask with the size"
         [ "$(downloads)" = 0 ] || fail "downloaded without consent"
         FAKE_UNCACHED=1 launch_tty $'n\n'
         grep -q "Download hello (parts of it will be built on this computer)?" stdout || fail "should say that it is built"
+
+        # The network is away during the first lookup only
+        cat > away <<'FAKE'
+        if [ -e down ] && [[ $* != *--offline* ]]; then
+          rm down
+          FAKE_NO_EVAL=1
+        fi
+        FAKE
+        { head -n 1 fakes/nix; cat away; tail -n +2 fakes/nix; } > tmp-fake
+        cat tmp-fake > fakes/nix
+        touch down
+        launch_tty $'n\n'
+        [ ! -e down ] || fail "the network was not away"
+        grep -q "Download hello (8.1 MiB)?" stdout || fail "should look the size up again"
+        # It stays away
+        FAKE_NO_EVAL=1 launch_tty $'n\n'
+        grep -q "Download hello (size unknown)?" stdout || fail "should ask without a size"
+        [ "$(downloads)" = 0 ] || fail "downloaded without consent"
+
         launch_tty $'y\n'
         [ "$status" = 0 ] || fail "should start, got $status"
       '';
@@ -2561,7 +2497,6 @@ in
       && fails { updates = "later"; }
       && fails { updatesMaxAge = 0; }
       && fails { openAfterDownload = "never"; }
-      && fails { openAfterDownloadThreshold = -1; }
       && fails { updatesMaxAge = "7 days"; }
       && fails { keepFor = 0; }
       && fails { keepFor = "60"; }

@@ -11,9 +11,8 @@
 #   closed          the user has closed the question
 #   failed          the notification server has no buttons, or something went wrong
 #   opened          a newer launch starts the app
-#
-# Configuration: _deferred_OPEN_AFTER_DOWNLOAD_THRESHOLD (in seconds)
 
+_deferred_LONG_DOWNLOAD=45 # seconds. After a shorter one, the app opens by itself
 _deferred_QUESTION_TIMEOUT=1800
 
 # Runs in the background and writes to the pipe. SIGTERM withdraws the question.
@@ -49,7 +48,7 @@ ask_to_open() {
   fi
 
   # A launch has the lock if the app was missing
-  if [ -z "$_deferred_LOCK_FD" ] || [ "$SECONDS" -le "$_deferred_OPEN_AFTER_DOWNLOAD_THRESHOLD" ] ||
+  if [ -z "$_deferred_LOCK_FD" ] || [ "$SECONDS" -le "$_deferred_LONG_DOWNLOAD" ] ||
     { { [ -t 0 ] || [ -t 1 ] || has_terminal; } && has_visible_terminal; } ||
     ! notifications_enabled ||
     ! mkfifo -m 600 -- "$pipe.$$" 2>/dev/null; then

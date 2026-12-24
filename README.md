@@ -110,8 +110,7 @@ The latest release is v0.3.0, and the examples on this page use it. **v0.4.0 is 
 | Whole icon theme in your system | yes, unless `iconTheme.enable = false` | no, unless `iconTheme.enable = true` |
 | Files and links open with a deferred app | no | [for some packages, or for the types you list](docs/options.md#desktop-entries) |
 | Apps without a launcher entry | no | [`cliPackages`, `cliApps`](#command-line-tools) |
-| Download together with the rebuild | no | [`preload`](#apps-that-must-work-offline) |
-| Rules for downloads | no | [offline mode, confirmation with the size, your own check, minimum free space](docs/options.md#when-an-app-may-be-downloaded) |
+| Rules for downloads | no | [confirmation with the size, minimum free space](docs/options.md#when-an-app-may-be-downloaded) |
 | Build unfree apps after a garbage collection | only if their build recipe is still there | [`keepDrv`](docs/options.md#packages-that-no-cache-has) |
 | `gcRoot` after an update, with `packages` | protects the old version | protects the new version |
 | See, fetch and clean up apps | no | [`deferred-apps` command](docs/cli.md) |
@@ -131,7 +130,7 @@ To look at a launcher script first, [build one for a small package](docs/faq-and
 **Not a good fit, install normally instead:**
 
 - **You use the app every week.** After the first launch it takes the same disk space as an installed one.
-- **You need it offline.** An app you have not opened yet will not start without a network. An update or a garbage collection means downloading again. With v0.4.0, [`preload`](#apps-that-must-work-offline) makes exceptions for single apps.
+- **You need it offline.** An app you have not opened yet will not start without a network. An update or a garbage collection means downloading again. You can also [download an app ahead of time](#faq).
 - **You need several programs from one package.** Each package gets one command. `android-tools`, for example, does not give you `adb` unless you [name it yourself](docs/options.md#terminal-commands).
 - **You mostly open files from the file manager.** With v0.3.0, "Open with" does not list the app. With v0.4.0 it does for packages such as Firefox and VS Code, but for others, including Blender, OBS Studio and GIMP, you have to [list the file types yourself](docs/options.md#desktop-entries).
 - **The app needs system integration.** Man pages, shell completions, D-Bus services, udev rules and systemd units are not installed. Apps with their own NixOS module, such as `programs.steam`, are not replaced by this.
@@ -197,17 +196,6 @@ Needs v0.4.0. `cliPackages` creates the terminal command only, without launcher 
 
 ```nix
 programs.deferredApps.cliPackages = with pkgs; [ ripgrep fd jq ];
-```
-
-### Apps that must work offline
-
-Needs v0.4.0. `preload` names apps that are downloaded with the rebuild. They stay in your system like installed apps:
-
-```nix
-programs.deferredApps = {
-  packages = with pkgs; [ blender obs-studio gimp ];
-  preload = [ "gimp" ];
-};
 ```
 
 ### Keeping downloaded apps
@@ -304,7 +292,7 @@ in {
 Only for apps you do not open, or that you open and later garbage collect. Three unopened apps can save gigabytes. One small app can cost more than it saves: building its wrapper downloads icons and build tools, which then stay until the next garbage collection.
 
 **Can I download an app ahead of time, for example before a trip?**
-Yes. With v0.4.0, set `programs.deferredApps.cli.enable = true` and run `deferred-apps fetch blender`, or `deferred-apps fetch --all`. [`preload`](#apps-that-must-work-offline) does it at every rebuild. Without the command, take the store path from the wrapper. This works with both versions:
+Yes. With v0.4.0, set `programs.deferredApps.cli.enable = true` and run `deferred-apps fetch blender`, or `deferred-apps fetch --all`. Without the command, take the store path from the wrapper. This works with both versions:
 
 ```bash
 nix-store -r "$(sed -n 's/^ *\(_deferred_\)\{0,1\}OUT_PATH="\(.*\)"$/\2/p' "$(command -v blender)")"

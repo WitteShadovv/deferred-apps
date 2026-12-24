@@ -1342,7 +1342,6 @@ START_FAILURES = {
 }
 DOWNLOAD_FAILURES = {
     "offline": "it is not downloaded, and offline mode is on",
-    "check-failed": "the check before downloads (preDownloadCheck) failed",
     "low-space": "there is less free disk space than minFreeSpaceMb asks for",
     "cannot-ask": "there was no way to ask for confirmation, install zenity or kdialog",
     "server-error": "the download was interrupted, or the server reported an error",

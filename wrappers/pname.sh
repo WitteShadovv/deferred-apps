@@ -61,7 +61,8 @@ resolve() {
 }
 
 look_up_size() {
-  # Offline, Nix does not ask the binary caches
+  # Without a network, `resolve` had no size. The download only works if the network is
+  # back, and then the question and the check of the disk space need the size.
   if [ -n "$_deferred_RESOLVED_OFFLINE" ]; then
     resolve || true
   fi
@@ -97,19 +98,15 @@ fetch() {
 find_package() {
   local _deferred_errors
 
-  # Downloading a newer version of the flake is a download, too. So do without
-  # the network until the check allows it.
-  if [ "$_deferred_OFFLINE" = "1" ] || [ -n "$_deferred_PRE_DOWNLOAD_CHECK" ]; then
+  # Downloading a newer version of the flake is a download, too
+  if [ "$_deferred_OFFLINE" = "1" ]; then
     if resolve --offline; then
       return 0
     fi
-    if [ "$_deferred_OFFLINE" = "1" ]; then
-      open_log
-      say "$_deferred_NIX_ERRORS"
-      _deferred_CODE="offline"
-      die "{app} could not be looked up, and offline mode is on."
-    fi
-    run_pre_download_check
+    open_log
+    say "$_deferred_NIX_ERRORS"
+    _deferred_CODE="offline"
+    die "{app} could not be looked up, and offline mode is on."
   fi
 
   if resolve; then
