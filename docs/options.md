@@ -322,10 +322,12 @@ programs.deferredApps = {
 
 - It uses the same link as [`gcRoot`](#garbage-collection). Every launch sets the date of that link to now. There is no other record of when you use an app. `deferred-apps fetch` renews it too, and `deferred-apps status` shows how long an app is still protected.
 - A systemd user timer, `deferred-apps-keep-for`, looks once a day, and a few minutes after you log in. It removes links that are older than the limit. It only touches links into the Nix store with the names of your apps with `keepFor`, in that one directory.
+- When you turn `keepFor` on, the time starts at the first run of the timer, not at the date of an older link.
 - That does not free space by itself. The next garbage collection does, for example the one from `nix.gc.automatic`.
 - The time counts from the last *start*. An app that has been open for longer than that keeps running, but Nix may remove parts of it that it has not loaded yet.
 - `gcRoot = true` and `keepFor` contradict each other, so setting both globally, or both for the same app, stops the evaluation. If an app sets one of them, that wins over both global settings.
 - When you remove an app from your configuration, the timer no longer looks after its link. `deferred-apps clean --stale` removes it.
+- It has no effect for users who download with [`systemFetch`](selinux.md): their apps are only protected with `gcRoot = true`. The rebuild warns about it.
 - On NixOS, the timer looks below `$XDG_DATA_HOME` only if the systemd user session knows that variable, and otherwise in `~/.local/share`. If it looks in the wrong place, apps stay protected.
 
 ## Updates in the background
