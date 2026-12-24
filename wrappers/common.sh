@@ -651,8 +651,11 @@ _deferred_NO_NETWORK="have Internet access"
 # A server answered, but did not deliver
 _deferred_INTERRUPTED="unable to download '|\(curl error: |Connection reset by peer"
 _deferred_DAMAGED="(hash|size) mismatch importing|failed to read compressed data|bad archive:"
+# Nix asked a binary cache for one of its own files
+_deferred_CACHE_FILE="\.narinfo'|\.nar(\.[a-z0-9]+)?'|/nix-cache-info'"
 # How Nix ends if no cache has a package, but also after every failed download
 _deferred_CACHE_MISS="no substituter that can build it|build these paths|is not valid"
+_deferred_BUILD_FAILED="Build failed|Cannot build|builder for .* failed"
 # Warnings that are about something else
 _deferred_HARMLESS="unknown (setting|experimental feature)|ignoring the client-specified setting|"
 _deferred_HARMLESS+="is a restricted setting|is dirty"
@@ -666,9 +669,11 @@ _deferred_HARMLESS+="is a restricted setting|is dirty"
 #   _deferred_WARNINGS      with the lines that belong to them
 #   _deferred_UNREACHABLE   binary caches that did not answer
 #   _deferred_UNEXPLAINED   1 if Nix said more than that no cache has the package
+#   _deferred_GONE          1 if a server does not have a file that a build needs
 split_messages() {
-  local line kind=error
+  local line kind=error missing=""
   _deferred_ERRORS="" _deferred_WARNINGS="" _deferred_UNREACHABLE="" _deferred_UNEXPLAINED=""
+  _deferred_GONE=""
   while IFS= read -r line; do
     case "$line" in
       warning:*) kind=warning ;;
@@ -680,6 +685,16 @@ split_messages() {
     fi
     if [ "$kind" = error ]; then
       _deferred_ERRORS+="$line"$'\n'
+      # Nix itself, or curl in the build of nixpkgs' fetchurl. That one tries several
+      # servers, so the last answer counts, and only if all of them failed.
+      if [[ $line =~ "HTTP error "(404|410) && ! $line =~ $_deferred_CACHE_FILE ]]; then
+        _deferred_GONE=1
+      elif [[ $line == *"curl: ("* ]]; then
+        missing=""
+        [[ ! $line =~ "returned error: "(404|410) ]] || missing=1
+      elif [[ $line =~ "cannot download ".*" from any mirror" ]]; then
+        _deferred_GONE="${_deferred_GONE:-$missing}"
+      fi
       continue
     fi
     _deferred_WARNINGS+="$line"$'\n'
@@ -693,6 +708,32 @@ split_messages() {
 blame_server() {
   _deferred_CAUSE="the download was interrupted, or the server reported an error."
   _deferred_ADVICE="Try again, or later if the server has a problem."
+}
+
+# Something has answered, but it was not the file that Nix wanted. Fails if the
+# messages do not say so.
+#
+# Usage: explain_answer <messages>
+explain_answer() {
+  if [[ $1 =~ "certificate has expired"|"certificate is not yet valid" ]]; then
+    _deferred_CAUSE="the certificate of the server is not valid today."
+    printf -v _deferred_ADVICE '%s\n%s %(%Y-%m-%d %H:%M)T.' \
+      "Often the clock of this computer is wrong. If it is right, try again later." "It says" -1
+  elif [[ $1 =~ "SSL peer certificate"|"SSL certificate problem"|"NAR info file ".*" is corrupt: expecting" ]]; then
+    _deferred_CAUSE="something else seems to answer in place of the server."
+    _deferred_ADVICE="Often this is the login page of a Wi-Fi network, or the proxy of a company.
+Open any web page, log in if it asks you to, and try again."
+  elif [[ $1 =~ "HTTP error 407"|"response 407" ]]; then
+    _deferred_CAUSE="the proxy of this network wants a login."
+  elif [[ $1 =~ "HTTP error 401" ]]; then
+    _deferred_CAUSE="the server wants a login."
+    _deferred_ADVICE="Usually this is a private binary cache. Nix takes the password from its netrc-file."
+  elif [[ $1 =~ "HTTP error 429" ]]; then
+    _deferred_CAUSE="the server got too many requests from this network."
+    _deferred_ADVICE="Wait some minutes and try again."
+  else
+    return 1
+  fi
 }
 
 # Find the reason in the messages of Nix
@@ -723,6 +764,16 @@ the Nix store, this helps: nix-collect-garbage"
   # Also if the source code for a build could not be downloaded
   elif [[ $_deferred_ERRORS =~ $_deferred_NETWORK_ERROR ]]; then
     _deferred_CAUSE="no network connection to the server."
+  elif [[ $_deferred_ERRORS == *"hash mismatch in fixed-output derivation"* ]]; then
+    _deferred_CAUSE="a file that it needs is not the expected one. Usually its maker has replaced it."
+    _deferred_ADVICE="Trying again rarely helps. A newer nixpkgs usually knows the new file: update
+it and rebuild. If this network has a login page, log in first and try again."
+  elif [ -n "$_deferred_GONE" ] && [[ $_deferred_ERRORS =~ $_deferred_BUILD_FAILED ]]; then
+    _deferred_CAUSE="a file that it needs is no longer on the server of its maker."
+    _deferred_ADVICE="Trying again rarely helps. A newer nixpkgs usually has a version that can still
+be downloaded: update it and rebuild."
+  elif explain_answer "$_deferred_ERRORS"; then
+    :
   elif [[ $_deferred_ERRORS =~ $_deferred_INTERRUPTED ]]; then
     blame_server
   elif [[ $_deferred_ERRORS =~ $_deferred_DAMAGED ]]; then
@@ -730,7 +781,7 @@ the Nix store, this helps: nix-collect-garbage"
     _deferred_ADVICE="Try again. If that does not help, the copy in the binary cache is damaged."
   elif [[ $_deferred_ERRORS =~ "lacks a signature"|"lacks a valid signature"|"not signed by" ]]; then
     _deferred_CAUSE="its signature is not trusted."
-  elif [[ $_deferred_ERRORS =~ "Build failed"|"Cannot build"|builder\ for\ .*\ failed ]]; then
+  elif [[ $_deferred_ERRORS =~ $_deferred_BUILD_FAILED ]]; then
     if [[ $_deferred_WARNINGS == *"$_deferred_NO_NETWORK"* ]]; then
       _deferred_CAUSE="no network connection, and it could not be built here."
     else
@@ -746,6 +797,8 @@ the Nix store, this helps: nix-collect-garbage"
 $(cache_advice)"
     elif [[ $_deferred_WARNINGS =~ $_deferred_NETWORK_ERROR|$_deferred_NO_NETWORK ]]; then
       _deferred_CAUSE="no network connection to the server."
+    elif explain_answer "$_deferred_WARNINGS"; then
+      :
     elif [[ $_deferred_WARNINGS =~ $_deferred_INTERRUPTED ]]; then
       blame_server
     # If Nix knows the size, a cache has the package

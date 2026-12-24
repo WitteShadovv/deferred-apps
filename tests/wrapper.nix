@@ -1677,6 +1677,89 @@ in
     expect "the download was interrupted"
   '';
 
+  # Messages of the real Nix 2.35 and curl, shortened
+  wrapper-failure-answers = mkRuntimeCheck "wrapper-failure-answers" (packageApp { }) ''
+    # Usage: expect <messages, one per line> <cause> [<advice>]
+    expect() {
+      FAKE_ERROR="''${1//$'\n'/\\n}" launch
+      [ "$status" = 1 ] || fail "should exit with 1, got $status"
+      grep -q "Could not download fake: $2" stderr || fail "stderr should say: $2"
+      called "Could not download fake: $2" || fail "notification should say: $2"
+      grep -q "''${3:-}" "$LOGS/fake.log" || fail "log should say: $3"
+      ! grep -q "keepDrv\|own binary cache" stderr || fail "wrong advice"
+    }
+    export FAKE_FAIL=1
+    missing="error: path '/x' is required, but there is no substituter that can build it"
+    failed="error: Cannot build '/x.drv'.
+           Reason: builder failed with exit code 1."
+    curl="       > curl: (22) The requested URL returned error:"
+    mirrors="       > error: cannot download app-1.3.deb from any mirror"
+    gone="a file that it needs is no longer on the server of its maker"
+    interrupted="the download was interrupted, or the server reported an error"
+
+    # The file of the maker is gone
+    for code in 404 410; do
+      expect "$failed
+    $curl $code
+    $mirrors" "$gone" "update"
+      expect "error:
+           … writing file '/x'
+
+           error: unable to download 'http://c/app-1.2.deb': HTTP error $code
+
+           response body:
+
+           x
+    $failed" "$gone"
+    done
+    # The first server never had it, and the second one has a problem
+    expect "$failed
+    $curl 404
+    $curl 503
+    $mirrors" "it could not be built"
+    # The second one delivered, and then something else went wrong
+    expect "$failed
+    $curl 404
+           > make: *** [all] Error 1" "it could not be built"
+    expect "$failed
+    $curl 404
+           > curl: (6) Could not resolve host: example.org
+    $mirrors" "no network connection to the server"
+    # A binary cache does not have a file that it offers
+    for file in nar/x.nar.xz nar/x.nar x.narinfo; do
+      expect "error: unable to download 'http://c/$file': HTTP error 404
+    $failed" "$interrupted"
+    done
+
+    # The file of the maker is another one
+    expect "error: hash mismatch in fixed-output derivation '/x.drv':
+             specified: sha256-A=
+                got:    sha256-B=" "a file that it needs is not the expected one. Usually its maker has replaced it" "log in first"
+
+    # A binary cache answers with an error
+    narinfo="unable to download 'https://c/x.narinfo': HTTP error"
+    expect "error: $narinfo 401" "the server wants a login" "netrc-file"
+    expect "error: $narinfo 407" "the proxy of this network wants a login"
+    expect "error: $narinfo 429" "the server got too many requests" "Wait some minutes"
+    expect "error: $narinfo 503" "$interrupted"
+
+    # Something else answers. Nix only warns if it cannot use a cache.
+    page="something else seems to answer in place of the server"
+    expect "error: NAR info file 'x.narinfo' is corrupt: expecting ':' at line 1" "$page" "login page"
+    certificate="unable to download 'https://c/nix-cache-info': SSL peer certificate or SSH remote key was not OK (60) SSL certificate OpenSSL verify result:"
+    for kind in warning error; do
+      expect "$kind: $certificate self-signed certificate (18)
+    $missing" "$page" "login page"
+      expect "$kind: $certificate certificate has expired (10)
+    $missing" "the certificate of the server is not valid today" "It says $(date +%Y-%m-%d)"
+      expect "$kind: $certificate certificate is not yet valid (9)
+    $missing" "the certificate of the server is not valid today"
+    done
+    # A cache that does not matter for the build that failed
+    expect "warning: $certificate self-signed certificate (18)
+    $failed" "it could not be built"
+  '';
+
   wrapper-failure-refused-exec = mkRuntimeCheck "wrapper-failure-refused-exec" (packageApp { }) ''
     launch
     chmod -x "$STORE/fake-out/bin/fake"

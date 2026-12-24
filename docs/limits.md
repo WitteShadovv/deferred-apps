@@ -67,6 +67,12 @@ This is also a way to do the slow part right after a rebuild. The result stays u
 | it could not be built | Read the messages of the build in the terminal or the log |
 | the disk is full, not enough free disk space | Free some space, for example with `nix-collect-garbage` |
 | the download was interrupted, or the server reported an error | Try again, or later if the server has a problem |
+| a file that it needs is no longer on the server of its maker | Trying again rarely helps. Update nixpkgs and rebuild: a newer version usually has a file that can still be downloaded |
+| a file that it needs is not the expected one | Usually the maker replaced it, so update nixpkgs and rebuild. If the network has a login page, log in first and try again |
+| something else seems to answer in place of the server | Often a Wi-Fi login page or a company proxy. Open any web page, log in, and try again |
+| the certificate of the server is not valid today | Check the date and time of this computer |
+| the server, or the proxy of this network, wants a login | For a private binary cache, check the `netrc-file` of Nix. For a proxy, ask who runs the network |
+| the server got too many requests from this network | Wait some minutes and try again |
 | the downloaded data is damaged | Try again. If that does not help, the copy in the binary cache is damaged |
 | its signature is not trusted | Add the public key of that cache to `nix.settings.trusted-public-keys` |
 | the Nix daemon refused this user, or is not running | Check `nix.settings.allowed-users` and the `nix-daemon` service |
