@@ -188,7 +188,7 @@ in
         {
           echo 'TABLE="$PWD/table" DIR="$PWD/kept" ROOTS_DIR="$PWD/roots" SYSTEM="$PWD/system"'
           echo 'STORE=${builtins.storeDir} RETRY_AFTER=1'
-          echo 'sleep() { echo "would try again"; exit 0; }'
+          echo 'sleep() { echo "would try again"; ATTEMPTS=$((''${ATTEMPTS:-1} - 1)); [ "$ATTEMPTS" -gt 0 ] || exit 0; }'
           cat ${../wrappers/keep-compressed.sh}
         } > run
         attempt() {
@@ -289,8 +289,93 @@ in
         ready ${update} && cmp "kept/nar/$(hash ${update}).nar" "good/$(sed -n 's/^URL: //p' "good/$(hash ${update}).narinfo")" ||
           fail "should be repaired"
 
-        # In no cache, for example because it was built here
+        # A cache disappears during the download: another one has everything
+        rm -rf kept roots
+        want app ${app}
+        cp -r signed lan
+        configure "file://$PWD/lan" "file://$PWD/signed"
+        rm -r lan/nar
+        attempt
+        said "the download was interrupted" && ! ready ${app} || fail "lan should lack the files"
+        cp "kept/work/$(hash ${library}).source" source
+        head -c 100000 "good/$nar" > "kept/work/nar/$(hash ${library}).nar"
+        rm -r lan
+        ATTEMPTS=2 attempt
+        ready ${app} && has ${library} || fail "the other cache was not used"
+        grep -qF "/lan/" source || fail "the download should have started at lan"
+
+        # The same with metadata left over from an interrupted run
+        rm -rf kept roots
+        mkdir -p kept/work/nar
+        for info in good/*.narinfo; do
+          name=$(basename "$info" .narinfo)
+          sed "s|^URL: .*|URL: nar/$name.nar|" "$info" > "kept/work/$name.narinfo"
+          echo "file://$PWD/lan/nar/$name.nar" > "kept/work/$name.source"
+        done
+        ATTEMPTS=2 attempt
+        ready ${app} || fail "still tied to the cache that is gone"
+
+        # The first cache has it without a signature, the second one with it
+        rm -rf kept roots
+        configure "file://$PWD/unsigned" "file://$PWD/signed"
+        attempt
+        ready ${app} || fail "the signed cache was not used"
+
+        # A crash left empty metadata
+        rm -rf kept roots
+        configure "file://$PWD/signed"
+        mkdir -p kept/work
+        : > "kept/work/$(hash ${library}).narinfo"
+        attempt
+        ready ${app} && ! said "would try again" || fail "empty metadata"
+
+        # A cache states a wrong size
+        for size in 5 99999999; do
+          rm -rf kept roots wrong
+          cp -r signed wrong
+          sed -i "s/^FileSize: .*/FileSize: $size/" "wrong/$(hash ${library}).narinfo"
+          configure "file://$PWD/wrong"
+          attempt
+          ready ${app} && ! said "would try again" || fail "wrong size $size"
+          configure "file://$PWD/gone"
+          attempt
+          said "All apps are ready" || fail "the wrong size $size was kept"
+        done
+
+        # A file that stays damaged is not downloaded without end
+        rm -rf kept roots
+        cp -r signed broken
+        printf X | dd of="broken/$nar" bs=1 seek=200000 conv=notrunc status=none
+        configure "file://$PWD/broken"
+        ATTEMPTS=9 attempt
+        [ "$(grep -c "app: downloading" output)" = 3 ] && ! ready ${app} || fail "should stop after three downloads"
+
+        # An unfinished download that nobody wants goes, also if another app stays without
+        # a copy. That of an app that can still get ready stays.
+        configure "file://$PWD/signed"
+        want app ${app} other ${system}
+        mkdir -p kept/work/nar
+        echo > "kept/work/nar/$(hash ${update}).nar"
+        attempt
+        ready ${app} && [ ! -e "kept/work/nar/$(hash ${update}).nar" ] || fail "old unfinished download"
+        want app ${update}
+        configure "file://$PWD/login"
+        echo > "kept/work/nar/$(hash ${update}).nar"
+        attempt
+        [ -e "kept/work/nar/$(hash ${update}).nar" ] || fail "the unfinished download is gone"
+
+        # No cache has the new version: the old one and its protected paths go
+        configure "file://$PWD/signed"
+        ln -sfn ${system} system
+        want app ${app}
+        attempt
+        [ -L roots/${baseNameOf base} ] && ready ${app} || fail "the old version should be there"
+        ln -sfn ${later} system
         want app ${system}
+        attempt
+        ! ready ${app} && ! has ${app} && [ -z "$(ls roots)" ] || fail "the old version is still there"
+
+        # In no cache, for example because it was built here
         attempt
         said "app: no binary cache of this system has ${system}" || fail "not in a cache"
         ! said "would try again" || fail "trying again does not help"

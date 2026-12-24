@@ -10,7 +10,8 @@
 #   nix-cache-info, <hash>.narinfo, nar/<hash>.nar   the binary cache
 #   ready/<name of the store path>   the app can be unpacked. The lines say what that needs:
 #       app <name>, nar <hash>, root <store path>
-#   work/                            unfinished downloads
+#   work/                            unfinished downloads: their metadata, nar/, and in
+#                                    <hash>.source where they come from
 #
 # Paths that the running system contains are not archived. Links in ROOTS_DIR keep them,
 # also when a later system does not contain them any more, until the archives have
@@ -49,21 +50,28 @@ hash_of() {
 # ----------------------------------------------------------------------------
 
 # Usage: read_info <file>
-# Results: INFO_PATH, INFO_URL, INFO_REFS, INFO_SIZE (of the archive), INFO_GUESSED (1 if
-# the cache does not tell it, so that INFO_SIZE is that of the contents)
+# Results: INFO_PATH, INFO_URL, INFO_REFS, INFO_SIZE (of the archive, or of the contents
+# if the cache does not tell it)
 read_info() {
   local key value
-  INFO_PATH="" INFO_URL="" INFO_SIZE="" INFO_GUESSED="" INFO_REFS=()
+  INFO_PATH="" INFO_URL="" INFO_SIZE="" INFO_REFS=()
   while IFS=' ' read -r key value; do
     case "$key" in
       StorePath:) INFO_PATH="$value" ;;
       URL:) INFO_URL="$value" ;;
-      FileSize:) INFO_SIZE="$value" INFO_GUESSED="" ;;
-      NarSize:) [ -n "$INFO_SIZE" ] || INFO_SIZE="$value" INFO_GUESSED=1 ;;
+      FileSize:) INFO_SIZE="$value" ;;
+      NarSize:) [ -n "$INFO_SIZE" ] || INFO_SIZE="$value" ;;
       References:) read -ra INFO_REFS <<<"$value" ;;
     esac
   done <"$1"
   [[ $INFO_SIZE =~ ^[0-9]{1,15}$ ]]
+}
+
+# Is there usable metadata of a store path in WORK? A crash can leave an empty file.
+has_info() {
+  local file
+  file="$WORK/$(hash_of "$1").narinfo"
+  [ -f "$file" ] && read_info "$file" && [ "$INFO_PATH" = "$1" ]
 }
 
 # The binary caches of the system that curl can read
@@ -88,13 +96,23 @@ transfer() {
     --write-out '%{exitcode} %{response_code} %{filename_effective}\n' "$@" || true
 }
 
-# Get the metadata of store paths into WORK.
+# Is the metadata in WORK/new signed with a key that this system trusts? Only then can the
+# archives be unpacked later.
+is_trusted() {
+  [ "${#TRUST[@]}" -gt 0 ] ||
+    run_nix store verify --quiet --no-contents --store "file://$WORK/new" "$@" 2>/dev/null
+}
+
+# Get the metadata of store paths into WORK. Like Nix, ask the next cache if one does not
+# have a path or has it without a trusted signature.
 #
 # Usage: fetch_infos <store path>...
-# Results: UNREACHABLE (1 if a cache did not give a clear answer), MISSING (in no cache)
+# Results: UNREACHABLE (1 if a cache did not give a clear answer), MISSING (in no cache, or
+# only without a trusted signature: then also in UNSIGNED)
 fetch_infos() {
-  local cache path hash code status file source new
-  local -a left=("$@") rest
+  local cache path hash code status file source new trusted
+  local -a left=("$@") rest found
+  declare -gA UNSIGNED=()
   UNREACHABLE=""
   for cache in "${CACHES[@]}"; do
     [ "${#left[@]}" -gt 0 ] || break
@@ -103,7 +121,7 @@ fetch_infos() {
       UNREACHABLE=1
       continue
     fi
-    local -A clear=()
+    local -A clear=() sources=()
     while read -r code status file; do
       case "$code:$status" in
         0:* | 37:* | 22:404 | 22:403 | 22:410) clear["${file##*/}"]=1 ;;
@@ -115,6 +133,7 @@ fetch_infos() {
       done | transfer --parallel-max 32
     )
     rest=()
+    found=()
     for path in "${left[@]}"; do
       hash=$(hash_of "$path")
       new="$WORK/$hash.new"
@@ -123,18 +142,32 @@ fetch_infos() {
       # Something else can answer in place of the cache, for example a login page
       elif [ -n "${clear["$hash.new"]:-}" ] && read_info "$new" && [ "$INFO_PATH" = "$path" ] &&
         [[ $INFO_URL =~ ^[A-Za-z0-9][A-Za-z0-9._/?=\&%+-]*$ && $INFO_URL != *..* ]]; then
-        source="$cache/$INFO_URL"
+        found+=("$path")
+        sources["$hash"]="$cache/$INFO_URL"
+        # The signature does not cover this line
+        sed "s|^URL: .*|URL: nar/$hash.nar|" "$new" >"$WORK/new/$hash.narinfo"
+        rm -f -- "${new:?}"
+      else
+        rm -f -- "${new:?}"
+        UNREACHABLE=1
+        rest+=("$path")
+      fi
+    done
+    trusted=""
+    [ "${#found[@]}" -eq 0 ] || ! is_trusted "${found[@]}" || trusted=1
+    for path in "${found[@]}"; do
+      hash=$(hash_of "$path")
+      if [ -n "$trusted" ] || is_trusted "$path"; then
+        source="${sources["$hash"]}"
         # Do not continue the file of another cache
         if [ "$(cat "$WORK/$hash.source" 2>/dev/null)" != "$source" ]; then
           rm -f -- "${WORK:?}/nar/${hash:?}.nar"
           echo "$source" >"$WORK/$hash.source"
         fi
-        # The signature does not cover this line
-        sed "s|^URL: .*|URL: nar/$hash.nar|" "$new" >"$WORK/$hash.narinfo"
-        rm -f -- "${new:?}"
+        mv -fT -- "$WORK/new/$hash.narinfo" "$WORK/$hash.narinfo"
       else
-        rm -f -- "${new:?}"
-        UNREACHABLE=1
+        rm -f -- "${WORK:?}/new/${hash:?}.narinfo"
+        UNSIGNED["$path"]=1
         rest+=("$path")
       fi
     done
@@ -163,7 +196,7 @@ walk() {
       fi
       next+=("$path")
       hash=$(hash_of "$path")
-      [ -f "$DIR/$hash.narinfo" ] || [ -f "$WORK/$hash.narinfo" ] || unknown+=("$path")
+      [ -f "$DIR/$hash.narinfo" ] || has_info "$path" || unknown+=("$path")
     done
     if [ "${#unknown[@]}" -gt 0 ]; then
       [ "${#CACHES[@]}" -gt 0 ] || find_caches
@@ -218,6 +251,18 @@ paths_of() {
   done
 }
 
+# Metadata can state a wrong size, or none. Write down that of the complete file.
+#
+# Usage: correct_size <hash>
+correct_size() {
+  local info="$WORK/$1.narinfo"
+  {
+    grep -v '^FileSize:' "$info"
+    echo "FileSize: $(size_of "$WORK/nar/$1.nar")"
+  } >"$WORK/$1.new"
+  mv -fT -- "$WORK/$1.new" "$info"
+}
+
 # Complete the archives in WANTED and move them to DIR. An interrupted download goes on
 # where it stopped.
 #
@@ -225,17 +270,8 @@ paths_of() {
 # Results: PROBLEM and, if trying again can help, RETRY
 fetch_archives() {
   local app="$1" reserve="$2" hash nar have missing=0 free code status file
-  local -a trust=() paths open=() files=()
+  local -a paths open=() files=()
   mapfile -t paths < <(paths_of "${WANTED[@]}")
-  # Before the download: only what a key of this system has signed can be unpacked later
-  if [ "$(run_nix config show require-sigs)" = "false" ]; then
-    trust=(--no-trust)
-  elif ! run_nix store verify --quiet --no-contents --store "file://$WORK" "${paths[@]}" >&2; then
-    # Another cache can have a signed copy next time
-    for hash in "${WANTED[@]}"; do rm -f -- "${WORK:?}/${hash:?}.narinfo"; done
-    PROBLEM="a part of it is not signed with a key that this system trusts"
-    return 1
-  fi
 
   for hash in "${WANTED[@]}"; do
     read_info "$WORK/$hash.narinfo" || true
@@ -260,11 +296,18 @@ fetch_archives() {
   if [ "${#open[@]}" -gt 0 ]; then
     say "$app: downloading $((missing / 1048576 + 1)) MiB"
     while read -r code status file; do
-      [ "$code" != 0 ] || continue
+      hash=$(basename -- "${file:?}" .nar)
+      if [ "$code" = 0 ]; then
+        correct_size "$hash"
+        continue
+      fi
       PROBLEM="the download was interrupted"
+      # The next attempt asks all caches again, because this one can be gone for good. If
+      # it answers, the download goes on where it stopped.
+      rm -f -- "${WORK:?}/${hash:?}.narinfo"
       # The server cannot continue it, or does not have this file any more
       case "$code" in
-        22 | 33 | 36) rm -f -- "${file:?}" "${WORK:?}/$(basename -- "${file:?}" .nar).narinfo" ;;
+        22 | 33 | 36) rm -f -- "${file:?}" ;;
       esac
     done < <(
       for hash in "${open[@]}"; do
@@ -278,18 +321,20 @@ fetch_archives() {
   fi
 
   for hash in "${WANTED[@]}"; do
-    read_info "$WORK/$hash.narinfo" || true
-    [ -z "$INFO_GUESSED" ] || echo "FileSize: $(size_of "$WORK/nar/$hash.nar")" >>"$WORK/$hash.narinfo"
     files+=("$WORK/nar/$hash.nar" "$WORK/$hash.narinfo")
   done
   say "$app: checking the archives"
-  if ! run_nix store verify --quiet "${trust[@]}" --store "file://$WORK" "${paths[@]}" >&2; then
-    for hash in "${WANTED[@]}"; do
-      run_nix store verify --quiet "${trust[@]}" --store "file://$WORK" "$(paths_of "$hash")" 2>/dev/null ||
-        rm -f -- "${WORK:?}/nar/${hash:?}.nar" "${WORK:?}/${hash:?}.narinfo"
-    done
+  if ! run_nix store verify --quiet "${TRUST[@]}" --store "file://$WORK" "${paths[@]}" >&2; then
     PROBLEM="a downloaded file is damaged"
     RETRY=1
+    for hash in "${WANTED[@]}"; do
+      if ! run_nix store verify --quiet "${TRUST[@]}" --store "file://$WORK" "$(paths_of "$hash")" 2>/dev/null; then
+        rm -f -- "${WORK:?}/nar/${hash:?}.nar" "${WORK:?}/${hash:?}.narinfo"
+        # Do not download a file again and again that is damaged in the cache
+        DAMAGED["$hash"]=$((${DAMAGED["$hash"]:-0} + 1))
+        [ "${DAMAGED["$hash"]}" -lt 3 ] || RETRY=""
+      fi
+    done
     return 1
   fi
   # The names must not reach the disk before the content
@@ -305,17 +350,22 @@ fetch_archives() {
 # Usage: keep_app <app> <store path> <MiB that have to stay free>
 # Results: as fetch_archives
 keep_app() {
-  local app="$1" path="$2" root
+  local app="$1" path="$2" root hash
   RETRY="" PROBLEM=""
   if ! walk "$path"; then
     if [ -n "$UNREACHABLE" ]; then
       PROBLEM="not every binary cache could be reached"
       RETRY=1
+      # Unfinished downloads can belong to paths that are not known now
+      KEEP_WORK=1
+    elif [ -n "${UNSIGNED["${MISSING[0]}"]:-}" ]; then
+      PROBLEM="a part of it is not signed with a key that this system trusts"
     else
       PROBLEM="no binary cache of this system has ${MISSING[0]}"
     fi
     return 1
   fi
+  for hash in "${WANTED[@]}"; do IN_WORK["$hash"]=1; done
   [ "${#WANTED[@]}" -eq 0 ] || fetch_archives "$app" "$3" || return 1
   if ! has_archives; then
     rm -f -- "${DIR:?}/ready/${path##*/}"
@@ -343,13 +393,13 @@ keep_app() {
 }
 
 # Remove what no app needs any more. The archives of an older version stay until those
-# of the new one are complete.
+# of the new one are complete, or it is clear that they cannot be had (GIVEN_UP).
 clean_up() {
   local file key value app
   local -A wanted=() pending=() used=()
   while IFS=$'\t' read -r app value _; do
     wanted["${value##*/}"]=1
-    [ -f "$DIR/ready/${value##*/}" ] || pending["$app"]=1
+    [ -f "$DIR/ready/${value##*/}" ] || [ -n "${GIVEN_UP["$app"]:-}" ] || pending["$app"]=1
   done <"$TABLE"
   for file in "${DIR:?}/ready/"*; do
     read -r _ app <"$file" || app="-"
@@ -368,10 +418,12 @@ clean_up() {
   for file in "${ROOTS_DIR:?}/"*; do
     [ -n "${used["root ${file##*/}"]:-}" ] || rm -f -- "${file:?}"
   done
-  # Of versions that nobody wants any more
-  if [ "${#pending[@]}" -eq 0 ]; then
-    rm -f -- "${WORK:?}/nar/"* "${WORK:?}/"*.*
-  fi
+  # Unfinished downloads that nobody wants any more
+  [ -z "$KEEP_WORK" ] || return 0
+  for file in "${WORK:?}/nar/"* "${WORK:?}/new/"*.* "${WORK:?}/"*.*; do
+    value="${file##*/}"
+    [ -n "${IN_WORK["${value%%.*}"]:-}" ] || rm -f -- "${file:?}"
+  done
 }
 
 # ----------------------------------------------------------------------------
@@ -381,7 +433,7 @@ clean_up() {
 # One attempt for all apps. Returns 1 if another one can help.
 keep_all() {
   local app path reserve again="" system problems="" info file
-  mkdir -p -- "$DIR/nar" "$DIR/ready" "$WORK/nar" "$ROOTS_DIR"
+  mkdir -p -- "$DIR/nar" "$DIR/ready" "$WORK/nar" "$WORK/new" "$ROOTS_DIR"
   chmod 700 -- "$WORK"
   info="$DIR/nix-cache-info"
   [ -f "$info" ] || printf 'StoreDir: %s\n' "$STORE" >"$info"
@@ -390,6 +442,8 @@ keep_all() {
   NETRC=()
   file=$(run_nix config show netrc-file)
   [ ! -r "$file" ] || NETRC=(--netrc-optional --netrc-file "$file")
+  TRUST=()
+  [ "$(run_nix config show require-sigs)" != "false" ] || TRUST=(--no-trust)
   system=$(readlink -f -- "$SYSTEM")
   declare -gA IN_SYSTEM=()
   while read -r path; do IN_SYSTEM["$path"]=1; done < <(nix-store --query --requisites "$system")
@@ -399,8 +453,14 @@ keep_all() {
     return 1
   fi
 
+  # GIVEN_UP: apps for which trying again does not help. IN_WORK: hashes of what is still
+  # to be downloaded. KEEP_WORK: 1 if IN_WORK is not complete.
+  declare -gA GIVEN_UP=() IN_WORK=()
+  KEEP_WORK=1
   clean_up
+  KEEP_WORK=""
   cp -- "$info" "$WORK/nix-cache-info"
+  cp -- "$info" "$WORK/new/nix-cache-info"
   while IFS=$'\t' read -r app path reserve; do
     if keep_app "$app" "$path" "$reserve"; then
       echo "$app: ready"
@@ -408,6 +468,7 @@ keep_all() {
       echo "$app: not kept: $PROBLEM"
       problems+="$app: $PROBLEM. "
       again+="$RETRY"
+      [ -n "$RETRY" ] || GIVEN_UP["$app"]=1
     fi
   done <"$TABLE"
   clean_up
@@ -422,6 +483,7 @@ keep_all() {
 
 umask 022
 delay="$RETRY_AFTER"
+declare -A DAMAGED=()
 while ! keep_all; do
   sleep "$delay"
   delay=$((delay * 2 < 900 ? delay * 2 : 900))
