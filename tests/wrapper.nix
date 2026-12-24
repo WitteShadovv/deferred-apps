@@ -1230,7 +1230,10 @@ in
       echo
       env -0 | sort -z | tr '\0' '\n'
       pwd; umask; ulimit -a; ulimit -aH
-      grep -E "^(Sig|Shd)(Blk|Ign|Cgt|Pnd)|^NoNewPrivs|^Groups" /proc/\$\$/status
+      # Without another process: bash blocks signals while it starts one
+      while IFS= read -r entry; do
+        [[ \$entry != @(Sig|Shd)@(Blk|Ign|Cgt|Pnd)* && \$entry != @(NoNewPrivs|Groups)* ]] || echo "\$entry"
+      done < /proc/\$\$/status
       # 255 is this script
       for fd in /proc/\$\$/fd/*; do echo "\''${fd##*/}"; done
       cat /proc/\$\$/comm; tr '\0' '\n' < /proc/\$\$/cmdline
@@ -1259,7 +1262,7 @@ in
     see seen-slow
     [ -e slow ] || fail "too quick"
     diff seen-quick seen-slow || fail "the app sees a difference"
-    grep -qx "present=x" seen-quick && grep -qx two seen-quick || fail "this test sees nothing"
+    grep -qx "present=x" seen-quick && grep -qx two seen-quick && grep -q "^SigIgn:" seen-quick || fail "this test sees nothing"
   '';
 
   # Variables of the user cannot make it quick, wrong, or change what is started
