@@ -74,7 +74,7 @@ in
       default = [ ];
       example = [ "gimp" ];
       description = ''
-        Experimental. Names of apps to keep on disk as compressed archives, so that
+        Names of apps to keep on disk as compressed archives, so that
         their first launch unpacks them instead of downloading them and works
         without a network.
 

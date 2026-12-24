@@ -77,12 +77,12 @@ are in [changelog.d](changelog.d/).
   ahead of time and removes old GC roots. Enable it with `cli.enable = true`, see the
   [documentation](https://github.com/WitteShadovv/deferred-apps/blob/main/docs/cli.md).
   It is also in the flake as `packages.<system>.deferred-apps` and in the overlay.
-- Experimental, NixOS only: `paths.<name>` makes a folder such as `/deferred/texlive`
+- NixOS only: `paths.<name>` makes a folder such as `/deferred/texlive`
   that shows the content of a package and downloads it when a program first reads it.
   For LaTeX, JDKs, SDKs or offline documentation. The reading program waits without
   a message; see [when not to use this](https://github.com/WitteShadovv/deferred-apps/blob/main/docs/deferred-folders.md#when-not-to-use-this).
 - `deferred-apps doctor NAME` says why an app is not in the menu, and why its last start
-  from the menu failed. Experimental, see the
+  from the menu failed. See the
   [documentation](https://github.com/WitteShadovv/deferred-apps/blob/main/docs/cli.md#an-app-is-missing-in-the-menu-or-does-not-start).
 - `confirmDownload` and `minFreeSpaceMb` decide if an app may be downloaded on
   launch, for all apps or in `extraApps.<name>`.
@@ -96,7 +96,7 @@ are in [changelog.d](changelog.d/).
   replaced a file, if a login page or a proxy seems to answer in place of the
   server, if the certificate of the server is not valid today, if a login is needed,
   or if there were too many requests.
-- Experimental: `flatnix.enable` starts deferred apps in the sandbox of
+- `flatnix.enable` starts deferred apps in the sandbox of
   [flatnix](https://github.com/WitteShadovv/flatnix). If only flatnix itself is
   enabled, a warning names the launchers that do not work with it. See the
   [documentation](https://github.com/WitteShadovv/deferred-apps/blob/main/docs/flatnix.md).
@@ -106,28 +106,28 @@ are in [changelog.d](changelog.d/).
   desktop to find it, so that no icon theme is needed to build them.
 - The rebuild warns if a deferred app is also installed normally, for example by
   `programs.firefox.enable`. Deferring it saves nothing then.
-- Experimental, NixOS only: `keepCompressed = [ "gimp" ]` keeps apps on disk as
+- NixOS only: `keepCompressed = [ "gimp" ]` keeps apps on disk as
   compressed archives. Their first launch unpacks them, so it works without a
   network. A service downloads the archives after the rebuild, without what the
   system already contains, and runs as its own system user. `deferred-apps status` shows which copies are ready.
-- Experimental: `keepFor = "60d"` protects a downloaded app from garbage collection
+- `keepFor = "60d"` protects a downloaded app from garbage collection
   until it was not started for that long. A systemd user timer then removes the
   protection. `extraApps.<name>.keepFor` sets it for one app.
 - `config.programs.deferredApps.launchers.<name>` is the launcher of an app, to use it
   in other parts of the configuration: start an app at login, or make it the default
   for a file type. The app stays deferred.
-- Experimental: `confirmDownload = "metered"` asks before a download only if
+- `confirmDownload = "metered"` asks before a download only if
   NetworkManager says or guesses that the connection is metered. An update in the
   background then waits for another connection.
-- Experimental: with `openAfterDownload = "ask"`, no window opens by itself after a
+- With `openAfterDownload = "ask"`, no window opens by itself after a
   long download. A notification with an Open button says that the app is ready. It
   applies to downloads of more than 45 seconds that were not started in a terminal.
-- Experimental: `deferred-apps rescue .#myhost` helps when one app that cannot be built
+- `deferred-apps rescue .#myhost` helps when one app that cannot be built
   or downloaded stops the rebuild. After asking, it builds the same NixOS or Home
   Manager configuration once with a launcher in place of that app, without changing a
   file. See the
   [documentation](https://github.com/WitteShadovv/deferred-apps/blob/main/docs/cli.md#one-app-stops-the-rebuild).
-- Experimental: `deferred-apps savings` shows what deferring your installed apps would
+- `deferred-apps savings` shows what deferring your installed apps would
   free and which ones are worth it. It works without the module:
   `nix run github:WitteShadovv/deferred-apps#savings`. See the
   [documentation](https://github.com/WitteShadovv/deferred-apps/blob/main/docs/cli.md#what-would-i-save).
@@ -135,13 +135,13 @@ are in [changelog.d](changelog.d/).
   or that Nix is building the app on this computer.
 - `deferred-apps stop NAME` stops the download of an app that you have opened. Starts
   that were waiting for it end too.
-- Experimental, NixOS only: `systemFetch.enable` lets users who may not use the Nix
+- NixOS only: `systemFetch.enable` lets users who may not use the Nix
   daemon, such as confined SELinux logins, download the apps that the administrator
   lists. A warning points out such logins. See the
   [documentation](https://github.com/WitteShadovv/deferred-apps/blob/main/docs/selinux.md).
 - Flake templates for NixOS, Home Manager and existing flakes
   (`nix flake init -t`), and an `examples/` directory.
-- Experimental: with `updates = "background"`, an app whose update is not downloaded
+- With `updates = "background"`, an app whose update is not downloaded
   yet starts in the version you used last, and the update is downloaded behind it. A
   notification says so and names both versions. If it cannot be sent, the launch
   waits as before; "Do not disturb" hides it. After `updatesMaxAge`, 7 days by default, it waits too.

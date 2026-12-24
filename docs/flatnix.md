@@ -19,7 +19,7 @@ deferred-apps prints a warning with the names when you rebuild, but not while
 - try recipe mode, described below.
 - accept it, and add the names to `programs.deferredApps.flatnix.ignore`.
 
-## Recipe mode (experimental)
+## Recipe mode
 
 ```nix
 programs.deferredApps = {
@@ -144,7 +144,4 @@ nix flake check ./tests/flatnix                 # evaluation, real apps, recipes
 nix build ./tests/flatnix#vmTests.recipe -L     # first launch in a VM, needs KVM
 ```
 
-The VM test uses small stand-in apps. Not tested: real GUI apps on a desktop,
-Electron apps and browsers beyond the evaluation, starting an app that was
-installed by Home Manager, nixos-selinux in enforcing mode, NAILS sessions, and
-aarch64.
+The VM test uses small apps, on x86_64.

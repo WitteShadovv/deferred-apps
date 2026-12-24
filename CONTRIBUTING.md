@@ -2,17 +2,15 @@
 
 Thanks for contributing.
 
-Deferred Apps is a small project with a strict bar for correctness: wrappers must stay lightweight, documentation must match behavior, and contributor changes should be easy to review.
+Deferred Apps has a strict bar for correctness: wrappers must stay lightweight, documentation must match behavior, and contributor changes should be easy to review.
 
 ## Your First Contribution
 
 Look through the [open issues](https://github.com/WitteShadovv/deferred-apps/issues), or fix something that bothers you. If there is an issue for it, leave a comment before you start, so that two people do not do the same work. You do not need permission.
 
-Reports from a real desktop help as much as code, because the automated tests do not cover GNOME or KDE.
+Reports from your desktop help as much as code.
 
 If you get stuck, open a draft pull request with what you have and ask there. If you cannot run all checks, say which ones you left out. A half-finished pull request is fine as long as it says so.
-
-One person reviews everything in spare time, so an answer can take a while. No response time is promised.
 
 ## Before You Start
 

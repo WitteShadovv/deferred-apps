@@ -897,7 +897,7 @@ in
       default = null;
       example = "60d";
       description = ''
-        EXPERIMENTAL: protect downloaded packages from garbage collection until the
+        Protect downloaded packages from garbage collection until the
         app was not started for this long. A number of days, or a duration in hours,
         days or weeks such as `"12h"`, `"60d"` or `"8w"`.
 
@@ -913,7 +913,7 @@ in
       default = "wait";
       example = "background";
       description = ''
-        EXPERIMENTAL: what to do when an app was updated and the new version is not
+        What to do when an app was updated and the new version is not
         downloaded yet.
 
         `"wait"` downloads it before the app starts. `"background"` starts the version
@@ -946,7 +946,7 @@ in
       default = "always";
       example = "ask";
       description = ''
-        EXPERIMENTAL: what to do after a long download. `"always"` opens the app.
+        What to do after a long download. `"always"` opens the app.
         With `"ask"`, a notification with an Open button says that the app is ready,
         so that no window takes the keyboard while you do something else. If you close
         the notification, or after 30 minutes, the app does not start.
@@ -990,7 +990,7 @@ in
         started from the desktop. Dialogs need `zenity` or `kdialog`, which you
         have to install yourself; without them the app is not downloaded.
 
-        EXPERIMENTAL: `"metered"` only asks if NetworkManager says or guesses that
+        `"metered"` only asks if NetworkManager says or guesses that
         the connection is metered, for example a phone hotspot. Otherwise it
         downloads without a question, also on systems without NetworkManager. With
         `updates = "background"`, an update is not downloaded over a metered

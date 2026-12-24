@@ -130,7 +130,7 @@ The [demo recordings](media/README.md#about-the-current-recording) are the only 
 
 ## Compressed copies
 
-The archives that [`keepCompressed`](options.md#compressed-copies) (v0.4.0, experimental) keeps, measured on 2026-12-24 on a laptop with an NVMe disk, an Intel Core i7-9750H and ext4. The system already contained a desktop and many apps. What it contains is left out in all columns; on a smaller system, everything here is more.
+The archives that [`keepCompressed`](options.md#compressed-copies) (v0.4.0) keeps, measured on 2026-12-24 on a laptop with an NVMe disk, an Intel Core i7-9750H and ext4. The system already contained a desktop and many apps. What it contains is left out in all columns; on a smaller system, everything here is more.
 
 | App | Archives | Unpacked | Unpacking, 3 runs |
 |---|--:|--:|--:|
@@ -143,7 +143,7 @@ btrfs with zstd (level 3) would store the same unpacked files in about 174 MB fo
 
 ## flatnix recipe mode
 
-[Recipe mode](flatnix.md#recipe-mode-experimental) with VLC 3.0.24, and the flatnix and nixpkgs revisions in `tests/flatnix/flake.lock`:
+[Recipe mode](flatnix.md#recipe-mode) with VLC 3.0.24, and the flatnix and nixpkgs revisions in `tests/flatnix/flake.lock`:
 
 - The recipe with everything it needs takes 289 MiB unpacked, 138 MiB of that for Python itself. This does not include VLC. Read with `nix path-info -rsSh`.
 - When the sandbox wrapper exists, asking Nix for it (`nix-build` on the recipe) took 0.04 to 0.07 s in three runs.

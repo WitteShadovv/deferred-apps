@@ -155,7 +155,7 @@ in
       default = { };
       example = lib.literalExpression "{ texlive = pkgs.texliveFull; }";
       description = ''
-        Experimental. Folders that show the content of a package and download it
+        Folders that show the content of a package and download it
         when a program first opens something in them. The attribute name is the
         name of the folder in {option}`programs.deferredApps.pathSettings.parent`.
 

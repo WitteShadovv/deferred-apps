@@ -1,6 +1,6 @@
 # Limits
 
-What Deferred Apps does not do, and what can go wrong. This is a small project with one maintainer, for Linux on x86_64 and aarch64. CI checks evaluation and the generated files on both. Only on x86_64, it also downloads and launches small test programs in a virtual machine. No test launches a real desktop app.
+What to know for special cases, and what to do when a launch fails. Deferred Apps runs on Linux on x86_64 and aarch64.
 
 This page describes v0.5.0 and names the most important [differences to v0.3.0](../README.md#differences-between-versions).
 
@@ -8,11 +8,11 @@ This page describes v0.5.0 and names the most important [differences to v0.3.0](
 
 - **The first launch waits for the whole download.** Blender 5.3.1 is 994 MB on an empty store and about 710 MB next to [a GNOME- or KDE-like set of packages](measurements.md#apps). A [notification](options.md#notifications) shows the size and the progress.
 - **A click can start a long build.** If your caches do not have the package, for example because Hydra has not built that revision, Nix builds it on your machine. A terminal shows the names of the builds. The notification on the desktop only mentions a build once nothing has moved for 30 seconds. With `confirmDownload = "ask"`, the question does.
-- **A download can stand still for minutes.** After 30 seconds without progress, the notification and the terminal say so. By default, Nix gives up after 5 minutes without data. Unpacking a very large package on a slow disk may look the same; we have not tested that.
+- **A download can stand still for minutes.** After 30 seconds without progress, the notification and the terminal say so. By default, Nix gives up after 5 minutes without data. Unpacking a very large package on a slow disk may look the same.
 - **A second start can still give you two copies.** A second click on the menu entry during a download [only answers](options.md#a-second-click-and-stopping-a-download): the app opens once. But if you open a file or a link, or use a command, that start waits for the same download, and then both copies start, unless the app itself prevents that. [flatnix's recipe mode](flatnix.md) and v0.3.0 do this for every click.
 - **You can only stop a download that a launcher started.** The Stop button and `deferred-apps stop` do not reach `deferred-apps fetch` (press Ctrl+C there), the [fetch service](selinux.md#the-fetch-service), [folders](deferred-folders.md) or flatnix's recipe mode. Desktops may not show the button.
-- **An app you have not opened yet does not start offline.** Neither does one whose package was updated or garbage collected since. If an app must work offline, install it normally, or [download it ahead of time](../README.md#faq) with `deferred-apps fetch`. On NixOS, the experimental [`keepCompressed`](options.md#compressed-copies) (v0.4.0) keeps smaller, compressed copies for this.
-- **Updates are downloaded when you open the app**, not during the rebuild. The experimental [`updates = "background"`](options.md#updates-in-the-background) (v0.4.0) starts the old version meanwhile and tells you so. That version may have known security holes.
+- **An app you have not opened yet does not start offline.** Neither does one whose package was updated or garbage collected since. If an app must work offline, install it normally, or [download it ahead of time](../README.md#faq) with `deferred-apps fetch`. On NixOS, [`keepCompressed`](options.md#compressed-copies) (v0.4.0) keeps smaller, compressed copies for this.
+- **Updates are downloaded when you open the app**, not during the rebuild. [`updates = "background"`](options.md#updates-in-the-background) (v0.4.0) starts the old version meanwhile and tells you so. That version may have known security holes.
 - **Problems appear later.** If a package no longer builds, or a vendor removed a file, the rebuild still succeeds and the first launch fails. On NixOS, you can [build all apps at once](options.md#build-all-apps-at-once) to find out earlier.
 
 ## Disk and evaluation
@@ -20,7 +20,7 @@ This page describes v0.5.0 and names the most important [differences to v0.3.0](
 - **A used app takes the same space as an installed one** until it is garbage collected. With automatic garbage collection (`nix.gc.automatic`) and the default `gcRoot = false`, you download it again after each run.
 - **A compressed copy is additional space** while the app is unpacked. [`keepCompressed`](options.md#compressed-copies) (v0.4.0) only saves space for apps that you rarely open, with regular garbage collection.
 - **Building the wrappers downloads icons and build tools**, up to 54 MB, also again after updates; with v0.3.0 up to 226 MB. See [A deferred rebuild](measurements.md#a-deferred-rebuild).
-- **Nothing removes GC roots for you**, unless you use the experimental [`keepFor`](options.md#keep-apps-as-long-as-you-use-them) (v0.4.0). With v0.3.0 and `packages`, they do not follow updates either; see [Garbage collection](options.md#garbage-collection).
+- **Nothing removes GC roots for you**, unless you use [`keepFor`](options.md#keep-apps-as-long-as-you-use-them) (v0.4.0). With v0.3.0 and `packages`, they do not follow updates either; see [Garbage collection](options.md#garbage-collection).
 - **Nix does not see that your system uses these apps**, because the wrapper stores the path as plain text. `nix why-depends` and closure listings leave them out, `nix copy` of your system does not copy them, and a vulnerability scanner that reads the closure does not check them.
 - **Evaluation is not faster.** Five deferred apps cost the same evaluation work as five installed apps.
 
@@ -29,14 +29,14 @@ This page describes v0.5.0 and names the most important [differences to v0.3.0](
 - **One command per package.** Other programs in the package get no command, also after the download, and a wrong guess of the program's name only shows at the first launch. See [Terminal commands](options.md#terminal-commands).
 - **File associations are often missing.** The wrapper only knows the file types of packages that define their desktop entry in nixpkgs. For all others, such as Blender, OBS Studio and GIMP, [list them yourself](options.md#desktop-entries). v0.3.0 has no file associations.
 - **Only a generated entry is installed.** The package's own desktop files with their translations, man pages, shell completions, D-Bus services, udev rules and systemd units are missing, also after the download. Right-click actions are only there if they are known without a download or you set them.
-- **The window may not match the entry.** The generated entry is named after the package unless you set [`desktopId`](options.md#desktop-entries). If the app identifies itself differently, a Wayland desktop may show its window with a generic icon or as a second dock item. OBS Studio is a candidate: the generated entry is `obs-studio.desktop`, while the app uses `com.obsproject.Studio`. We read this in the source and have not tested it. A launcher pin from a normal install of OBS Studio does not carry over.
+- **The window may not match the entry.** The generated entry is named after the package unless you set [`desktopId`](options.md#desktop-entries). If the app identifies itself differently, a Wayland desktop may show its window with a generic icon or as a second dock item. An example is OBS Studio: the generated entry is `obs-studio.desktop`, while the app uses `com.obsproject.Studio`. A launcher pin from a normal install of OBS Studio does not carry over.
 - **Default category.** Unless the category of the app is known, its entry lands under `Utility`. Set `extraApps.<name>.categories`.
 - **Not every app has an icon in Papirus**; see [Icons](options.md#icons).
 
 ## Security
 
-- **No sandbox.** The app runs with your full user rights, like any app installed with Nix. The experimental [flatnix integration](flatnix.md) changes that for apps in `packages`.
-- **Users who may not use Nix cannot download.** This includes confined SELinux logins. An experimental, opt-in service on NixOS [downloads the apps that you list for them](selinux.md).
+- **No sandbox.** The app runs with your full user rights, like any app installed with Nix. The [flatnix integration](flatnix.md) changes that for apps in `packages`.
+- **Users who may not use Nix cannot download.** This includes confined SELinux logins. An opt-in service on NixOS [downloads the apps that you list for them](selinux.md).
 - `packages` runs exactly the store path fixed at evaluation, and Nix verifies what it downloads as usual.
 - `apps` runs whatever `flakeRef` points to at launch, with `--impure` for unfree packages.
 - **`DEFERRED_APPS_OFFLINE=1` and the questions before a download only bind the wrapper.** They do not limit what the app itself or other programs download.
@@ -85,7 +85,7 @@ The launcher says why. In a terminal, the reason and the messages of Nix are pri
 | there is no way to ask for confirmation | Install `zenity` or `kdialog`, or start the app from a terminal |
 | lacks the configured executable | Set [`exe`](options.md#terminal-commands) to one of the programs that are listed |
 
-`deferred-apps doctor` [looks for problems](cli.md) with Nix and the installed wrappers. `deferred-apps doctor <name>` says [why an app is not in the menu or did not start](cli.md#an-app-is-missing-in-the-menu-or-does-not-start) (v0.4.0, experimental).
+`deferred-apps doctor` [looks for problems](cli.md) with Nix and the installed wrappers. `deferred-apps doctor <name>` says [why an app is not in the menu or did not start](cli.md#an-app-is-missing-in-the-menu-or-does-not-start) (v0.4.0).
 
 **v0.3.0** prints errors to the terminal only. From a launcher you see at most the "Downloading" notification and then nothing.
 

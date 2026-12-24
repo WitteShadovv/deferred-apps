@@ -1,6 +1,6 @@
 # Situation: you want to defer unfree apps such as Spotify and Discord.
 #
-# Think twice. cache.nixos.org has no builds of them, so the first launch fetches
+# cache.nixos.org has no builds of them, so the first launch fetches
 # the vendor's files and builds the package on your machine. That needs the build
 # recipe (.drv file). Without keepDrv it only exists on the machine that evaluated the
 # configuration, until garbage collection removes it, and then the launch fails.

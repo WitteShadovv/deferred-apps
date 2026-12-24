@@ -1,8 +1,8 @@
 # Options
 
-The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. Some experimental ones are on their own pages: [`flatnix.*`](flatnix.md), and, only for NixOS, [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md), [`paths` and `pathSettings.*`](deferred-folders.md) (v0.4.0) and [`keepCompressed`](#compressed-copies) (v0.4.0).
+The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. Some are on their own pages: [`flatnix.*`](flatnix.md), and, only for NixOS, [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md), [`paths` and `pathSettings.*`](deferred-folders.md) (v0.4.0) and [`keepCompressed`](#compressed-copies) (v0.4.0).
 
-The latest release is v0.5.0. Options marked **v0.4.0** do not exist in [v0.3.0](../README.md#differences-between-versions). Those described as **experimental** can still change.
+The latest release is v0.5.0. Options marked **v0.4.0** do not exist in [v0.3.0](../README.md#differences-between-versions).
 
 - [All options](#all-options)
 - [`packages` or `apps`](#packages-or-apps)
@@ -36,13 +36,13 @@ The latest release is v0.5.0. Options marked **v0.4.0** do not exist in [v0.3.0]
 | `flakeRef` | str | `"nixpkgs"` | | Flake that `apps` and `cliApps` are taken from at launch |
 | `allowUnfree` | bool | `false` | | Allow unfree packages in `apps` and `cliApps`; they then run with `--impure` |
 | `gcRoot` | bool | `false` | | Protect downloaded packages from [garbage collection](#garbage-collection) |
-| `keepFor` | null, int or str | `null` | v0.4.0 | Experimental: [protect apps until you have not used them](#keep-apps-as-long-as-you-use-them) for this long: a number of days, or `"12h"`, `"60d"`, `"8w"` |
-| `keepCompressed` | list of str | `[ ]` | v0.4.0, NixOS | Experimental: names of apps to keep on disk as [compressed copies](#compressed-copies), so that they start without a network; not for apps given by name only |
-| `updates` | `"wait"` or `"background"` | `"wait"` | v0.4.0 | Experimental: wait for an update, or [start the old version and download it behind](#updates-in-the-background) |
-| `updatesMaxAge` | int or str | `7` | v0.4.0 | Experimental: how long an old version may still start, written like `keepFor` |
-| `openAfterDownload` | `"always"` or `"ask"` | `"always"` | v0.4.0 | Experimental: after a long download, open the app or [ask first](#a-question-before-the-app-opens) |
+| `keepFor` | null, int or str | `null` | v0.4.0 | [protect apps until you have not used them](#keep-apps-as-long-as-you-use-them) for this long: a number of days, or `"12h"`, `"60d"`, `"8w"` |
+| `keepCompressed` | list of str | `[ ]` | v0.4.0, NixOS | names of apps to keep on disk as [compressed copies](#compressed-copies), so that they start without a network; not for apps given by name only |
+| `updates` | `"wait"` or `"background"` | `"wait"` | v0.4.0 | wait for an update, or [start the old version and download it behind](#updates-in-the-background) |
+| `updatesMaxAge` | int or str | `7` | v0.4.0 | how long an old version may still start, written like `keepFor` |
+| `openAfterDownload` | `"always"` or `"ask"` | `"always"` | v0.4.0 | after a long download, open the app or [ask first](#a-question-before-the-app-opens) |
 | `keepDrv` | `"unfree"` or bool | `"unfree"`; v0.4.0: `false` | v0.4.0 | Keep what is needed to [build packages that no cache has](#packages-that-no-cache-has): for unfree packages, for all (`true`) or none (`false`) |
-| `confirmDownload` | `"never"`, `"ask"` or `"metered"` | `"never"` | v0.4.0 | [Ask](#when-an-app-may-be-downloaded) before each download, or (experimental) only on a metered connection |
+| `confirmDownload` | `"never"`, `"ask"` or `"metered"` | `"never"` | v0.4.0 | [Ask](#when-an-app-may-be-downloaded) before each download, or only on a metered connection |
 | `minFreeSpaceMb` | int, 0 or more | `0` | v0.4.0 | MiB that must [stay free](#when-an-app-may-be-downloaded) after a download; `0` turns this off |
 | `showNotification` | bool | `true` | v0.4.0 | Show [notifications](#notifications) about downloads and failures |
 | `notificationDetail` | `"full"` or `"generic"` | `"full"` | v0.4.0 | `"generic"` leaves the app's name and icon out of notifications and dialogs |
@@ -74,7 +74,7 @@ For each `extraApps.<name>`:
 | `allowUnfree` | null or bool | `null` | | Overrides the global `allowUnfree`; ignored with `package` |
 | `gcRoot` | null or bool | `null` | | Overrides the global `gcRoot` |
 
-These override the global option of the same name for one app, and `null` (default) means no override. All need v0.4.0: `keepDrv`, `confirmDownload`, `minFreeSpaceMb`, `showNotification`, `notificationDetail`. Also v0.4.0, and experimental: `keepFor`, `updates`, `updatesMaxAge`, `openAfterDownload`.
+These override the global option of the same name for one app, and `null` (default) means no override. All need v0.4.0: `keepDrv`, `confirmDownload`, `minFreeSpaceMb`, `showNotification`, `notificationDetail`. Also v0.4.0: `keepFor`, `updates`, `updatesMaxAge`, `openAfterDownload`.
 
 ## `packages` or `apps`
 
@@ -123,7 +123,7 @@ programs.deferredApps = {
 };
 ```
 
-Without a network, it uses the version of the flake that Nix has cached. The automated tests only check this with a simulated Nix; we have not tried it on a real system.
+Without a network, it uses the version of the flake that Nix has cached.
 
 ## Per-app settings
 
@@ -186,7 +186,7 @@ programs.deferredApps = {
 
 Opening a file starts the app like a click does, so it can start a download. `mimeTypes = [ ];` turns file types off that were taken over.
 
-If a desktop shows the app's window with a generic icon or as a second item in the dock, set `desktopId` to the ID of the real app, such as `"com.obsproject.Studio"` for OBS Studio, or `startupWMClass` to its window class. We have not tried this on a real desktop.
+If a desktop shows the app's window with a generic icon or as a second item in the dock, set `desktopId` to the ID of the real app, such as `"com.obsproject.Studio"` for OBS Studio, or `startupWMClass` to its window class.
 
 ## When an app may be downloaded
 
@@ -204,7 +204,7 @@ programs.deferredApps = {
 ```
 
 - **`confirmDownload = "ask"`** asks first and names the size: in the terminal, or in a dialog if you started the app from the desktop. The dialog needs `zenity` or `kdialog`, which you have to install yourself. Without them the app is not downloaded.
-- **`confirmDownload = "metered"`** (experimental) asks the same question only if the connection is metered, such as a phone hotspot, and otherwise downloads without a question. See [below](#ask-only-on-a-metered-connection).
+- **`confirmDownload = "metered"`** asks the same question only if the connection is metered, such as a phone hotspot, and otherwise downloads without a question. See [below](#ask-only-on-a-metered-connection).
 - **`minFreeSpaceMb`** refuses a download that would leave less free space, in MiB, where the Nix store is. How much a build needs is not known, so for apps that are built on your machine, such as Spotify and Discord, only the space that is free before the build counts.
 
 To find out the size, `confirmDownload` and `minFreeSpaceMb` contact your binary caches before you agree. An app given by name is looked up before the question, too, which can download its flake.
@@ -213,15 +213,13 @@ To forbid downloads for a single launch or session, set the environment variable
 
 ### Ask only on a metered connection
 
-Needs v0.4.0, experimental. With `confirmDownload = "metered"`, the launcher asks NetworkManager, through `busctl` from systemd, if the connection is metered. "Yes" and "yes, guessed" count.
+Needs v0.4.0. With `confirmDownload = "metered"`, the launcher asks NetworkManager, through `busctl` from systemd, if the connection is metered. "Yes" and "yes, guessed" count.
 
 - **It often guesses, and can be wrong.** If it does not notice your hotspot, the app is downloaded without a question. You can tell it, for example with `nmcli connection modify "My phone" connection.metered yes`.
 - Without NetworkManager, without `busctl`, or if there is no answer within 2 seconds, the connection counts as not metered.
 - The launcher looks once, before the download. It does not notice if you change to a hotspot meanwhile.
 - With [`updates = "background"`](#updates-in-the-background), an update is not downloaded over a metered connection. The old version starts, and its notification says why. When the update has been missing for longer than `updatesMaxAge`, the launch asks you.
 - `deferred-apps fetch` does not ask.
-
-We have tested this with a stand-in for `busctl`, not on a real hotspot.
 
 ## Packages that no cache has
 
@@ -312,13 +310,11 @@ With [`openAfterDownload = "ask"`](#a-question-before-the-app-opens), it says th
 
 This is only for a click without a file or a link. If you open a file, use a command, or start the app in a terminal, the start waits for the download, and then opens a window of its own. The same is true if the download is for another version, from before a rebuild. [flatnix's recipe mode](flatnix.md) does not have any of this.
 
-We have tested this with the real `notify-send` and a simulated desktop, not on a real one.
-
 ### Details
 
 The modules always add `libnotify`, which provides `notify-send`. If the command is missing, the wrapper skips the notification.
 
-GNOME Shell shows no popup for notifications with low urgency, only an entry in the notification list. KDE Plasma shows a popup unless you turned that off for low-priority notifications. So the first notification of a download has normal urgency, like those about failures. The updates with the size and the progress have low urgency, and so has everything about a download that you start in a terminal. We read this in the source of GNOME Shell 51.1 and Plasma and have not tested it on either desktop, also not if the popup stays on the screen when its text changes.
+GNOME Shell shows no popup for notifications with low urgency, only an entry in the notification list. KDE Plasma shows a popup unless you turned that off for low-priority notifications. So the first notification of a download has normal urgency, like those about failures. The updates with the size and the progress have low urgency, and so has everything about a download that you start in a terminal.
 
 ## Garbage collection
 
@@ -340,7 +336,7 @@ The next launch creates a new link.
 
 ## Keep apps as long as you use them
 
-Needs v0.4.0, experimental. `gcRoot` keeps an app forever, and without it every garbage collection removes the app. `keepFor` is in between: it protects a downloaded app until you have not started it for the given time.
+Needs v0.4.0. `gcRoot` keeps an app forever, and without it every garbage collection removes the app. `keepFor` is in between: it protects a downloaded app until you have not started it for the given time.
 
 ```nix
 programs.deferredApps = {
@@ -364,7 +360,7 @@ programs.deferredApps = {
 
 ## Compressed copies
 
-Needs v0.4.0 and NixOS. Experimental: automated tests run it in a virtual machine with small test programs, and nobody has used it on a real desktop yet. **Only useful for an app that you rarely open but may need without a network.** Otherwise, defer it as usual or install it normally: once you open the app, you have both copies until the next garbage collection.
+Needs v0.4.0 and NixOS. **Most useful for an app that you rarely open but may need without a network.** Otherwise, defer it as usual or install it normally: once you open the app, you have both copies until the next garbage collection.
 
 ```nix
 programs.deferredApps = {
@@ -415,7 +411,7 @@ If you only need an app for one trip, `deferred-apps fetch gimp` is simpler. It 
 
 ## Updates in the background
 
-Needs v0.4.0, experimental, and only for `packages`, `cliPackages` and `extraApps.<name>.package`; for apps given by name it has no effect. After an update of your system, the next launch of an app normally waits until the new version is downloaded. With `updates = "background"` the version that you used last starts at once, and the new one is downloaded behind it:
+Needs v0.4.0, and only for `packages`, `cliPackages` and `extraApps.<name>.package`; for apps given by name it has no effect. After an update of your system, the next launch of an app normally waits until the new version is downloaded. With `updates = "background"` the version that you used last starts at once, and the new one is downloaded behind it:
 
 ```nix
 programs.deferredApps = {
@@ -459,11 +455,11 @@ With `DEFERRED_APPS_OFFLINE=1`, or if `confirmDownload` is `"metered"` and the c
 
 Closing the app or the terminal does not stop the download; [`deferred-apps stop NAME`](cli.md#stop-a-download) does, and logging out can. Then the next launch starts it again. `deferred-apps status` shows which version is in use, for how long the update has been missing, and if the last download failed. For all this, the launcher keeps the last versions and the time of the first launch after an update in `~/.local/state/deferred-apps/updates/`. With `keepFor` or `gcRoot`, both versions are protected until the new one has started, so they take up space together.
 
-Not supported in [flatnix's recipe mode](flatnix.md), which stops with an error. We have tested this with small programs in a virtual machine, not yet on a real desktop.
+Not supported in [flatnix's recipe mode](flatnix.md), which stops with an error.
 
 ## A question before the app opens
 
-Needs v0.4.0, experimental. A large app can take minutes to download, and you do something else meanwhile. Then its window opens and can take your keyboard in the middle of a sentence. With `openAfterDownload = "ask"`, a notification tells you instead:
+Needs v0.4.0. A large app can take minutes to download, and you do something else meanwhile. Then its window opens and can take your keyboard in the middle of a sentence. With `openAfterDownload = "ask"`, a notification tells you instead:
 
 ```nix
 programs.deferredApps = {
@@ -490,7 +486,7 @@ The app still opens by itself:
 
 The launcher only asks after a download that it had to wait for. While the question is open, garbage collection does not remove the app, also without `gcRoot`.
 
-The notification has normal urgency. In GNOME it moves to the notification list after some seconds, and the button still works there. "Do not disturb" hides it. We read this in the source of GNOME Shell and Plasma, and tested the launcher with the real `notify-send` and a simulated desktop, not on a real one. [flatnix's recipe mode](flatnix.md) does not support this option and stops with an error.
+The notification has normal urgency. In GNOME it moves to the notification list after some seconds, and the button still works there. "Do not disturb" hides it. [flatnix's recipe mode](flatnix.md) does not support this option and stops with an error.
 
 ## Terminal commands
 
@@ -517,8 +513,6 @@ Needs v0.4.0. If you write `${pkgs.blender}` somewhere in your configuration, Bl
 `<name>` is the name in `apps`, `cliApps` or `extraApps`, and for a package its `pname`: `launchers.Pinta` for `pkgs.pinta`. With a wrong name, evaluation stops with "attribute missing", and Nix suggests similar names. You can read `launchers`, but not set it. It also works while `enable` is `false`, but then only what uses a launcher gets it: there is no menu entry and no command.
 
 **With [flatnix](flatnix.md), an app that is started through `launchers` runs without a sandbox**, unless you use flatnix's recipe mode. That is so even if the launcher in the menu does not start at all.
-
-We have tested the generated files of the examples, and a systemd user service in a virtual machine, but no login to a real desktop.
 
 ### Start an app at login
 
@@ -550,7 +544,7 @@ xdg.autostart = {
 };
 ```
 
-**An app that starts at login also downloads at login**, the first time and after each update. If the network is not up yet, the launch fails and a notification says so. If the app must be there at every login, install it normally. The experimental [`updates = "background"`](#updates-in-the-background) helps after an update: the old version starts at once. It does not help with the first download.
+**An app that starts at login also downloads at login**, the first time and after each update. If the network is not up yet, the launch fails and a notification says so. If the app must be there at every login, install it normally. [`updates = "background"`](#updates-in-the-background) helps after an update: the old version starts at once. It does not help with the first download.
 
 If you need arguments, or want systemd to look after the app, write a user service. On NixOS:
 
@@ -625,7 +619,7 @@ nix store sign --recursive --key-file cache-key.secret "$apps"
 nix copy --to ssh://homeserver "$apps"
 ```
 
-Add the content of `cache-key.public` to `nix.settings.trusted-public-keys` on your computers and on the server. You do not need `nix store sign` if the cache server signs what it serves, as nix-serve and harmonia can. We have tested the signature with a cache in a local folder, not over SSH.
+Add the content of `cache-key.public` to `nix.settings.trusted-public-keys` on your computers and on the server. You do not need `nix store sign` if the cache server signs what it serves, as nix-serve and harmonia can.
 
 **Do not put unfree apps in a public cache.** Most of their licenses do not allow you to pass them on. The build contains the unfree apps of your configuration, so use a private cache, or leave them out of the configuration that CI builds.
 

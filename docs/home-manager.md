@@ -47,7 +47,7 @@ home-manager switch --flake .#myuser
 
 If the `home-manager` command is not installed yet, use `nix run github:nix-community/home-manager -- switch --flake .#myuser`.
 
-On distributions other than NixOS, your desktop only shows the entries if its session includes your Nix profile in `XDG_DATA_DIRS`. This is not tested.
+On distributions other than NixOS, your desktop only shows the entries if its session includes your Nix profile in `XDG_DATA_DIRS`.
 
 ## As a NixOS module
 

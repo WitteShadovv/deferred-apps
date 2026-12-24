@@ -1,12 +1,12 @@
 # Getting help
 
-Deferred Apps has one maintainer, who works on it in spare time. There is no chat, and no response time is promised.
+Questions are welcome, also basic ones. Most answers are one click away, and for everything else there is a form.
 
 ## Look here first
 
 - [FAQ and trust](docs/faq-and-trust.md): what it runs and downloads, what can go wrong, how to remove it
 - [When a launch fails](docs/limits.md#when-a-launch-fails): how to see the real error
-- [Limits](docs/limits.md): what Deferred Apps does not do, for example offline first launches
+- [Limits](docs/limits.md): special cases, for example a first launch without a network
 - [Options](docs/options.md): all settings
 - [Open and closed issues](https://github.com/WitteShadovv/deferred-apps/issues?q=is%3Aissue)
 
@@ -36,4 +36,4 @@ Note that `nix run nixpkgs#...` can start another version than your configuratio
 
 The latest release is v0.5.0. Please say which version you use.
 
-Older releases get no fixes, so please try the latest one before you report a bug. If you can, try the development branch too: the problem may be fixed there.
+Fixes go into the latest release, so please try it before you report a bug.

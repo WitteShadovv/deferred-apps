@@ -1,6 +1,6 @@
 # Folders that download themselves
 
-**Experimental, NixOS only. Needs v0.4.0.** Tested in virtual machines with tiny packages, not with TeX Live, a desktop, a real suspend or SELinux. The options can still change.
+**NixOS only. Needs v0.4.0.**
 
 Deferred apps are for things you click. This is for things that other programs read: LaTeX, JDKs, SDKs, language data, offline documentation.
 

@@ -32,7 +32,7 @@ You can mix them. Installing daily apps normally and deferring the large, rare o
 
 [^gcroot]: With v0.3.0 and `packages`, the link stays on the first version you opened. After an update, the new version is not protected and the old one keeps using disk space. v0.4.0 moves the link to the new version at the next launch; see [Garbage collection](options.md#garbage-collection).
 
-[^flatnix]: An experimental option starts deferred apps in the sandbox of [flatnix](flatnix.md).
+[^flatnix]: An option starts deferred apps in the sandbox of [flatnix](flatnix.md).
 
 [^apps]: With the `packages` option. The `apps` option takes names and looks them up in a flake at launch, so your overlays do not apply; see [Options](options.md#packages-or-apps).
 
@@ -45,7 +45,7 @@ You can mix them. Installing daily apps normally and deferring the large, rare o
 - The app starts at once and offline, straight after the rebuild.
 - You get the whole package: every command, file associations, man pages, shell completions.
 - A download or build that fails does so during the rebuild, and not when you need the app.
-- Any user of the machine can start it. A deferred app can only be downloaded by a user who may use the Nix daemon (`nix.settings.allowed-users`, everyone by default). For others, there is an experimental [download service](selinux.md) on NixOS.
+- Any user of the machine can start it. A deferred app can only be downloaded by a user who may use the Nix daemon (`nix.settings.allowed-users`, everyone by default). For others, there is a [download service](selinux.md) on NixOS.
 
 **What Deferred Apps does better**
 
@@ -120,7 +120,7 @@ Evaluation takes the same work either way, and an app you have opened takes the 
 
 **What it does better**
 
-- **A sandbox.** By default an app has hardly any access to your files, network and devices, and the packager grants what it needs. How tight that is differs per app. Apps started by Deferred Apps run with your full user rights, unless you use the experimental [flatnix option](flatnix.md).
+- **A sandbox.** By default an app has hardly any access to your files, network and devices, and the packager grants what it needs. How tight that is differs per app. Apps started by Deferred Apps run with your full user rights, unless you use the [flatnix option](flatnix.md).
 - **Updates independent of your system.** `flatpak update` gets a new version without a rebuild or a change to `flake.lock`, and downloads only what changed.
 - Apps are ready and work offline once installed, and Nix garbage collection does not touch them.
 - Once Flatpak is enabled on your system, you can install apps from a graphical app store, without writing Nix.
@@ -130,8 +130,6 @@ Evaluation takes the same work either way, and an app you have opened takes the 
 - The app is not downloaded until you open it. Flatpak downloads it when you install it, and updates it even if you never open it.
 - The app is the package from your nixpkgs, pinned by your `flake.lock`, with your overlays.
 - The menu entries follow your configuration and its rollbacks. Flatpak apps can be declared as well, with [nix-flatpak](https://github.com/gmodena/nix-flatpak) or [declarative-flatpak](https://github.com/in-a-dil-emma/declarative-flatpak), but nix-flatpak says that its installations "are not generational".
-
-We have not compared download sizes with Flatpak.
 
 **Pick Flatpak when** you want a sandbox, faster app updates than your system gets, or an app that nixpkgs does not have or that works badly there.
 
@@ -160,7 +158,7 @@ We have not compared download sizes with Flatpak.
 
 Its overlay offers a wrapped version, without a menu entry, of every nixpkgs package that names its main program.
 
-Its README calls Lazy Apps experimental, and its author [wrote in May 2025](https://discourse.nixos.org/t/63769) that they will not develop it further and that others are welcome to take it over. The last change we saw is from December 2025. Deferred Apps is young as well: first released in December 2025, one maintainer.
+The author of Lazy Apps [wrote in May 2025](https://discourse.nixos.org/t/63769) that they will not develop it further and that others are welcome to take it over. The last change we saw is from December 2025. Deferred Apps was first released in December 2025 and is actively developed.
 
 **Pick Lazy Apps when** you want to defer a few packages, prefer little code, or want to write the menu entries yourself.
 

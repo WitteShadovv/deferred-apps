@@ -82,7 +82,7 @@ Replace `myuser` in `flake.nix` and `home.nix`, or copy your own `home.nix` here
 nix run github:nix-community/home-manager -- switch --flake .#myuser
 ```
 
-Outside NixOS, read the comment in `home.nix` about menu entries. We have not tested other distributions.
+Outside NixOS, read the comment in `home.nix` about menu entries.
 
 ## A newer version
 

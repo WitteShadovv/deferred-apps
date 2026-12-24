@@ -17,7 +17,7 @@ Together 36.3 MiB. Sizes include dependencies, which can be shared.
 package. Everything else is removed by the next garbage collection, unless something
 else on your system uses it.
 
-The experimental options add these states:
+These options add more states:
 
 | State | Meaning |
 |-------|---------|
@@ -84,7 +84,7 @@ goes away. Like every `fetch`, it does not ask first, also not on a metered conn
 
 ### An app is missing in the menu, or does not start
 
-Experimental. Needs v0.4.0. With the name of an app, `doctor` explains what happened
+Needs v0.4.0. With the name of an app, `doctor` explains what happened
 to it. It only reads. This is an example:
 
 ```console
@@ -113,7 +113,7 @@ with a [flatnix sandbox](flatnix.md) write no log, so it cannot say why they fai
 
 ### What would I save?
 
-Experimental. Needs v0.4.0. `savings` answers this for your own computer, before
+Needs v0.4.0. `savings` answers this for your own computer, before
 you use Deferred Apps. It does not need the module, root or a configuration. The
 output looks like this, with made-up numbers:
 
@@ -190,7 +190,7 @@ If a manifest cannot be read, links of unknown apps are kept.
 
 ### One app stops the rebuild
 
-Experimental. Needs v0.4.0. A rebuild fails as a whole when a single app cannot be
+Needs v0.4.0. A rebuild fails as a whole when a single app cannot be
 built or downloaded, for example because the server of its vendor is down.
 `rescue` builds the same NixOS or Home Manager configuration once with a launcher
 in place of that app:

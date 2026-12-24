@@ -8,7 +8,7 @@
 #     warn about the launchers that will not start and about those that start
 #     without a sandbox. Nothing is changed.
 #
-#   programs.deferredApps.flatnix.enable = true (experimental)
+#   programs.deferredApps.flatnix.enable = true
 #     recipe mode, see ../lib/flatnix-recipe.nix and ../docs/flatnix.md
 #
 # Recipe mode takes the launcher out of flatnix (`exclude`) and gives it a
@@ -109,7 +109,7 @@ let
     }
     Choose one:
       - install these apps normally, so that flatnix can wrap them
-      - try the experimental programs.deferredApps.flatnix.enable = true
+      - set programs.deferredApps.flatnix.enable = true
       - accept it: add the names to programs.deferredApps.flatnix.ignore
     See docs/flatnix.md in deferred-apps.
   '';
@@ -157,8 +157,8 @@ let
       then
         throw ''
           deferred-apps: '${name}' is a flatnix wrapper, which cannot be downloaded on first launch.
-          Pass the original package and set programs.deferredApps.flatnix.enable = true
-          (experimental), or install the wrapper normally.''
+          Pass the original package and set programs.deferredApps.flatnix.enable = true,
+          or install the wrapper normally.''
       else
         launcher
     else if !flatnixOn then
@@ -187,7 +187,7 @@ in
       default = false;
       example = true;
       description = ''
-        EXPERIMENTAL: start deferred apps in the sandbox that flatnix makes for
+        Start deferred apps in the sandbox that flatnix makes for
         them (`security.flatnix`).
 
         The app is downloaded on first launch, outside the sandbox. Then its
