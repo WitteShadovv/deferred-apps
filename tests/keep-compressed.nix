@@ -295,7 +295,7 @@ in
         # A damaged file is noticed now and not at the launch
         configure "file://$PWD/signed"
         nar=$(sed -n 's/^URL: //p' "signed/$(hash ${library}).narinfo")
-        printf X | dd of="signed/$nar" bs=1 seek=200000 conv=notrunc status=none
+        printf DAMAGED! | dd of="signed/$nar" bs=1 seek=200000 conv=notrunc status=none
         attempt
         said "a downloaded file is damaged" && said "would try again" || fail "damaged"
         ! ready ${app} && ! has ${library} || fail "a damaged archive was kept"
@@ -303,7 +303,7 @@ in
         # An interrupted download goes on: the start of the file is not read again, so it
         # does not matter that it is damaged now
         cp "good/$nar" "signed/$nar"
-        printf X | dd of="signed/$nar" bs=1 seek=0 conv=notrunc status=none
+        printf DAMAGED! | dd of="signed/$nar" bs=1 seek=0 conv=notrunc status=none
         head -c 100000 "good/$nar" > "kept/work/nar/$(hash ${library}).nar"
         echo "file://$PWD/signed/$nar" > "kept/work/$(hash ${library}).source"
         attempt
@@ -416,7 +416,7 @@ in
         # A file that stays damaged is not downloaded without end
         rm -rf kept
         cp -r signed broken
-        printf X | dd of="broken/$nar" bs=1 seek=200000 conv=notrunc status=none
+        printf DAMAGED! | dd of="broken/$nar" bs=1 seek=200000 conv=notrunc status=none
         configure "file://$PWD/broken"
         ATTEMPTS=9 attempt
         [ "$(grep -c "app: downloading" output)" = 3 ] && ! ready ${app} || fail "should stop after three downloads"
@@ -500,7 +500,7 @@ in
         attempt
 
         # Damage that keeps the size: found after a launcher asked, but not at every run
-        damage() { printf X | dd of="kept/nar/$(hash ${library}).nar" bs=1 seek=200000 conv=notrunc status=none; }
+        damage() { printf DAMAGED! | dd of="kept/nar/$(hash ${library}).nar" bs=1 seek=200000 conv=notrunc status=none; }
         configure "file://$PWD/signed"
         damage
         touch -d "1 hour ago" kept/checked
