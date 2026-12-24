@@ -75,7 +75,7 @@ For each `extraApps.<name>`:
 | `allowUnfree` | null or bool | `null` | | Overrides the global `allowUnfree`; ignored with `package` |
 | `gcRoot` | null or bool | `null` | | Overrides the global `gcRoot` |
 
-These override the global option of the same name for one app, and `null` (default) means no override. All need v0.4.0: `keepDrv`, `offline`, `confirmDownload`, `preDownloadCheck` (`""` for no check), `minFreeSpaceMb`, `showNotification`, `notificationTitle`, `notificationBody`, `notificationDetail`. These need v0.4.0: `keepFor`, `updates`, `updatesMaxAge`, `openAfterDownload`, `openAfterDownloadThreshold`.
+These override the global option of the same name for one app, and `null` (default) means no override. All need v0.4.0: `keepDrv`, `offline`, `confirmDownload`, `preDownloadCheck` (`""` for no check), `minFreeSpaceMb`, `showNotification`, `notificationTitle`, `notificationBody`, `notificationDetail`. Also v0.4.0, and experimental: `keepFor`, `updates`, `updatesMaxAge`, `openAfterDownload`, `openAfterDownloadThreshold`.
 
 ## `packages` or `apps`
 
@@ -370,7 +370,7 @@ These notifications have normal urgency, so that GNOME shows them as a popup; on
 When the launch waits for the download as with `"wait"`:
 
 - The old version is gone, for example after a garbage collection, or you have not started the app since you turned the option on.
-- The update has been missing for longer than `updatesMaxAge`, 7 days by default, counted from the first launch after the update. A newer update does not start this time again. **From then on, the app does not start without a network**, although the old version is still there: the notification says "Updating libreoffice before it opens" and since when the update has been missing. For a longer time offline, set `updatesMaxAge` higher, for example `"8w"`.
+- The update has been missing for longer than `updatesMaxAge`, 7 days by default, counted from the first launch after the update. A newer update does not start this time again. **From then on, the app does not start without a network**, although the old version is still there: the notification says "Updating Libreoffice before it opens" and since when the update has been missing. For a longer time offline, set `updatesMaxAge` higher, for example `"8w"`.
 - You went back to an older system generation. The newer version does not start in its place. (One case is not recognised: the older build has the same version number, and you have never started it.)
 - `confirmDownload = "ask"`: you are asked first, then it waits.
 

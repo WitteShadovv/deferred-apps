@@ -14,7 +14,7 @@ programs.deferredApps = {
 };
 ```
 
-After the rebuild there are the folders `/deferred/texlive` and `/deferred/jdk`. They show the content of the package, read-only. Nothing is downloaded until a program opens something inside: then it waits, Nix downloads the package, and the program reads on. Use such a folder where a program wants a path, for example `JAVA_HOME=/deferred/jdk`. It adds no command and no menu entry.
+After the rebuild there are the folders `/deferred/texlive` and `/deferred/jdk`. They show the content of the package, read-only. Nothing is downloaded until a program opens something inside: then it waits, Nix downloads the package, and the program reads on. Use such a folder where a program wants a path, for example `JAVA_HOME=/deferred/jdk/lib/openjdk`. It adds no command and no menu entry.
 
 ## When not to use this
 
@@ -104,3 +104,5 @@ There is no Home Manager version, because mounting needs root.
 ## How it works
 
 Each folder is a systemd automount. On the first access, the kernel holds the program and systemd starts `deferred-path-<name>.service`. This asks the Nix daemon for the exact store path from your configuration, as its own unprivileged user (`deferred-apps-paths`, which is added to the users that may connect to the daemon). It cannot be given another path. Then systemd shows the store path in the folder, with a read-only bind mount. Your system only holds the store path as text, so the package is not part of it, and [the same limits](limits.md#disk-and-evaluation) apply as for apps.
+
+All folders share this one user, and root shows whatever the link of that user points to. So somebody who took over the user could show other content in the folders.

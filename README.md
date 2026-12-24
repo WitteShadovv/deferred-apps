@@ -120,19 +120,7 @@ To try v0.4.0 before its release, use the development branch: `github:WitteShado
 
 To look at a launcher script first, [build one for a small package](docs/faq-and-trust.md#what-runs-on-your-machine).
 
-### Experimental in v0.4.0
-
-**Not released yet, and new:** these have been tested in virtual machines and with stand-ins, not in daily use, and can still change. The options are off by default.
-
-- [`updates = "background"`](docs/options.md#updates-in-the-background): after an update, the version you have starts at once and the new one downloads behind it. A notification says so; if it cannot be sent, the launch waits.
-- [`keepFor = "60d"`](docs/options.md#keep-apps-as-long-as-you-use-them): garbage collection spares an app until you have not opened it for that long.
-- [`openAfterDownload = "ask"`](docs/options.md#a-question-before-the-app-opens): after a long download, a notification with an Open button instead of a window that opens by itself.
-- [`paths`](docs/deferred-folders.md), NixOS only: folders that download themselves when a program reads them, for LaTeX, JDKs or SDKs. Downloads and updates of folders are silent.
-- [`deferred-apps savings`](docs/cli.md#what-would-i-save) shows what deferring your installed apps would free, and [`deferred-apps rescue`](docs/cli.md#one-app-stops-the-rebuild) builds your system once without the one app that fails.
-
 ## Is it for you?
-
-To see what it would free on your computer, run `nix run github:WitteShadovv/deferred-apps/development#savings`. It changes nothing. Experimental, and not released yet; see [What would I save?](docs/cli.md#what-would-i-save)
 
 **A good fit:**
 
@@ -148,6 +136,8 @@ To see what it would free on your computer, run `nix run github:WitteShadovv/def
 - **You mostly open files from the file manager.** With v0.3.0, "Open with" does not list the app. With v0.4.0 it does for packages such as Firefox and VS Code, but for others, including Blender, OBS Studio and GIMP, you have to [list the file types yourself](docs/options.md#desktop-entries).
 - **The app needs system integration.** Man pages, shell completions, D-Bus services, udev rules and systemd units are not installed. Apps with their own NixOS module, such as `programs.steam`, are not replaced by this.
 - **You want a rebuild to prove that everything works.** A package that fails to download or build now fails when you open it. With v0.3.0, you see no error message when you start it from a launcher.
+
+To see what deferring would free on your computer, run `nix run github:WitteShadovv/deferred-apps/development#savings`. It changes nothing. Experimental, and not released yet; see [What would I save?](docs/cli.md#what-would-i-save)
 
 This is a small project with one maintainer. The automated tests check evaluation and the generated files on x86_64 and aarch64. On x86_64, a virtual machine also downloads and launches small test programs. No test launches a real desktop app. The full list is in [Limits](docs/limits.md). [FAQ and trust](docs/faq-and-trust.md) says what runs on your machine, what is verified and how to remove everything.
 
@@ -283,6 +273,16 @@ in {
 <!-- END MANAGED RELEASE TARBALL EXAMPLE: home-manager -->
 
 </details>
+
+### Experimental in v0.4.0
+
+**Not released yet, and new:** these have been tested in virtual machines and with stand-ins, not in daily use, and can still change. The options are off by default.
+
+- [`updates = "background"`](docs/options.md#updates-in-the-background): after an update, the version you have starts at once and the new one downloads behind it. A notification says so; if it cannot be sent, the launch waits.
+- [`keepFor = "60d"`](docs/options.md#keep-apps-as-long-as-you-use-them): garbage collection spares an app until you have not opened it for that long.
+- [`openAfterDownload = "ask"`](docs/options.md#a-question-before-the-app-opens): after a long download, a notification with an Open button instead of a window that opens by itself.
+- [`paths`](docs/deferred-folders.md), NixOS only: folders that download themselves when a program reads them, for LaTeX, JDKs or SDKs. Downloads and updates of folders are silent.
+- [`deferred-apps rescue`](docs/cli.md#one-app-stops-the-rebuild) builds your system once without the one app that fails. For `savings`, see [Is it for you?](#is-it-for-you)
 
 ## Reference
 

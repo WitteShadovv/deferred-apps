@@ -40,11 +40,12 @@ There is no background service, no timer, no root helper and no automatic update
 
 The project collects no data: the only network traffic comes from the Nix commands in the script, and from commands that you put into `preDownloadCheck` (v0.4.0).
 
-**What it writes in your home folder:** with `gcRoot = true`, links in `~/.local/share/deferred-apps`. v0.4.0 also writes:
+**What it writes in your home folder:** with `gcRoot = true` or `keepFor` (v0.4.0), links in `~/.local/share/deferred-apps`. v0.4.0 also writes:
 
 - the messages of the last download of each app that you started without a terminal, in `~/.local/state/deferred-apps`
 - empty lock files in `~/.local/share/deferred-apps/locks`, but only if the session has no `XDG_RUNTIME_DIR`
 - only with `updates = "background"` (v0.4.0), the versions an app was started in before, and since when an update is missing, in `~/.local/state/deferred-apps/updates`
+- only with `keepFor` (v0.4.0), the names of the apps that its timer looks after, in `~/.local/share/deferred-apps/keep-for`
 - with `home-manager.useUserPackages`, a link to the list of your deferred apps, `~/.local/share/deferred-apps/apps.d`. Home Manager makes it and removes it again.
 
 The app runs with your full user rights, like any app installed with Nix. **Deferring adds no sandbox.** An experimental option of v0.4.0 starts the apps in the sandbox of [flatnix](flatnix.md).
@@ -158,13 +159,13 @@ The full list is in [Limits](limits.md).
 **To remove everything:**
 
 1. Delete the `programs.deferredApps` settings, the module import and the flake input. Then rebuild. The menu entries and commands are gone.
-2. Each user who opened an app deletes this directory, if it exists. With `gcRoot = true` it holds the links that keep the apps on the disk:
+2. Each user who opened an app deletes this directory, if it exists. With `gcRoot = true` or `keepFor` it holds the links that keep the apps on the disk:
 
    ```bash
    rm -r "${XDG_DATA_HOME:-$HOME/.local/share}/deferred-apps"
    ```
 
-   v0.4.0 also keeps logs, in `~/.local/state/deferred-apps`. If you used its [download service](selinux.md#the-fetch-service), delete `/var/lib/deferred-apps-fetch` as root.
+   v0.4.0 also keeps logs, in `~/.local/state/deferred-apps`. If you used its [download service](selinux.md#the-fetch-service), delete `/var/lib/deferred-apps-fetch` as root. If you used [folders](deferred-folders.md#updates-and-changes), delete `/var/lib/deferred-apps-paths` and the empty directories in `/deferred` as root.
 
 3. Free the disk space:
 
