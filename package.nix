@@ -32,7 +32,7 @@
 #   Benefits:
 #   1. CI/CD compatibility - no derivation references at evaluation time
 #   2. Icons work regardless of user's DE icon theme (e.g., Yaru lacks Spotify)
-#   3. Minimal closure size (35 to 50 KiB per wrapper, including the icon)
+#   3. Minimal closure size (62 to 73 KiB per wrapper, including the icon)
 #
 #   The desktop file gets an absolute path to the copied icon in the output.
 #
@@ -64,6 +64,7 @@ let
   # Read once, not for every app
   scripts = lib.genAttrs [
     "prelude"
+    "running"
     "common"
     "open"
     "update"
@@ -572,7 +573,8 @@ let
   #                           download took more than 45 seconds (defaults to "always", no effect with cliOnly)
   #
   # Optional (downloads):
-  #   confirmDownload       - "never", or "ask" before each download (defaults to "never").
+  #   confirmDownload       - "never", "ask" before each download, or "metered" to ask only if
+  #                           NetworkManager calls the connection metered (defaults to "never").
   #                           Looking up the size contacts the binary cache
   #   minFreeSpaceMb        - refuse a download that would leave less free space (defaults to 0, off)
   #
@@ -625,6 +627,7 @@ let
     assert lib.assertOneOf "deferred-apps: confirmDownload" confirmDownload [
       "never"
       "ask"
+      "metered"
     ];
     assert lib.assertOneOf "deferred-apps: notificationDetail" notificationDetail [
       "full"
@@ -791,6 +794,31 @@ let
         else
           sourceExecArgs;
 
+      # What the wrapper gets from a click on the entry without a file to open, such as
+      # "--name firefox". "" also if a value is not known here (%i, %c, %k) or quoted.
+      menuArgs =
+        let
+          words = lib.filter (
+            word:
+            !lib.elem word [
+              ""
+              "%f"
+              "%F"
+              "%u"
+              "%U"
+            ]
+          ) (lib.splitString " " desktopExecArgs);
+          isUnclear =
+            word:
+            lib.any (char: lib.hasInfix char word) [
+              "%"
+              "\""
+              "'"
+              "\\"
+            ];
+        in
+        if cliOnlyBool || lib.any isUnclear words then "" else lib.concatStringsSep " " words;
+
       sourceActions = lib.filterAttrs (_: action: action != null) (
         lib.genAttrs (sourceList "Actions") (
           id:
@@ -889,6 +917,7 @@ let
         CONFIRM_DOWNLOAD = confirmDownload;
         MIN_FREE_SPACE_MB = toString minFreeSpaceMb;
         OPEN_AFTER_DOWNLOAD = if asksToOpen then "ask" else "always";
+        MENU_ARGS = menuArgs;
       }
       // (
         if hasPackage then
@@ -923,6 +952,7 @@ let
               lib.mapAttrsToList (name: toShellAssignment "_deferred_${name}") wrapperConfig
               ++ [ ''_deferred_ICON="@icon@"'' ]
             ))
+            scripts.running
             scripts.common
           ]
           ++ lib.optional asksToOpen scripts.open

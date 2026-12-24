@@ -74,6 +74,7 @@ let
     confirmDownload = lib.types.enum [
       "never"
       "ask"
+      "metered"
     ];
     minFreeSpaceMb = lib.types.ints.unsigned;
     notificationDetail = lib.types.enum [
@@ -957,6 +958,12 @@ in
         The question appears in the terminal, or in a dialog if the app was
         started from the desktop. Dialogs need `zenity` or `kdialog`, which you
         have to install yourself; without them the app is not downloaded.
+
+        EXPERIMENTAL: `"metered"` only asks if NetworkManager says or guesses that
+        the connection is metered, for example a phone hotspot. Otherwise it
+        downloads without a question, also on systems without NetworkManager. With
+        `updates = "background"`, an update is not downloaded over a metered
+        connection, and the old version says so when it starts.
       '';
     };
 

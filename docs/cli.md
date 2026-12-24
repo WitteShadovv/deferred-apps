@@ -55,6 +55,7 @@ $ nix run github:WitteShadovv/deferred-apps#deferred-apps -- status
 | `size [NAME...\|--all] [--json]` | Download size, asked from your binary caches. Downloads no package. | yes |
 | `savings [NAME...] [--json]` | What deferring your installed apps would free. Needs v0.4.0. | no, unless `--check-cache` |
 | `fetch NAME...\|--all` | Downloads apps now, for example before a trip. Creates the GC root of apps with `gcRoot = true` or `keepFor`. | yes |
+| `stop NAME...\|--all` | Stops downloads that were started by opening an app. Needs v0.4.0. | no |
 | `clean NAME...\|--stale\|--all` | Removes GC root links. | no |
 | `rescue FLAKE#NAME` | Builds your system without the one app that fails to build. Needs v0.4.0. | yes |
 | `doctor [--json]` | Looks for problems with Nix, the manifests and the GC roots. | no, unless `--online` |
@@ -133,6 +134,28 @@ the configuration for the large apps, to copy. For other apps, give their names:
   found there.
 - **Apps from a module** such as `programs.firefox`: turn that module off, too.
 - The first `nix run` downloads this flake's nixpkgs and a small Python.
+
+### Stop a download
+
+`stop` ends the download of an app that you have opened, like the Stop button that
+[a second click](options.md#a-second-click-and-stopping-a-download) shows:
+
+```console
+$ deferred-apps stop blender
+blender: stopped
+```
+
+The app does not open, and starts that were waiting for this download end too. An
+update that downloads [in the background](options.md#updates-in-the-background) is
+stopped as well, and the next start of the app tries it again. If nothing is
+downloading, `stop` says so and succeeds. `--all` stops all of these downloads.
+
+It only stops launchers of your own user, and only while they download. It does not
+stop `deferred-apps fetch` (press Ctrl+C there), the
+[fetch service](selinux.md#the-fetch-service),
+[folders](deferred-folders.md) or apps in [flatnix's recipe mode](flatnix.md).
+If a launcher was killed, its download can go on without it. `stop` says so, but does
+not end that download.
 
 ### Free space
 

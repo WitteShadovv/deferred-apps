@@ -5,6 +5,7 @@
 #   #!/bin/sh
 #   prelude.sh               this file
 #   _deferred_NAME="value"   the configuration of the app, see `wrapperConfig`
+#   running.sh               what others can know about a running download
 #   common.sh                functions shared by both modes
 #   open.sh                  only with openAfterDownload = "ask"
 #   update.sh                only for packages with updates = "background"

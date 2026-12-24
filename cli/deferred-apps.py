@@ -8,16 +8,20 @@ Two rules hold everywhere in this file:
   - Text from a manifest is untrusted. `parse_manifest` checks everything that
     becomes a file name or an argument, and `clean` everything that is printed.
   - Only `clean` removes something: links in our own GC root directory.
+  - Only `stop` sends a signal: to a launcher of the same user, while it downloads.
 And one for `rescue`: it changes no file and switches to nothing.
 """
 
 import argparse
+import contextlib
 import fcntl
 import json
 import os
 import re
+import select
 import shlex
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -747,6 +751,14 @@ def update_record(app):
     return f"{state_home}/deferred-apps/updates/{app.name}"
 
 
+def lock_dir():
+    """Where launchers keep the lock and the state of a download."""
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime_dir:
+        return f"{runtime_dir}/deferred-apps"
+    return os.path.join(os.path.dirname(gc_root_dir()), "locks")
+
+
 def version_until_update(app, nix):
     """The older version that the launcher starts because the installed one is missing,
     or None. Also right after a rebuild, before a launch has noticed the update."""
@@ -765,13 +777,7 @@ def version_until_update(app, nix):
 
 def lock_file(app):
     """A launcher holds a lock on this file while it downloads the app."""
-    runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
-    lock_dir = (
-        f"{runtime_dir}/deferred-apps"
-        if runtime_dir
-        else os.path.join(os.path.dirname(gc_root_dir()), "locks")
-    )
-    return f"{lock_dir}/{app.name}.lock"
+    return f"{lock_dir()}/{app.name}.lock"
 
 
 def waiting_update(app, nix):
@@ -1228,6 +1234,150 @@ def cmd_fetch(args):
     return EXIT_FAILED if failed else EXIT_OK
 
 
+DOWNLOAD_RE = re.compile(r"([1-9][0-9]{0,9} [0-9]{1,20}) (open|ask|update|other)")
+STOP_TIMEOUT = 20  # seconds
+
+
+def process_start(pid):
+    """The start time of a process of this user, or None."""
+    try:
+        if os.stat(f"/proc/{pid}").st_uid != os.geteuid():
+            return None
+        with open(f"/proc/{pid}/stat", errors="replace") as file:
+            # The name of the program can contain anything
+            return file.read().rpartition(") ")[2].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
+def lock_within(file, seconds):
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.05)
+        else:
+            return True
+
+
+def is_locked(path):
+    try:
+        with open(path) as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
+def signal_download(name):
+    """Tell the launcher that downloads this app to stop. Returns a handle for its
+    process, or None if there is no such launcher. wrappers/running.sh describes the
+    files, and why this has to lock one of them."""
+    base = f"{lock_dir()}/{name}"
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        fd = os.open(f"{base}.download", flags)
+    except OSError:
+        return None
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid():
+        os.close(fd)
+        return None
+    with open(fd, errors="replace") as file:
+        if not lock_within(file, 5):
+            raise CliError("another program is using the state of this download")
+        match = DOWNLOAD_RE.fullmatch(file.readline(100).rstrip("\n"))
+        try:
+            is_current = os.path.samestat(os.lstat(f"{base}.download"), info)
+        except OSError:
+            is_current = False
+        # After a launcher was killed, its file is still there
+        if not match or not is_current or not is_locked(f"{base}.lock"):
+            return None
+        pid, start = match[1].split()
+        try:
+            process = os.pidfd_open(int(pid))
+        except (OSError, OverflowError):
+            return None
+        # The handle cannot change to another process any more, so this check holds
+        if process_start(pid) != start:
+            os.close(process)
+            return None
+        # Launches that wait for this download must not start it again. On a full disk
+        # they do, but this one can still be stopped.
+        with contextlib.suppress(OSError):
+            with open(f"{base}.stopped.new", "w") as stopped:
+                stopped.write(f"{match[1]}\n")
+            os.replace(f"{base}.stopped.new", f"{base}.stopped")
+        try:
+            signal.pidfd_send_signal(process, signal.SIGTERM)
+            # A suspended launcher only ends once it goes on
+            with contextlib.suppress(ProcessLookupError):
+                signal.pidfd_send_signal(process, signal.SIGCONT)
+        except OSError as error:
+            os.close(process)
+            raise CliError(f"could not be stopped: {error.strerror}") from None
+        return process
+
+
+def cmd_stop(args):
+    if bool(args.names) == args.all:
+        raise CliError("give the names of apps, or --all", EXIT_USAGE)
+    manifests = load_manifests()
+    # An app that was just removed from the configuration can still be downloading
+    try:
+        running = {
+            name.removesuffix(".download")
+            for name in os.listdir(lock_dir())
+            if name.endswith(".download")
+        }
+    except OSError:
+        running = set()
+    running = {name for name in running if NAME_RE.fullmatch(name)}
+    if args.all:
+        names = sorted(running)
+    else:
+        names = list(dict.fromkeys(args.names))
+        select_apps(manifests, [name for name in names if name not in running])
+
+    failed = found = False
+    for name in names:
+        try:
+            process = signal_download(name)
+            if process is None:
+                base = f"{lock_dir()}/{name}"
+                if os.path.lexists(f"{base}.download") and is_locked(f"{base}.lock"):
+                    # The launcher was killed, but not Nix
+                    found = True
+                    say(
+                        f"{name}: no launcher is downloading it, but a download that was "
+                        "left behind may still run. The next start waits until it ends"
+                    )
+                elif not args.all:
+                    say(f"{name}: no launcher is downloading it")
+                continue
+            found = True
+            # The launcher first stops Nix and cleans up
+            poll = select.poll()
+            poll.register(process, select.POLLIN)
+            ended = poll.poll(STOP_TIMEOUT * 1000)
+            os.close(process)
+            if not ended:
+                raise CliError(f"told to stop, but still there after {STOP_TIMEOUT} s")
+            say(f"{name}: stopped")
+        except CliError as error:
+            warn(f"{name}: {error}")
+            failed = True
+    if args.all and not found and not failed:
+        say("No launcher is downloading anything.")
+    return EXIT_FAILED if failed else EXIT_OK
+
+
 def confirm(question, refusal):
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise CliError(refusal, EXIT_USAGE)
@@ -1558,17 +1708,6 @@ def check_menu(app, paths, session, add):
         report("error" if reason else "warning", code, text)
 
 
-def is_locked(app):
-    try:
-        with open(lock_file(app)) as lock:
-            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return True
-    except OSError:
-        pass
-    return False
-
-
 def check_last_start(app, downloaded, add):
     """What the log says about the last start without a terminal."""
     state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
@@ -1617,7 +1756,7 @@ def check_last_start(app, downloaded, add):
     elif result in ("unfinished", "stopped") and not downloaded:
         if result == "stopped":
             report("warning", result, f"the last start was stopped on {when}")
-        elif is_locked(app):
+        elif is_locked(lock_file(app)):
             report("ok", "downloading", "the launcher is downloading it now")
         else:
             report(
@@ -1626,7 +1765,7 @@ def check_last_start(app, downloaded, add):
                 f"the download that began on {when} was cut off. Details: {path}",
             )
     elif result == "asking" and not downloaded:
-        if is_locked(app):
+        if is_locked(lock_file(app)):
             report("ok", result, "the launcher waits for your answer: download it?")
         else:
             report(
@@ -1634,6 +1773,8 @@ def check_last_start(app, downloaded, add):
                 result,
                 f"the launcher was stopped on {when}, while it asked whether to download it",
             )
+    elif result == "update-stopped":
+        report("ok", result, f"you stopped the download of its update on {when}")
     elif result == "declined":
         report("ok", result, f"you did not want to download it on {when}")
     else:
@@ -2674,6 +2815,16 @@ def build_parser():
         "Download apps now. Apps with gcRoot = true or keepFor also get their GC root.",
     )
     fetch.add_argument("--all", action="store_true", help="all apps")
+
+    stop = command(
+        "stop",
+        cmd_stop,
+        "stop downloads that were started by opening an app",
+        "Stop the download of an app that you have opened, or of its update in the "
+        "background. The app does not open. This does not stop `deferred-apps fetch`, "
+        "the system fetch service, folders, or apps in the recipe mode of flatnix.",
+    )
+    stop.add_argument("--all", action="store_true", help="all of these downloads")
 
     clean_parser = command(
         "clean",

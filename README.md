@@ -103,6 +103,7 @@ The latest release is v0.4.0, and this page describes it. The reference pages al
 | | v0.3.0 | v0.4.0 |
 |---|---|---|
 | During a download | one notification | size and progress, in the notification and in a terminal |
+| A second click during a download | opens a second copy | [only answers, and can stop the download](docs/options.md#a-second-click-and-stopping-a-download) |
 | When a launch fails | message in the terminal only; for a failed download without the reason | notification with the reason, details in the terminal or a log file |
 | Needed to build the menu entries, with a GNOME-like desktop | 67 MB | 32 MB |
 | Whole icon theme in your system | yes, unless `iconTheme.enable = false` | no, unless `iconTheme.enable = true` |
@@ -142,7 +143,7 @@ This is a small project with one maintainer. The automated tests check evaluatio
 
 <img src="docs/images/flow.svg" width="880" alt="Diagram. 1. Rebuild: installs a small wrapper with launcher entry, icon and terminal command; the app is not downloaded. 2. First launch: Nix downloads or builds the app, then it starts; this needs a network. 3. Later launches: the app starts from the Nix store without a download. After garbage collection or an update, the next launch downloads again.">
 
-1. **Rebuild.** Nix evaluates your packages as usual, but only builds a small wrapper for each: 40 to 47 KB for the three apps above. The wrapper stores the package's exact store path as plain text, so the package does not become a dependency of your system. Evaluation takes as much work as installing the apps normally.
+1. **Rebuild.** Nix evaluates your packages as usual, but only builds a small wrapper for each: 50 to 56 KB for the three apps above. The wrapper stores the package's exact store path as plain text, so the package does not become a dependency of your system. Evaluation takes as much work as installing the apps normally.
 2. **First launch.** The wrapper runs `nix-store -r` on that path, which fetches it from your binary caches. If no cache has it, Nix builds it locally.
 3. **Later launches.** The wrapper checks that the path exists and starts the app. This added roughly 10 to 20 ms per launch on a busy machine.
 
@@ -264,6 +265,7 @@ in {
 - [`updates = "background"`](docs/options.md#updates-in-the-background): after an update, the version you have starts at once and the new one downloads behind it. A notification says so; if it cannot be sent, the launch waits.
 - [`keepFor = "60d"`](docs/options.md#keep-apps-as-long-as-you-use-them): garbage collection spares an app until you have not opened it for that long.
 - [`openAfterDownload = "ask"`](docs/options.md#a-question-before-the-app-opens): after a long download, a notification with an Open button instead of a window that opens by itself.
+- [`confirmDownload = "metered"`](docs/options.md#ask-only-on-a-metered-connection): asks before a download only if NetworkManager calls the connection metered, such as a phone hotspot.
 - [`paths`](docs/deferred-folders.md), NixOS only: folders that download themselves when a program reads them, for LaTeX, JDKs or SDKs. Downloads and updates of folders are silent.
 - [`deferred-apps rescue`](docs/cli.md#one-app-stops-the-rebuild) builds your system once without the one app that fails. For `savings`, see [Is it for you?](#is-it-for-you)
 

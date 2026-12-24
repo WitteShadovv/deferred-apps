@@ -86,10 +86,12 @@ fetch() {
 
 main() {
   if ! is_present "$_deferred_OUT_PATH"; then
+    remember_stopped
     # Only returns if the launch has to wait for the download
     [ "$_deferred_UPDATES" != "background" ] || start_old_version "$@"
-    take_lock
+    lock_download "$@"
     if ! is_present "$_deferred_OUT_PATH"; then
+      note_launch "$@"
       [ "$_deferred_UPDATES" != "background" ] || name_download
       open_log
       prepare_download
@@ -98,6 +100,8 @@ main() {
       is_present "$_deferred_OUT_PATH" || die_download "$_deferred_NIX_ERRORS" "$_deferred_OUT_PATH"
       update_notification low "{app} is ready" "" --expire-time=2000
     fi
+  else
+    leave_to_first "$@"
   fi
   ensure_gc_root "$_deferred_OUT_PATH"
   clean_temp_roots
