@@ -2,7 +2,7 @@
 
 Starting points for `nix flake init`. They pin v0.3.0, the latest release.
 
-The templates themselves are newer than v0.3.0. Until v0.4.0 is [released](../README.md#v030-and-v040), they are only in the development branch, so the commands below name it. After that, leave `/development` out.
+The templates themselves are newer than v0.3.0. Until v0.4.0 is [released](../README.md#v030-and-v040), the commands below use the development branch. After that, leave `/development` out.
 
 Each one defers Blender, OBS Studio and GIMP. Edit the list in `deferred-apps.nix` before you switch.
 

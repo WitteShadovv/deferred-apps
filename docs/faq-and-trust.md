@@ -71,6 +71,8 @@ less hello-wrapper/bin/hello   # the script
 hello-wrapper/bin/hello        # downloads hello if missing, prints "Hello, world!"
 ```
 
+With v0.4.0, the script does not contain comments, to keep it small. A line at the top links to [the same code with comments](../wrappers).
+
 With `apps`, the script looks the app up with `nix build` at every launch; v0.3.0 also runs `nix shell`.
 
 ## What is downloaded, from where and when

@@ -348,8 +348,7 @@ _deferred_NIX_LOG_FILTER='
       result = result substr(rest, 1, RSTART - 1)
       if (substr(rest, RSTART, 1) == "\"") break
       char = substr(rest, RSTART + 1, 1)
-      if (char == "u") {
-        # Only control characters are escaped like this, mostly colors
+      if (char == "u") { # only control characters, mostly colors
         rest = substr(rest, RSTART + 6)
         sub(/^\[[0-9;]*m/, "", rest)
         continue
