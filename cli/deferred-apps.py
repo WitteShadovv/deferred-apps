@@ -116,8 +116,12 @@ def warn(text):
 
 
 def print_json(value):
+    text = json.dumps({"schema": JSON_SCHEMA, **value}, ensure_ascii=False)
+    # Python also writes what is no Unicode, such as the broken name of a file. Other
+    # programs refuse all of the output then.
+    text = text.encode("utf-8", "replace").decode("utf-8")
     # ASCII only, so control characters cannot reach the terminal either
-    print(json.dumps({"schema": JSON_SCHEMA, **value}, indent=2))
+    print(json.dumps(json.loads(text), indent=2))
 
 
 def human_size(size):

@@ -823,6 +823,18 @@ in
         touch extra/deferred-apps/apps.d/$'\e[2Jx.json'
         export XDG_DATA_DIRS="$XDG_DATA_DIRS:$PWD/extra"
 
+        # Not UTF-8, and half of a character
+        touch extra/deferred-apps/apps.d/$'\xff.json'
+        jq -c '.name = "half" | .displayName = "HALF" | .gcRoot = false' \
+          "''${XDG_DATA_DIRS%%:*}/deferred-apps/apps.d/good.json" | sed 's/HALF/\\ud800/' > half.json
+        run status --json
+        json '.problems[-1].file | endswith("/?.json")'
+        rm extra/deferred-apps/apps.d/$'\xff.json'
+        mkdir -p half/deferred-apps/apps.d
+        mv half.json half/deferred-apps/apps.d/
+        XDG_DATA_DIRS="$XDG_DATA_DIRS:$PWD/half" run status --json
+        json '.apps[1] | .name == "half" and .displayName == "?"'
+
         run status --json
         expect 0
         json '[.apps[].name] == ["good"]'
