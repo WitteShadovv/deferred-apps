@@ -1,0 +1,1309 @@
+"""The start path of get-apps: look an app up, download it, become it.
+
+    get-apps run ATTRIBUTE [--yes | --accept OUTPATH] [--events]
+
+One lookup in nixpkgs serves free and unfree apps. It also writes the derivation,
+which is what unfree apps are built from. After it:
+
+  free app     only ever copied from a binary cache. If no cache has it, that is
+               an error before anyone is asked.
+  unfree app   its vendor files are fetched and prepared on this computer.
+
+Rules for this file:
+  - Only attributes from the index are accepted. Nothing is started in any other way.
+  - Consent is for one store path. If the lookup finds another one, because nixpkgs
+    has changed, there is a new question.
+  - Arguments of commands are lists, and values reach Nix with --argstr only.
+  - The process becomes the app. So "starting" is written before that, and a
+    request to stop is ignored from then on.
+"""
+
+import argparse
+import contextlib
+import errno
+import fcntl
+import hashlib
+import json
+import os
+import re
+import select
+import shlex
+import signal
+import stat
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from urllib.parse import parse_qs, unquote, urlsplit
+
+import search
+
+STORE_DIR = "/nix/store"
+
+EXIT_OK = 0
+EXIT_FAILED = 1
+EXIT_NOT_ACCEPTED = 10  # there is a plan, but nobody has said yes
+
+# Always with fullmatch: "$" also matches before a final newline
+ATTRIBUTE_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_'-]*(\.[A-Za-z_][A-Za-z0-9_'-]*)*")
+ATTRIBUTE_MAX = 200  # it becomes a file name
+STORE_NAME = r"/[0-9a-z]{32}-[A-Za-z0-9+._?=-]{1,211}"
+
+DETAILS_MAX = 20_000  # characters
+
+DAY = 24 * 60 * 60
+CHECK_AGAIN_AFTER = DAY  # for a nixpkgs that can change without a new name
+FREE_SPACE_LEFT = 512 * 1024**2  # stays free after a download
+FREE_SPACE_LEFT_UNFREE = 1024**3  # the size of the vendor files is unknown
+CANCEL_GRACE = 0.15  # seconds; see hand_over
+STOP_TIMEOUT = 10  # seconds that Nix has to end
+
+NIX_FEATURES = ["--extra-experimental-features", "nix-command flakes"]
+
+# The lookup runs before anyone was asked. So the code in nixpkgs may not build
+# anything, use the network, or read files outside of nixpkgs.
+LOOKUP_LIMITS = ["--option", "allow-import-from-derivation", "false"]
+LOOKUP_LIMITS += ["--option", "restrict-eval", "true", "--option", "allowed-uris", ""]
+
+# The configuration of the user and overlays are left out, so that the result
+# depends on nixpkgs only and can be remembered. `meta` comes first: the paths of
+# a broken or insecure package cannot be evaluated.
+LOOKUP = """
+{ nixpkgs, attribute }:
+let
+  pkgs = import (/. + nixpkgs) {
+    config = { allowUnfree = true; };
+    overlays = [ ];
+  };
+  inherit (pkgs) lib;
+  package = lib.attrByPath (lib.splitString "." attribute) null pkgs;
+  meta = package.meta or { };
+  program = lib.getBin package;
+  plain = builtins.unsafeDiscardStringContext;
+  text = value: if builtins.isString value then plain value else null;
+  first = value: if builtins.isList value && value != [ ] then builtins.head value else value;
+in
+if !(lib.isDerivation package) then
+  { status = "missing"; }
+else if meta.insecure or false || meta.knownVulnerabilities or [ ] != [ ] then
+  {
+    status = "insecure";
+    details = builtins.filter builtins.isString (meta.knownVulnerabilities or [ ]);
+  }
+else if meta.unsupported or false then
+  { status = "unsupported"; }
+else if meta.broken or false then
+  { status = "broken"; }
+else
+  {
+    status = "ok";
+    name = plain (lib.getName package);
+    version = plain (lib.getVersion package);
+    description = text (meta.description or null);
+    homepage = text (first (meta.homepage or null));
+    unfree = meta.unfree or false;
+    program = text (meta.mainProgram or null);
+    outpath = plain program.outPath;
+    output = program.outputName;
+    drv = plain package.drvPath;
+  }
+"""
+
+
+class Failure(Exception):
+    """The app cannot be started. `message` is one sentence for the user."""
+
+    def __init__(self, code, message, details=""):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.details = details.strip()[-DETAILS_MAX:]
+
+
+class Cancelled(Failure):
+    def __init__(self, number=signal.SIGTERM):
+        super().__init__("cancelled", "Cancelled, nothing was started.")
+        self.number = number
+
+
+# ----------------------------------------------------------------------------
+# Requests to stop
+# ----------------------------------------------------------------------------
+
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+_stop_pipe = None  # gets the number of the signal, None when used as a library
+_events_pipe = None  # where the events go, None without --events
+
+
+def catch_stop_signals():
+    """From now on, signals only end the work where check_stop or wait_for runs.
+
+    An exception out of a handler could hit between the start of a process and the
+    moment it is known, and leave it running unseen.
+    """
+    global _stop_pipe
+    if _stop_pipe is None:
+        _stop_pipe, writer = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+        signal.set_wakeup_fd(writer, warn_on_full_buffer=False)
+    for number in STOP_SIGNALS:
+        signal.signal(number, lambda *_: None)
+
+
+def wait_for(descriptors=(), timeout=None):
+    """Wait until something can be read. Returns the descriptors that can be.
+
+    Raises Cancelled if asked to stop, or if nobody reads the events any more.
+    """
+    poll = select.poll()
+    for descriptor in descriptors:
+        poll.register(descriptor, select.POLLIN)
+    if _stop_pipe is not None:
+        poll.register(_stop_pipe, select.POLLIN)
+    if _events_pipe is not None:
+        poll.register(_events_pipe, 0)  # only reports that the reader has gone
+    ready = [
+        descriptor
+        for descriptor, _ in poll.poll(None if timeout is None else timeout * 1000)
+    ]
+    if _stop_pipe in ready:
+        raise Cancelled(os.read(_stop_pipe, 512)[0])
+    if _events_pipe in ready:
+        raise Cancelled(signal.SIGPIPE)
+    return ready
+
+
+def check_stop():
+    wait_for(timeout=0)
+
+
+def ends_with_parent():
+    """For Popen(preexec_fn=...): a program that gets SIGTERM when this process ends.
+
+    Otherwise a killed get-apps leaves its downloads and windows behind.
+    """
+    import ctypes  # only here, because searching does not need it
+
+    prctl = ctypes.CDLL(None, use_errno=True).prctl
+    parent = os.getpid()
+
+    def in_child():
+        prctl(1, signal.SIGTERM, 0, 0, 0)  # PR_SET_PDEATHSIG
+        if os.getppid() != parent:  # it ended before the line above
+            os._exit(1)
+
+    return in_child
+
+
+# ----------------------------------------------------------------------------
+# Output
+# ----------------------------------------------------------------------------
+
+
+def human_size(count):
+    if count < 1_000_000:
+        return "less than 1 MB"
+    if count < 1_000_000_000:
+        return f"{count / 1_000_000:.0f} MB"
+    return f"{count / 1_000_000_000:.1f} GB"
+
+
+def size_text(plan):
+    count, unpacked = plan["download_bytes"], plan["unpacked_bytes"]
+    if count == 0:
+        text = "Already on this computer, nothing to download."
+        return f"Proprietary. {text}" if plan["unfree"] else text
+    if plan["unfree"]:
+        return "Proprietary. Fetched from the vendor and prepared on this computer. Size unknown."
+    if count is None:
+        return "Download size unknown."
+    text = f"Download: {human_size(count)}"
+    return f"{text}, needs {human_size(unpacked)} on disk" if unpacked else text
+
+
+class Events:
+    """One JSON object per line, on a descriptor that the app does not get."""
+
+    def __init__(self):
+        global _events_pipe
+        sys.stdout.flush()
+        self.descriptor = fcntl.fcntl(sys.stdout.fileno(), fcntl.F_DUPFD_CLOEXEC, 3)
+        _events_pipe = self.descriptor
+
+    def __call__(self, event, **fields):
+        line = json.dumps({"event": event, **fields}) + "\n"
+        data = line.encode()
+        try:
+            while data:
+                data = data[os.write(self.descriptor, data) :]
+        except BrokenPipeError:
+            # Nobody is watching any more, so do not surprise anyone with an app
+            raise Cancelled(signal.SIGPIPE) from None
+
+    def detach_app(self):
+        """Give the app nothing that ends or fills up when the reader leaves."""
+        null = os.open(os.devnull, os.O_RDWR)
+        os.dup2(null, 0)
+        os.dup2(null, 1)
+        with contextlib.suppress(OSError):
+            if stat.S_ISFIFO(os.fstat(2).st_mode):
+                os.dup2(null, 2)
+        with contextlib.suppress(OSError):
+            os.setsid()
+
+
+class Text:
+    """The same for people, on stderr."""
+
+    def __init__(self):
+        self.last = None
+
+    def __call__(self, event, **fields):
+        line = None
+        if event == "lookup":
+            line = "Looking the app up…"
+        elif event == "plan":
+            line = self.plan(fields)
+        elif event == "progress":
+            line = fields["text"]
+            if fields["percent"] is not None:
+                line += f": {fields['percent'] // 10 * 10}%"
+        elif event == "error":
+            line = f"get-apps: {fields['message']}"
+            if fields["details"]:
+                line += "\n\n" + fields["details"]
+        if line and line != self.last:
+            print(printable(line), file=sys.stderr, flush=True)
+            self.last = line
+
+    @staticmethod
+    def plan(plan):
+        lines = [" ".join(filter(None, (plan["name"], plan["version"])))]
+        lines += [plan[key] for key in ("description", "homepage") if plan[key]]
+        lines.append(size_text(plan))
+        lines.append(f"nixpkgs: {plan['nixpkgs']}")
+        if plan["warning"]:
+            lines.append(plan["warning"])
+        return "\n".join(lines)
+
+    def detach_app(self):
+        pass
+
+
+def printable(text):
+    return "".join(c if c.isprintable() or c == "\n" else " " for c in text)
+
+
+# ----------------------------------------------------------------------------
+# Files
+# ----------------------------------------------------------------------------
+
+
+def base_directory(variable, default):
+    # The specification says to ignore relative paths
+    path = os.environ.get(variable) or ""
+    return (
+        path if path.startswith("/") else os.path.join(os.path.expanduser("~"), default)
+    )
+
+
+def state_directory(*parts):
+    return os.path.join(
+        base_directory("XDG_STATE_HOME", ".local/state"), "deferred-apps", "get", *parts
+    )
+
+
+def cache_directory(*parts):
+    return os.path.join(
+        base_directory("XDG_CACHE_HOME", ".cache"), "deferred-apps", "get", *parts
+    )
+
+
+def read_json(path):
+    """The object in this file, or None. A damaged file counts as missing."""
+    try:
+        # Without O_NONBLOCK, opening a named pipe would wait forever
+        descriptor = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK)
+        with open(descriptor, encoding="utf-8") as file:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                return None
+            value = json.load(file)
+    except (OSError, ValueError, RecursionError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def write_json(path, value):
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    temporary = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(temporary, "w", encoding="utf-8") as file:
+            json.dump(value, file)
+        os.replace(temporary, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
+        raise
+
+
+def is_store_path(value, suffix=""):
+    pattern = re.escape(STORE_DIR) + STORE_NAME + re.escape(suffix)
+    return isinstance(value, str) and re.fullmatch(pattern, value) is not None
+
+
+# ----------------------------------------------------------------------------
+# Index
+# ----------------------------------------------------------------------------
+
+
+def load_index():
+    return search.load_index()
+
+
+def suggestion(text, index):
+    """What to type instead, for people who know only the name of the app."""
+    best = search.rank(text, index)[:1]
+    return f"Did you mean: get-apps open {best[0]}" if best else ""
+
+
+def index_entry(attribute):
+    try:
+        index = load_index()
+        entry = index.get(attribute)
+        if entry is not None and not isinstance(entry["name"], str):
+            raise TypeError(f"the name of {attribute} is not a text")
+        if entry is None:
+            hint = suggestion(attribute, index)
+    except (OSError, ValueError, LookupError, TypeError, AttributeError) as error:
+        raise Failure(
+            "failed", "The list of apps could not be read.", repr(error)
+        ) from None
+    if entry is None:
+        raise Failure("not-in-index", "This app is not in the list of apps.", hint)
+    if len(attribute) > ATTRIBUTE_MAX or not ATTRIBUTE_RE.fullmatch(attribute):
+        raise Failure("not-in-index", "This is not the name of an app.")
+    return entry
+
+
+# ----------------------------------------------------------------------------
+# flatnix
+# ----------------------------------------------------------------------------
+
+
+def refuse_flatnix():
+    """flatnix puts installed apps in a sandbox. A picked app would escape it."""
+    if path := search.flatnix_file():
+        raise Failure(
+            "flatnix",
+            "This computer runs its apps in the sandbox of flatnix, and picked apps would start without it.",
+            f"Found: {path}\nInstall the app in your configuration, so that flatnix can wrap it.",
+        )
+
+
+# ----------------------------------------------------------------------------
+# Which nixpkgs
+# ----------------------------------------------------------------------------
+
+
+@dataclass
+class Nixpkgs:
+    ref: str
+    key: str  # names the directory with the remembered lookups
+    label: str  # revision, or what else tells the version
+    pinned: bool
+    path: str | None = None  # directory to import; None: ask Nix for it
+
+    @property
+    def warning(self):
+        if self.pinned:
+            return None
+        return "This nixpkgs is not pinned to a revision, so the version of the app can change."
+
+
+def short_hash(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:32]
+
+
+def nixpkgs_at_path(path, revision=None, ref=None):
+    real = os.path.realpath(path)
+    in_store = real.startswith(STORE_DIR + "/")
+    if in_store:
+        # The name of a store path changes with its content
+        label = revision or real.removeprefix(STORE_DIR + "/")
+    else:
+        label = ref or path
+    return Nixpkgs(ref or path, short_hash(real), label, in_store, real)
+
+
+def nixpkgs_from_ref(ref):
+    if ref.startswith("/"):
+        return nixpkgs_at_path(ref)
+    try:
+        url = urlsplit(ref)
+    except ValueError:
+        url = None
+    if url is None or ref.startswith("-") or not ref.isprintable():
+        raise Failure(
+            "failed", "The setting GET_APPS_NIXPKGS is not a valid reference.", ref
+        )
+    query = parse_qs(url.query)
+    revision = (query.get("rev") or [None])[0]
+    if url.scheme == "path" and url.path.startswith("/"):
+        return nixpkgs_at_path(unquote(url.path), revision, ref)
+    if url.scheme == "github" and not revision:
+        match = re.search(r"/([0-9a-f]{40})$", url.path)
+        revision = match and match[1]
+    if ref == "nixpkgs" or ref == "flake:nixpkgs":
+        return nixpkgs_from_registry()
+    pinned = bool(revision or query.get("narHash"))
+    return Nixpkgs(ref, short_hash(ref), revision or ref, pinned)
+
+
+def nixpkgs_from_registry():
+    """Read the registries directly: this happens at every start and search."""
+    files = [
+        os.path.join(base_directory("XDG_CONFIG_HOME", ".config"), "nix/registry.json"),
+        os.path.join(os.environ.get("NIX_CONF_DIR") or "/etc/nix", "registry.json"),
+    ]
+    targets = {}
+    for file in files:
+        flakes = (read_json(file) or {}).get("flakes")
+        for entry in flakes if isinstance(flakes, list) else []:
+            with contextlib.suppress(AttributeError, KeyError, TypeError):
+                # The first file wins
+                targets.setdefault(entry["from"]["id"], entry["to"])
+
+    name = "nixpkgs"
+    target = targets.pop(name, None)
+    while isinstance(target, dict) and target.get("type") == "indirect":
+        name = str(target.get("id"))
+        target = targets.pop(name, None)  # pop, so that a circle ends
+    if not isinstance(target, dict):
+        return Nixpkgs(
+            f"flake:{name}", short_hash(f"flake:{name}"), f"flake:{name}", False
+        )
+
+    revision = target.get("rev")
+    if target.get("type") == "path" and str(target.get("path")).startswith("/"):
+        return nixpkgs_at_path(target["path"], revision, f"path:{target['path']}")
+    where = "/".join(str(target[k]) for k in ("owner", "repo", "ref") if target.get(k))
+    return Nixpkgs(
+        f"flake:{name}",
+        short_hash(json.dumps(target, sort_keys=True)),
+        str(revision or where or target.get("url") or f"flake:{name}"),
+        bool(revision or target.get("narHash")),
+    )
+
+
+def find_nixpkgs():
+    ref = os.environ.get("GET_APPS_NIXPKGS")
+    return nixpkgs_from_ref(ref) if ref else nixpkgs_from_registry()
+
+
+# ----------------------------------------------------------------------------
+# Running Nix
+# ----------------------------------------------------------------------------
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+NETWORK_RE = re.compile(
+    r"Could(?: not|n't) (?:resolve|connect)|Failed to connect|Network is unreachable"
+    r"|Temporary failure in name resolution|Timeout was reached|Connection timed out"
+    r"|have Internet access"
+)
+INTERRUPTED_RE = re.compile(
+    r"unable to download '|\(curl error: |Connection reset by peer"
+)
+DISK_RE = re.compile(r"No space left on device|Disk quota exceeded|disk is full")
+DAEMON_RE = re.compile(
+    r"cannot connect to socket|not allowed to connect|cannot open connection to remote"
+)
+
+
+def nix_environment():
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        # These would change what the lookup finds
+        if name not in ("NIX_PATH", "NIXPKGS_CONFIG")
+        and not name.startswith("NIXPKGS_ALLOW_")
+    }
+    environment["LC_ALL"] = "C"  # failures are recognised by their English text
+    return environment
+
+
+def stop_process(process):
+    process.terminate()
+    try:
+        process.wait(STOP_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def run_nix(command, on_line):
+    """Run Nix and hand over each line that it writes. Returns the exit status."""
+    check_stop()
+    try:
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env=nix_environment(),
+            preexec_fn=ends_with_parent(),  # noqa: PLW1509 - no threads
+        )
+    except FileNotFoundError:
+        raise Failure(
+            "failed", "Nix was not found.", f"Not in PATH: {command[0]}"
+        ) from None
+    except OSError as error:
+        raise Failure("failed", "Nix could not be started.", str(error)) from None
+    descriptor = process.stdout.fileno()
+    partial = b""
+    try:
+        while True:
+            wait_for([descriptor])
+            data = os.read(descriptor, 65536)
+            *lines, partial = (partial + data).split(b"\n")
+            for line in lines:
+                on_line(line.decode(errors="replace"))
+            if not data:
+                break
+        if partial:
+            on_line(partial.decode(errors="replace"))
+        return process.wait()
+    finally:
+        if process.poll() is None:
+            stop_process(process)
+        process.stdout.close()
+
+
+def nix_output(command):
+    lines = []
+    status = run_nix(command, lines.append)
+    return status, "\n".join(lines)
+
+
+def split_warnings(messages):
+    """Nix goes on after a warning, so only the errors tell why it failed."""
+    errors, warnings, target = [], [], None
+    for line in messages.splitlines():
+        if line.startswith("warning:"):
+            target = warnings
+        elif line.startswith("error:") or target is None:
+            target = errors
+        if not (line.startswith("warning:") and "retrying in" in line):
+            target.append(line)
+    return "\n".join(errors), "\n".join(warnings)
+
+
+def explain(messages, what):
+    """Turn the messages of a failed Nix command into a Failure."""
+    errors, warnings = split_warnings(messages)
+    if DAEMON_RE.search(messages):
+        if re.search(r"ermission denied|not allowed to connect", messages):
+            return Failure("failed", "The Nix daemon refused this user.", messages)
+        return Failure("failed", "The Nix daemon is not running.", messages)
+    if DISK_RE.search(messages):
+        return Failure("disk", "The disk is full.", messages)
+    if re.search(
+        r"substituter that can build it|build these paths|is not valid", errors
+    ):
+        errors += warnings  # which tell why no cache had it
+    if NETWORK_RE.search(errors):
+        return Failure("offline", "There is no connection to the server.", messages)
+    if INTERRUPTED_RE.search(errors):
+        return Failure(
+            "failed", "The download was interrupted. Please try again.", messages
+        )
+    return Failure("failed", what, messages)
+
+
+# ----------------------------------------------------------------------------
+# Lookup
+# ----------------------------------------------------------------------------
+
+
+def locate(nixpkgs):
+    """The directory to import. Downloads nixpkgs if it is not here yet."""
+    if nixpkgs.path is None:
+        status, output = nix_output(
+            ["nix", *NIX_FEATURES, "flake", "metadata", "--json", nixpkgs.ref]
+        )
+        found = last_json(output)
+        path = found.get("path") if found else None
+        if status != 0 or not isinstance(path, str) or not path.startswith("/"):
+            raise explain(output, "nixpkgs could not be downloaded.")
+        nixpkgs.path = path
+    if not os.path.exists(os.path.join(nixpkgs.path, "default.nix")):
+        raise Failure("failed", "nixpkgs was not found on this computer.", nixpkgs.path)
+    return nixpkgs.path
+
+
+def last_json(output):
+    """The object among the lines, which can also be warnings."""
+    for line in reversed(output.splitlines()):
+        if line.startswith("{"):
+            with contextlib.suppress(ValueError):
+                value = json.loads(line)
+                if isinstance(value, dict):
+                    return value
+    return None
+
+
+def is_text(value):
+    return value is None or isinstance(value, str)
+
+
+def is_complete(found):
+    return (
+        isinstance(found, dict)
+        and isinstance(found.get("name"), str)
+        and all(
+            is_text(found.get(k))
+            for k in ("version", "description", "homepage", "program")
+        )
+        and isinstance(found.get("unfree"), bool)
+        and is_store_path(found.get("outpath"))
+        and is_store_path(found.get("drv"), ".drv")
+        and isinstance(found.get("output"), str)
+        and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_+-]*", found["output"]) is not None
+    )
+
+
+def is_recent(nixpkgs, when):
+    if nixpkgs.pinned:
+        return True
+    # In this order, because a huge number cannot be subtracted
+    return (
+        isinstance(when, (int, float))
+        and when <= time.time()
+        and when > time.time() - CHECK_AGAIN_AFTER
+    )
+
+
+def remembered_lookup(nixpkgs, attribute):
+    found = read_json(cache_directory(nixpkgs.key, f"{attribute}.json"))
+    if not is_complete(found) or not is_recent(nixpkgs, found.get("time")):
+        return None
+    # Garbage collection removes the derivation, and only a lookup writes it again
+    if found["unfree"] and not any(
+        map(os.path.exists, (found["outpath"], found["drv"]))
+    ):
+        return None
+    return found
+
+
+REFUSED = {
+    "missing": ("missing", "Your nixpkgs does not have this app."),
+    "insecure": ("insecure", "This app has known security problems."),
+    "unsupported": ("broken", "This app does not run on this kind of computer."),
+    "broken": ("broken", "This app is marked as broken in your nixpkgs."),
+}
+
+
+def look_up(nixpkgs, attribute):
+    """Ask nixpkgs about one app. Takes seconds, so the answer is remembered."""
+    path = locate(nixpkgs)
+    status, output = nix_output(
+        ["nix-instantiate", "--eval", "--strict", "--json", "--read-write-mode"]
+        + [*LOOKUP_LIMITS, "-I", f"nixpkgs={path}"]
+        + ["--expr", LOOKUP, "--argstr", "nixpkgs", path]
+        + ["--argstr", "attribute", attribute]
+    )
+    found = last_json(output)
+    if status != 0 or found is None:
+        raise explain_lookup(output)
+    state = found.get("status")
+    if state in REFUSED:
+        details = found.get("details") or [attribute]
+        raise Failure(*REFUSED[state], "\n".join(map(str, details)))
+    if state != "ok" or not is_complete(found):
+        raise Failure("failed", "Nix gave an answer that makes no sense.", output)
+    found["time"] = time.time()
+    # Without the file, the next start only takes longer
+    with contextlib.suppress(OSError):
+        write_json(cache_directory(nixpkgs.key, f"{attribute}.json"), found)
+    return found
+
+
+# What nixpkgs says -> code and sentence
+LOOKUP_ERRORS = {
+    r"known vulnerabilities|marked as insecure|- insecure:": (
+        "insecure",
+        "This app, or a part of it, has known security problems.",
+    ),
+    r"not available on the requested hostPlatform|- unsupported:": REFUSED[
+        "unsupported"
+    ],
+    r"marked as broken|- broken:": (
+        "broken",
+        "This app, or a part of it, is marked as broken in your nixpkgs.",
+    ),
+    r"has been (?:removed|renamed|replaced)|was (?:removed|renamed)": (
+        "missing",
+        "Your nixpkgs does not have this app any more.",
+    ),
+}
+
+
+def explain_lookup(output):
+    failure = explain(output, "Your nixpkgs could not look this app up.")
+    if failure.code == "failed" and not DAEMON_RE.search(output):
+        _, _, error = output.rpartition("error:")
+        for pattern, reason in LOOKUP_ERRORS.items():
+            if re.search(pattern, error):
+                return Failure(*reason, output)
+    return failure
+
+
+# ----------------------------------------------------------------------------
+# What a download would do
+# ----------------------------------------------------------------------------
+
+SIZE_RE = re.compile(r"fetched \(([0-9.]+) (\w+) download, ([0-9.]+) (\w+) unpacked\)")
+UNITS = {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3, "TiB": 1024**4}
+
+
+@dataclass
+class Transfer:
+    download_bytes: int | None = 0
+    unpacked_bytes: int | None = 0
+    builds: int = 0
+
+
+def is_valid(path):
+    """Failed builds leave files behind, so an existing path is not enough."""
+    if not os.path.exists(path):
+        return False
+    status, output = nix_output(["nix-store", "--check-validity", path])
+    if status != 0 and "is not valid" not in output:
+        raise explain(output, "Nix could not be asked about this app.")
+    return status == 0
+
+
+def target(found):
+    """What Nix has to realise: a finished copy, or the way to make one."""
+    return f"{found['drv']}!{found['output']}" if found["unfree"] else found["outpath"]
+
+
+def examine(found):
+    """Ask Nix what a download would do. Raises a Failure if it cannot work."""
+    status, output = nix_output(["nix-store", "--realise", "--dry-run", target(found)])
+    if status != 0:
+        raise explain(output, "Nix could not be asked about this app.")
+
+    size = SIZE_RE.search(output)
+    builds = re.search(r"(?:these (\d+)|this) derivations? will be built", output)
+    # Nix only warns about caches that do not answer, and goes on without them
+    if NETWORK_RE.search(split_warnings(output)[1]) and not size:
+        raise Failure("offline", "There is no connection to the server.", output)
+    # Nix says this and still reports success
+    if "know how to build these paths" in output or (builds and not found["unfree"]):
+        raise Failure(
+            "uncached",
+            "This app is not available ready-made and would have to be built on this computer.",
+            output,
+        )
+    transfer = Transfer(builds=int(builds[1] or 1) if builds else 0)
+    if size:
+        transfer.download_bytes = round(float(size[1]) * UNITS.get(size[2], 1))
+        transfer.unpacked_bytes = round(float(size[3]) * UNITS.get(size[4], 1))
+    elif "will be fetched" in output:
+        transfer.download_bytes = transfer.unpacked_bytes = None
+    if transfer.builds:
+        # The number of Nix leaves out the vendor files, which are most of it
+        transfer.download_bytes = None
+    return transfer
+
+
+def check_space(found, transfer):
+    try:
+        disk = os.statvfs(STORE_DIR)
+    except OSError:
+        return
+    free = disk.f_bavail * disk.f_frsize
+    margin = FREE_SPACE_LEFT_UNFREE if transfer.builds else FREE_SPACE_LEFT
+    needed = (transfer.unpacked_bytes or 0) + margin
+    if free < needed:
+        raise Failure(
+            "disk",
+            "There is not enough free space on the disk.",
+            f"{found['name']} needs {human_size(needed)}, and {human_size(free)} are free.",
+        )
+
+
+def make_plan(nixpkgs, attribute, found, transfer):
+    return {
+        "attribute": attribute,
+        "name": found["name"],
+        "version": found["version"],
+        "description": found["description"],
+        "homepage": found["homepage"],
+        "unfree": found["unfree"],
+        "download_bytes": transfer.download_bytes,
+        "unpacked_bytes": transfer.unpacked_bytes,
+        "will_build": transfer.builds > 0,
+        "nixpkgs": nixpkgs.label,
+        "warning": nixpkgs.warning,
+        "outpath": found["outpath"],
+    }
+
+
+# ----------------------------------------------------------------------------
+# Accepted apps
+# ----------------------------------------------------------------------------
+
+
+def accepted_app(attribute):
+    """What was started before with the consent of the user, or None."""
+    app = read_json(state_directory("accepted", f"{attribute}.json"))
+    if (
+        app is None
+        or not is_store_path(app.get("outpath"))
+        or not is_program_name(app.get("program"))
+        or not isinstance(app.get("unfree"), bool)
+    ):
+        return None
+    return app
+
+
+def is_current(nixpkgs, app):
+    return app.get("key") == nixpkgs.key and is_recent(nixpkgs, app.get("time"))
+
+
+def starts_at_once(nixpkgs, app):
+    return (
+        app is not None and is_current(nixpkgs, app) and os.path.exists(app["outpath"])
+    )
+
+
+def ready_attributes():
+    """Accepted before, still on disk, and looked up in the current nixpkgs."""
+    try:
+        files = os.listdir(state_directory("accepted"))
+    except OSError:
+        return set()
+    candidates = [
+        name.removesuffix(".json") for name in files if name.endswith(".json")
+    ]
+    candidates = [name for name in candidates if ATTRIBUTE_RE.fullmatch(name)]
+    if not candidates:
+        return set()
+    try:
+        nixpkgs = find_nixpkgs()
+    except Failure:
+        return set()
+    return {name for name in candidates if starts_at_once(nixpkgs, accepted_app(name))}
+
+
+# ----------------------------------------------------------------------------
+# Download
+# ----------------------------------------------------------------------------
+
+
+class Lock:
+    """Only one start of an app downloads at a time, the others wait for it.
+
+    The file holds the time of the last start after a download. Whoever was already
+    waiting then has nothing left to do: picking twice must not start twice.
+    """
+
+    def __init__(self, attribute):
+        directory = state_directory("locks")
+        os.makedirs(directory, mode=0o700, exist_ok=True)
+        flags = os.O_RDWR | os.O_CREAT | os.O_CLOEXEC
+        self.descriptor = os.open(
+            os.path.join(directory, f"{attribute}.lock"), flags, 0o600
+        )
+
+    def take(self, report):
+        waiting = False
+        while True:
+            try:
+                fcntl.flock(self.descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except BlockingIOError:
+                if not waiting:
+                    report(
+                        "progress",
+                        percent=None,
+                        text="Waiting for a download that is running",
+                    )
+                    waiting = True
+            wait_for(timeout=0.2)
+
+    def started_since(self, began):
+        try:
+            last = int(os.pread(self.descriptor, 32, 0))
+        except ValueError:
+            return False
+        # A time in the future comes from a clock that was wrong
+        return began < last <= time.time_ns()
+
+    def note_start(self):
+        with contextlib.suppress(OSError):
+            os.ftruncate(self.descriptor, 0)
+            os.pwrite(self.descriptor, b"%d" % time.time_ns(), 0)
+
+    def forget_start(self):
+        with contextlib.suppress(OSError):
+            os.ftruncate(self.descriptor, 0)
+
+
+class DownloadLog:
+    """Follows the JSON log of Nix and reports progress.
+
+    Activity 100 copies a store path and 105 builds one. Result 105 is the progress
+    of an activity, result 106 the expected total.
+    """
+
+    def __init__(self, report, transfer):
+        self.report = report
+        self.builds = transfer.builds > 0
+        self.text = "Downloading"
+        if transfer.download_bytes:
+            self.text += f" {human_size(transfer.download_bytes)}"
+        self.messages = []
+        self.copied = {}
+        self.expected = 0
+        self.running = {}  # builds: activity -> does it fetch vendor files?
+        self.last = None
+
+    def show(self, percent, text):
+        if (percent, text) != self.last:
+            self.last = (percent, text)
+            self.report("progress", percent=percent, text=text)
+
+    def begin(self):
+        if self.builds:
+            self.show(None, "Downloading what is needed to prepare the app")
+        else:
+            self.show(0, self.text)
+
+    def line(self, line):
+        if not line.startswith("@nix "):
+            self.messages.append(line)
+            return
+        try:
+            entry = json.loads(line[5:])
+            self.entry(entry, entry.get("action"), entry.get("type"))
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+            return  # a newer Nix may log other things
+
+    def entry(self, entry, action, kind):
+        if action == "msg":
+            if entry["level"] <= 1:
+                self.messages.append(ANSI_RE.sub("", entry["msg"]))
+        elif action == "start" and kind == 100:
+            self.copied[entry["id"]] = 0
+        elif action == "start" and kind == 105:
+            self.running[entry["id"]] = fetches_source(entry["fields"][0])
+            self.show_build()
+        elif action == "stop" and entry["id"] in self.running:
+            del self.running[entry["id"]]
+            self.show_build()
+        elif action == "result" and kind == 106 and entry["fields"][0] == 100:
+            self.expected = max(self.expected, entry["fields"][1])
+        elif action == "result" and kind == 105 and entry["id"] in self.copied:
+            self.copied[entry["id"]] = entry["fields"][0]
+            if self.expected and not self.builds:
+                percent = min(99, 100 * sum(self.copied.values()) // self.expected)
+                percent = max(percent, (self.last or (0,))[0] or 0)
+                # Unpacking and checking the last part can take several seconds
+                self.show(
+                    percent, self.text if percent < 99 else "Finishing the download"
+                )
+
+    def show_build(self):
+        if any(self.running.values()):
+            self.show(None, "Fetching from the vendor")
+        elif self.running:
+            self.show(None, "Preparing the app on this computer")
+
+
+def fetches_source(derivation):
+    """Only derivations with a known result, such as a vendor file, use the network."""
+    if not is_store_path(derivation, ".drv"):
+        return False
+    try:
+        with open(derivation, "rb") as file:
+            start = file.read(4096)
+    except OSError:
+        return False
+    return re.match(rb'Derive\(\[\("[^"]*","[^"]*","[^"]+"', start) is not None
+
+
+def add_root(attribute, outpath):
+    """Protect the app from garbage collection. It also works without."""
+    link = state_directory("roots", attribute)
+    if os.path.realpath(link) == outpath:
+        return
+    try:
+        os.makedirs(os.path.dirname(link), mode=0o700, exist_ok=True)
+        nix_output(
+            ["nix-store", "--realise", outpath, "--add-root", link, "--indirect"]
+        )
+    except Cancelled:
+        raise
+    except (OSError, Failure):
+        pass
+
+
+def download(attribute, found, transfer, report):
+    check_space(found, transfer)
+    log = DownloadLog(report, transfer)
+    log.begin()
+    status = run_nix(
+        ["nix-store", "--realise", target(found), "--log-format", "internal-json"],
+        log.line,
+    )
+    if status != 0 or not is_valid(found["outpath"]):
+        messages = "\n".join(log.messages)
+        failed = (
+            "could not be prepared" if transfer.builds else "could not be downloaded"
+        )
+        raise explain(messages, f"{found['name']} {failed}.")
+
+
+# ----------------------------------------------------------------------------
+# Start
+# ----------------------------------------------------------------------------
+
+
+def is_program_name(name):
+    return (
+        isinstance(name, str)
+        and name not in ("", ".", "..")
+        and not re.search(r"[/\0]", name)
+    )
+
+
+def desktop_programs(outpath):
+    """Programs that the desktop entries of the package start."""
+    directory = os.path.join(outpath, "share/applications")
+    try:
+        files = sorted(f for f in os.listdir(directory) if f.endswith(".desktop"))
+    except OSError:
+        return
+    for file in files:
+        try:
+            with open(os.path.join(directory, file), encoding="utf-8") as entry:
+                command = next(
+                    (line[5:] for line in entry if line.startswith("Exec=")), ""
+                )
+            words = shlex.split(command)
+        except (OSError, ValueError):
+            continue
+        if words:
+            yield os.path.basename(words[0])
+
+
+def find_program(found):
+    """The name in nixpkgs is wrong or missing for some packages."""
+    directory = os.path.join(found["outpath"], "bin")
+
+    def works(name):
+        path = os.path.join(directory, name)
+        return (
+            is_program_name(name) and os.path.isfile(path) and os.access(path, os.X_OK)
+        )
+
+    try:
+        available = sorted(os.listdir(directory))
+    except OSError:
+        available = []
+    windows = [n for n in desktop_programs(found["outpath"]) if works(n)]
+    guesses = [found["program"], found["name"]]
+    # nixpkgs often names the command line tool, such as HandBrakeCLI. The desktop
+    # entries name what has a window.
+    guesses = [*guesses, *windows] if found["program"] in windows else windows + guesses
+    if len(available) == 1:
+        guesses += available
+    for name in guesses:
+        if name and works(name):
+            return name
+    raise Failure(
+        "failed",
+        "The app is downloaded, but the program to start was not found.",
+        f"Expected: {found['program'] or found['name']}\nAvailable: {' '.join(available) or 'none'}",
+    )
+
+
+def hand_over(app, report, lock=None):
+    """Become the app. Returns only by an exception, and then nothing was started."""
+    program = os.path.join(app["outpath"], "bin", app["program"])
+    # A request that arrives from here on waits, until it is clear what it means
+    signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+    try:
+        check_stop()
+        if pending := signal.sigpending() & set(STOP_SIGNALS):
+            raise Cancelled(min(pending))
+        if lock is not None:
+            lock.note_start()
+        report("starting")
+    except BaseException:
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
+        raise
+    # Requests from now on have no effect. Unblock only after that, and before
+    # SIG_DFL: Linux keeps a blocked signal waiting even if it is ignored.
+    for number in STOP_SIGNALS:
+        signal.signal(number, signal.SIG_IGN)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
+    if isinstance(report, Events):
+        # Someone may press Cancel before "starting" has been read, and would
+        # otherwise hit the app
+        time.sleep(CANCEL_GRACE)
+    report.detach_app()
+    # The app inherits what is ignored or blocked. Python itself ignores the last two.
+    for number in (*STOP_SIGNALS, signal.SIGPIPE, signal.SIGXFSZ):
+        signal.signal(number, signal.SIG_DFL)
+    try:
+        os.execv(program, [program])
+    except OSError as error:
+        if lock is not None:
+            lock.forget_start()  # so that whoever waits does not count on it
+        if error.errno == errno.ENOEXEC:
+            why = "This system cannot run the program of this app."
+        else:
+            why = "This system did not allow the app to start."
+        raise Failure("failed", why, f"{program}: {error.strerror}") from None
+
+
+# ----------------------------------------------------------------------------
+# The whole way
+# ----------------------------------------------------------------------------
+
+
+def check(attribute):
+    """Everything that can be refused without asking Nix."""
+    entry = index_entry(attribute)
+    refuse_flatnix()
+    if module := entry.get("needs_module"):
+        lines = [f"{module} = true;"]
+        if entry.get("unfree"):
+            lines.append("nixpkgs.config.allowUnfree = true;")
+        raise Failure(
+            "needs-module",
+            "This app only works after a change to your system configuration.",
+            "On NixOS, add this to your configuration, often /etc/nixos/configuration.nix:\n\n"
+            + "\n".join(lines)
+            + "\n\nThen run: sudo nixos-rebuild switch",
+        )
+
+
+def prepare(nixpkgs, attribute):
+    """Look the app up. Returns what was found and what is missing on disk."""
+    found = remembered_lookup(nixpkgs, attribute) or look_up(nixpkgs, attribute)
+    if is_valid(found["outpath"]):
+        return found, None
+    return found, examine(found)
+
+
+def run(attribute, accept, report, began=None):
+    """Start the app. Returns an exit status only if that did not happen.
+
+    `accept` is the store path that the user has agreed to, or True for any.
+    """
+    began = time.time_ns() if began is None else began
+    check(attribute)
+    nixpkgs = find_nixpkgs()
+    before = accepted_app(attribute)
+    if starts_at_once(nixpkgs, before):
+        hand_over(before, report)
+
+    report("lookup")
+    try:
+        found, missing = prepare(nixpkgs, attribute)
+    except Failure as failure:
+        # The version from before nixpkgs changed is better than nothing
+        if (
+            failure.code in ("offline", "uncached")
+            and before is not None
+            and os.path.exists(before["outpath"])
+        ):
+            report(
+                "progress",
+                percent=None,
+                text="Starting the version that is already here",
+            )
+            hand_over(before, report)
+        raise
+
+    # An app that was accepted and is still here. The path is the same, also when
+    # nixpkgs has changed. After garbage collection there is a new question.
+    known = before is not None and before["outpath"] == found["outpath"]
+    known = known and missing is None
+    if not known:
+        report("plan", **make_plan(nixpkgs, attribute, found, missing or Transfer()))
+        if accept is not True and accept != found["outpath"]:
+            return EXIT_NOT_ACCEPTED
+
+    lock = Lock(attribute)
+    lock.take(report)
+    if lock.started_since(began):
+        report("starting")
+        return EXIT_OK
+    if missing is not None and not is_valid(found["outpath"]):
+        download(attribute, found, missing, report)
+    add_root(attribute, found["outpath"])
+    app = {
+        "version": 1,
+        "attribute": attribute,
+        "outpath": found["outpath"],
+        "program": find_program(found),
+        "unfree": found["unfree"],
+        "key": nixpkgs.key,
+        "nixpkgs": nixpkgs.label,
+        "time": found["time"],
+    }
+    write_json(state_directory("accepted", f"{attribute}.json"), app)
+    hand_over(app, report, lock)
+    return EXIT_FAILED  # not reached
+
+
+def main(argv=None):
+    began = time.time_ns()
+    parser = argparse.ArgumentParser(
+        prog="get-apps run", description="Download and start an app."
+    )
+    parser.add_argument("attribute", metavar="ATTRIBUTE")
+    consent = parser.add_mutually_exclusive_group()
+    consent.add_argument(
+        "--yes", action="store_true", help="accept whatever nixpkgs has for this app"
+    )
+    consent.add_argument(
+        "--accept", metavar="OUTPATH", help="accept only this store path"
+    )
+    parser.add_argument(
+        "--events", action="store_true", help="print one JSON object per event"
+    )
+    arguments = parser.parse_args(argv)
+
+    catch_stop_signals()
+    report = Events() if arguments.events else Text()
+    try:
+        try:
+            accept = arguments.yes or arguments.accept
+            status = run(arguments.attribute, accept, report, began)
+        except OSError as error:
+            code = "disk" if error.errno in (errno.ENOSPC, errno.EDQUOT) else "failed"
+            message = (
+                "The disk is full." if code == "disk" else "A file could not be used."
+            )
+            raise Failure(code, message, str(error)) from None
+    except Failure as failure:
+        with contextlib.suppress(Cancelled, OSError):
+            report(
+                "error",
+                code=failure.code,
+                message=failure.message,
+                details=failure.details,
+            )
+        return 128 + failure.number if isinstance(failure, Cancelled) else EXIT_FAILED
+    if status == EXIT_NOT_ACCEPTED and not arguments.events:
+        print("Add --yes to download and start it.", file=sys.stderr)
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())

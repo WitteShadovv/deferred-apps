@@ -105,6 +105,9 @@
       #
       packages = forAllSystems (system: {
         deferred-apps = nixpkgs.legacyPackages.${system}.callPackage ./cli { };
+
+        # Trial: search for an app, download it and start it, see get-apps/README.md
+        get-apps = nixpkgs.legacyPackages.${system}.callPackage ./get-apps { };
       });
 
       # =======================================================================
@@ -241,6 +244,10 @@
         import ./tests {
           pkgs = nixpkgs.legacyPackages.${system};
           inherit lib self system;
+        }
+        // {
+          get-apps = self.packages.${system}.get-apps;
+          get-apps-unit-tests = self.packages.${system}.get-apps.tests.unit;
         }
       );
 
