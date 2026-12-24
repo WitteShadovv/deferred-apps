@@ -18,7 +18,6 @@ let
     deferredAppsLib
     evalHomeModule
     mkCheck
-    mkClosureCheck
     ;
 
   evalApps =
@@ -340,7 +339,6 @@ in
       && warned [ launcher ] packages == null
       && warned [ repackaged ] packages == null
       # On purpose
-      && warned [ app ] (packages // { preload = [ "tool" ]; }) == null
       && warned [ app ] { extraApps.tool-unstable.package = tool "tool" "2.0"; } == null
       && warned [ (pkgs.writeShellScriptBin "tool" "exec tool --quiet") ] packages == null
       &&
@@ -411,8 +409,6 @@ in
     let
       quiet = {
         showNotification = false;
-        notificationTitle = "Global title";
-        notificationBody = "Global body";
         apps = [ "hello" ];
       };
       script = scriptOf quiet;
@@ -421,18 +417,13 @@ in
         // {
           extraApps.hello = {
             showNotification = true;
-            notificationTitle = "Own title";
           };
         }
       );
     in
     mkCheck "app-set-notifications" (
       lib.hasInfix ''SHOW_NOTIFICATION="0"'' script
-      && lib.hasInfix ''NOTIFICATION_TITLE="Global title"'' script
-      && lib.hasInfix ''NOTIFICATION_BODY="Global body"'' script
       && lib.hasInfix ''SHOW_NOTIFICATION="1"'' overridden
-      && lib.hasInfix ''NOTIFICATION_TITLE="Own title"'' overridden
-      && lib.hasInfix ''NOTIFICATION_BODY="Global body"'' overridden
       && lib.hasInfix ''SHOW_NOTIFICATION="1"'' (scriptOf {
         apps = [ "hello" ];
       })
@@ -446,8 +437,6 @@ in
   app-set-download-options =
     let
       global = {
-        offline = true;
-        preDownloadCheck = "global-check";
         confirmDownload = "ask";
         minFreeSpaceMb = 100;
         notificationDetail = "generic";
@@ -458,15 +447,11 @@ in
     in
     mkCheck "app-set-download-options" (
       has (scriptOf apps) [
-        ''OFFLINE="0"''
-        ''PRE_DOWNLOAD_CHECK=""''
         ''CONFIRM_DOWNLOAD="never"''
         ''MIN_FREE_SPACE_MB="0"''
         ''NOTIFICATION_DETAIL="full"''
       ]
       && has (scriptOf (apps // global // { extraApps.hello = { }; })) [
-        ''OFFLINE="1"''
-        ''PRE_DOWNLOAD_CHECK="global-check"''
         ''CONFIRM_DOWNLOAD="ask"''
         ''MIN_FREE_SPACE_MB="100"''
         ''NOTIFICATION_DETAIL="generic"''
@@ -478,8 +463,6 @@ in
             // global
             // {
               extraApps.hello = {
-                offline = false;
-                preDownloadCheck = "";
                 confirmDownload = "never";
                 minFreeSpaceMb = 0;
                 notificationDetail = "full";
@@ -487,8 +470,6 @@ in
             }
           ))
           [
-            ''OFFLINE="0"''
-            ''PRE_DOWNLOAD_CHECK=""''
             ''CONFIRM_DOWNLOAD="never"''
             ''MIN_FREE_SPACE_MB="0"''
             ''NOTIFICATION_DETAIL="full"''
@@ -628,7 +609,6 @@ in
         module:
         lib.hasInfix "ask_to_open()" (scriptOf module)
         && lib.hasInfix "\n_deferred_OPEN_AFTER_DOWNLOAD=\"ask\"\n" (scriptOf module);
-      has = module: line: lib.hasInfix "\n_deferred_OPEN_AFTER_DOWNLOAD_${line}\n" (scriptOf module);
     in
     mkCheck "app-set-open-after-download" (
       !asks packages
@@ -637,15 +617,8 @@ in
       && asks (packages // { extraApps.hello = ask; })
       && !asks (packages // ask // { extraApps.hello.openAfterDownload = "always"; })
       && !asks (ask // { cliPackages = [ pkgs.hello ]; })
-      && has (packages // ask) ''THRESHOLD="45"''
-      && has (
-        packages
-        // ask
-        // {
-          openAfterDownloadThreshold = 10;
-          extraApps.hello.openAfterDownloadThreshold = 90;
-        }
-      ) ''THRESHOLD="90"''
+      # As the documentation says
+      && lib.hasInfix "\n_deferred_LONG_DOWNLOAD=45 " (scriptOf (packages // ask))
     );
 
   # ===========================================================================
@@ -682,42 +655,44 @@ in
     );
 
   # ===========================================================================
-  # PRELOAD
+  # REMOVED OPTIONS
   # ===========================================================================
 
-  app-set-preload-errors = mkCheck "app-set-preload-errors" (
-    # Not an app
-    fails [ { preload = [ "hello" ]; } ]
-    # Only known by name
-    && fails [
-      {
-        apps = [ "hello" ];
-        preload = [ "hello" ];
-      }
-    ]
-  );
-
-  # Only the preloaded package is in the closure of the profile
-  app-set-preload-closure =
-    mkClosureCheck "app-set-preload-closure"
-      (pkgs.buildEnv {
-        name = "preload-profile";
-        paths = lib.filter (pkg: lib.hasPrefix "deferred-" pkg.name) (packagesOf [
-          {
-            packages = [
-              pkgs.hello
-              pkgs.cowsay
-            ];
-            preload = [ "hello" ];
-          }
-        ]);
-      })
-      {
-        requiredPatterns = [ "^${pkgs.hello}$" ];
-        forbiddenPatterns = [
-          "^${builtins.unsafeDiscardStringContext pkgs.cowsay.outPath}$"
-          "papirus"
-          "\\.drv$"
-        ];
-      };
+  # A rebuild stops and names what to do instead, whatever the value is
+  app-set-removed-options =
+    let
+      removed = import ../lib/removed-options.nix { inherit lib; };
+      hello.packages = [ pkgs.hello ];
+      stops =
+        name: advice: module: option: messagesOf:
+        let
+          messages = messagesOf (evalApps [ (hello // module) ]);
+        in
+        fails [ (hello // module) ]
+        && lib.length messages == 1
+        && lib.hasPrefix "The option `programs.deferredApps.${option}${name}` was removed. " (
+          lib.head messages
+        )
+        && lib.hasInfix advice (lib.head messages);
+      global =
+        name: value: advice:
+        stops name advice { ${name} = value; } "" (
+          eval: removed.messages "programs.deferredApps." eval.options.programs.deferredApps
+        );
+      both =
+        name: value: advice:
+        global name value advice
+        && stops name advice { extraApps.hello.${name} = value; } "extraApps.hello." (
+          eval: eval.config.programs.deferredApps.extraApps.hello.removedOptionMessages
+        );
+    in
+    mkCheck "app-set-removed-options" (
+      !fails [ (hello // { extraApps.hello = { }; }) ]
+      && global "preload" [ "hello" ] "deferred-apps fetch NAME"
+      && both "notificationTitle" "Loading {app}" "showNotification"
+      && both "notificationBody" "Loading {app}" "showNotification"
+      && both "preDownloadCheck" "true" "confirmDownload"
+      && both "offline" false "DEFERRED_APPS_OFFLINE=1"
+      && both "openAfterDownloadThreshold" 10 "45 seconds"
+    );
 }

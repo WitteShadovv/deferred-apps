@@ -208,9 +208,6 @@ start_old_version() {
   elif [ "$_deferred_OFFLINE" = "1" ]; then
     _deferred_download=""
     _deferred_status="is not downloaded: offline mode is on."
-  elif ! passes_pre_download_check; then
-    _deferred_download=""
-    _deferred_status="is not downloaded: the preDownloadCheck does not allow it now."
   else
     name_download
   fi

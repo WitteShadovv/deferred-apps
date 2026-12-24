@@ -521,7 +521,6 @@ in
       eval = evalNixos {
         packages = [ pkgs.hello ];
         cliApps = [ "tree" ];
-        preload = [ "hello" ];
       };
       profile = pkgs.buildEnv {
         name = "module-profile";
@@ -537,7 +536,6 @@ in
       test -f share/applications/hello.desktop || fail "desktop file not linked"
       test -f share/deferred-apps/apps.d/hello.json || fail "manifest of hello not linked"
       test -f share/deferred-apps/apps.d/tree.json || fail "manifest of tree not linked"
-      test "$(readlink -f share/deferred-apps/preload/hello)" = ${pkgs.hello} || fail "hello not preloaded"
       test "$(readlink -f bin/hello)" = ${pkgs.hello}/bin/hello || fail "the wrapper hides the real hello"
       test "$(basename "$(readlink -f bin/tree)")" = deferred-tree || fail "tree is not deferred"
       touch $out

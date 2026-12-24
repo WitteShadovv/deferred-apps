@@ -266,7 +266,6 @@ in
             enable = true;
             packages = [ pkgs.hello ];
             cliApps = [ "tree" ];
-            preload = [ "hello" ];
             extraApps.cowsay.desktopName = "Cow";
             keepFor = "60d";
           };
@@ -290,7 +289,6 @@ in
       for app in hello tree cowsay; do
         test -f share/deferred-apps/apps.d/$app.json || fail "manifest of $app not linked"
       done
-      test "$(readlink -f share/deferred-apps/preload/hello)" = ${pkgs.hello} || fail "hello not preloaded"
       test "$(readlink -f bin/hello)" = ${pkgs.hello}/bin/hello || fail "the wrapper hides the real hello"
       test "$(basename "$(readlink -f bin/tree)")" = deferred-tree || fail "tree is not deferred"
       touch $out

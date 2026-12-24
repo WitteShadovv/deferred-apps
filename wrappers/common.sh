@@ -10,9 +10,13 @@
 # Variables: a name that the user has exported stays exported when it is assigned
 # here, and the app would get the wrong value. So every global variable starts with
 # _deferred_, and so does every local variable of a function that is still running
-# when the app, or a command of the user, starts.
+# when the app starts.
 
-[ "${DEFERRED_APPS_OFFLINE:-}" != "1" ] || _deferred_OFFLINE=1
+_deferred_OFFLINE="${DEFERRED_APPS_OFFLINE:-}" # 1 forbids downloads
+
+# The first notification of a download
+_deferred_NOTIFICATION_TITLE="Starting {app}..."
+_deferred_NOTIFICATION_BODY="Downloading application (first run only)..."
 
 # Directory of this session. It is private to the user and gone after logout.
 _deferred_SESSION_DIR="${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/deferred-apps}"
@@ -618,33 +622,6 @@ make_temp_roots() {
 # Before a download
 # ----------------------------------------------------------------------------
 
-_deferred_CHECK_PASSED=""
-
-# Run a command with the terminal as its input. Any other input is meant for the
-# app, so the command must not read it.
-without_app_input() {
-  if [ -t 0 ]; then
-    "$@"
-  else
-    "$@" </dev/null
-  fi
-}
-
-# The command of the user decides if a download may start now
-passes_pre_download_check() {
-  if [ -z "$_deferred_PRE_DOWNLOAD_CHECK" ] || [ -n "$_deferred_CHECK_PASSED" ]; then
-    return 0
-  fi
-  DEFERRED_APP_NAME="$_deferred_PNAME" DEFERRED_APP_PATH="${_deferred_OUT_PATHS[0]:-}" \
-    without_app_input run_child unlocked /bin/sh -c "$_deferred_PRE_DOWNLOAD_CHECK" >&2 || return 1
-  _deferred_CHECK_PASSED=1
-}
-
-run_pre_download_check() {
-  passes_pre_download_check ||
-    die "{app} was not downloaded: the check before downloads failed."
-}
-
 # "1.5 GiB" -> 1639, rounded up
 to_mib() {
   local whole="${1%%[. ]*}" tenth=0
@@ -705,7 +682,6 @@ ask_user() {
 prepare_download() {
   [ "$_deferred_OFFLINE" != "1" ] ||
     die "{app} is not downloaded yet, and offline mode is on."
-  run_pre_download_check
 
   if [ "$_deferred_CONFIRM_DOWNLOAD" = "ask" ] || [ "$_deferred_MIN_FREE_SPACE_MB" -gt 0 ]; then
     look_up_size
