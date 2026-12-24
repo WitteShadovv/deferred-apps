@@ -1287,6 +1287,8 @@ in
     getDescriptionFromPackage
     isDerivationUnfree
     # For the modules
+    getPackage
+    getAppNames
     durationToHours
     durationPattern
     # For the tests: where icons are taken from, and error messages

@@ -15,13 +15,19 @@
 let
   inherit (helpers) evalHomeModule mkCheck mkClosureCheck;
 
-  packagesOf =
+  evalApps =
     modules:
-    (evalHomeModule {
+    evalHomeModule {
       imports = map (deferredApps: { programs.deferredApps = deferredApps; }) (
         [ { enable = true; } ] ++ modules
       );
-    }).config.home.packages;
+      options.warnings = lib.mkOption {
+        type = lib.types.listOf lib.types.str;
+        default = [ ];
+      };
+    };
+  packagesOf = modules: (evalApps modules).config.home.packages;
+  warningsOf = modules: (evalApps modules).config.warnings;
 
   # One wrapper for each app, or an evaluation error
   wrappersOf = modules: lib.filter (pkg: pkg ? deferred) (packagesOf modules);
@@ -162,6 +168,68 @@ in
           python3 = "python3.13";
           python312 = "python3.12";
         }
+    );
+
+  # An entry that was meant for a listed app, but has another name
+  app-set-extraApps-misnamed =
+    let
+      tool = pkgs.hello.overrideAttrs {
+        pname = "Tool-Studio";
+        meta.mainProgram = "Tool";
+      };
+      packages.packages = [ tool ];
+      with' = extraApps: [ (packages // { inherit extraApps; }) ];
+      gui = {
+        createTerminalCommand = false;
+        exe = "tool";
+      };
+      warns = text: modules: lib.any (lib.hasInfix text) (warningsOf modules);
+    in
+    mkCheck "app-set-extraApps-misnamed" (
+      # Not known in nixpkgs, or the same command twice: stopped before, too
+      fails (with' {
+        tool.categories = [ "Utility" ];
+      })
+      && fails (with' {
+        tool.exe = "tool";
+      })
+      # This makes two launchers and works, so it is only a warning
+      && !fails (with' {
+        tool = gui;
+      })
+      && warns "Did you mean extraApps.Tool-Studio?" (with' {
+        tool = gui;
+      })
+      && warns "Did you mean extraApps.Tool-Studio?" (with' {
+        tool-studio = gui;
+      })
+      &&
+        warns
+          "'python313Packages.numpy' from apps looks like the same app. Did you mean extraApps.\"python313Packages.numpy\"?"
+          [
+            {
+              apps = [ "python313Packages.numpy" ];
+              extraApps.numpy = gui;
+            }
+          ]
+      # The right name, another app, and a second launcher on purpose
+      &&
+        warningsOf (with' {
+          Tool-Studio.gcRoot = true;
+          cowsay = { };
+        }) == [ ]
+      &&
+        warningsOf (with' {
+          tool = gui // {
+            package = tool;
+          };
+        }) == [ ]
+      &&
+        warningsOf (with' {
+          tool = gui // {
+            flakeRef = "github:example/tools";
+          };
+        }) == [ ]
     );
 
   # An explicit value wins even if it equals the default of the option

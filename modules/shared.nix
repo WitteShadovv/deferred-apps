@@ -535,13 +535,42 @@ let
       ]
   ) [ ] (listedApps ++ standaloneApps);
 
+  # Entries of extraApps that add an app of their own, although their name fits a
+  # listed app: extraApps.pinta, but the pname of pkgs.pinta is "Pinta". With
+  # `package` or `flakeRef` they are meant to be separate.
+  misnamedApps = lib.concatMap (
+    { name, ... }:
+    let
+      opts = cfg.extraApps.${name};
+      fits =
+        app:
+        lib.elem (lib.toLower name) [
+          (lib.toLower app.name)
+          (deferredAppsLib.getAppNames (resolveApp app)).terminalCommand
+        ];
+      listed = lib.findFirst fits null listedApps;
+      key = lib.strings.escapeNixIdentifier;
+    in
+    lib.optional (opts.package == null && opts.flakeRef == null && listed != null) {
+      isFound = opts.exe != null || deferredAppsLib.getPackage name != null;
+      text = ''
+        extraApps.${key name} is not the name of a listed app, so it is an app of its own.
+        '${listed.name}' from ${listed.source} looks like the same app. Did you mean extraApps.${key listed.name}?
+        If you want both, set `package` or `flakeRef` in extraApps.${key name}.'';
+    }
+  ) standaloneApps;
+  misnamedText = lib.concatMapStringsSep "\n" (app: app.text) misnamedApps;
+
   collision = deferredAppsLib.detectCollisions (
     map (app: app.args // { inherit (app) source; }) resolvedApps
   );
 
   # name -> arguments of mkDeferredApp
   finalApps =
-    assert lib.assertMsg (collision == null) collision;
+    assert lib.assertMsg (lib.all (app: app.isFound) misnamedApps) "deferred-apps: ${misnamedText}";
+    assert lib.assertMsg (collision == null) (
+      lib.optionalString (misnamedApps != [ ]) "deferred-apps: ${misnamedText}\n\n" + collision
+    );
     lib.listToAttrs (map (app: lib.nameValuePair app.name app.args) resolvedApps);
 
   # Packages of the apps in `preload`. The wrappers have no reference to their
@@ -656,6 +685,8 @@ let
     ++ lib.optional (askingApps != [ ]) ''
       programs.deferredApps: updates = "background" has no effect together with confirmDownload = "ask": ${lib.concatStringsSep ", " askingApps}
       These apps ask first and then wait for the download, as with updates = "wait".'';
+
+  misnamedWarnings = lib.optional (misnamedApps != [ ]) "programs.deferredApps: ${misnamedText}";
 
 in
 {
@@ -1168,7 +1199,7 @@ in
         }) finalApps;
       }
       # The tests evaluate the Home Manager module without all of Home Manager
-      (lib.optionalAttrs (options ? warnings) { warnings = updateWarnings; })
+      (lib.optionalAttrs (options ? warnings) { warnings = misnamedWarnings ++ updateWarnings; })
       (
         if target == "nixos" then
           # -------------------------------------------------------------------------
