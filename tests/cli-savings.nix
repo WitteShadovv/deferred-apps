@@ -206,7 +206,7 @@ let
         cat > fakes/nix-store <<FAKE
         #!$BASH
         echo "nix-store \$*" >> "\$CALLS"
-        [ -z "\''${FAKE_OFFLINE:-}" ] || { echo "error: no network" >&2; exit 1; }
+        [ -z "\''${FAKE_OFFLINE:-}" ] || { echo "error: no network for 'https://user:secret@cache.example/nar'" >&2; exit 1; }
         for path in "\$@"; do
           case "\$path" in *-twin-*) echo "\$path" ;; esac
         done
@@ -320,7 +320,7 @@ in
 
     FAKE_OFFLINE=1 run --min-size 1 --check-cache
     expect 1
-    grep -q "https://cache.example: error: no network" stderr || fail "reason"
+    grep -q "https://cache.example: error: no network for 'https://cache.example/nar'" stderr || fail "reason"
     ! grep -q secret stdout stderr || fail "secret in the output"
   '';
 

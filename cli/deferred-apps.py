@@ -69,6 +69,7 @@ ATTR_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_'+-]*(\.[A-Za-z0-9_][A-Za-z0-9_'+-
 # Printable ASCII without spaces and "#", which starts the attribute
 FLAKE_REF_RE = re.compile(r"(?!-)[!\"$-~]{1,1000}")
 
+LOGIN_RE = re.compile(r"(?<=:)//[^/\s'\"]*@")
 ANSI_RE = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)?|.)")
 
 
@@ -377,7 +378,8 @@ def error_summary(stderr):
     lines = [line.strip() for line in ANSI_RE.sub("", stderr or "").splitlines()]
     errors = [line for line in lines if line.startswith("error:") and len(line) > 6]
     lines = errors or [line for line in lines if line]
-    return (lines[-1] if lines else "no error message")[:300]
+    # Addresses of binary caches can hold a password
+    return LOGIN_RE.sub("//", lines[-1] if lines else "no error message")[:300]
 
 
 def chunks(items, size=500):
