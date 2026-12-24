@@ -277,7 +277,7 @@ Wrappers from `cliPackages` and `cliApps` do not need the theme.
 
 When a download starts, a notification says "Starting {app}..." and "Downloading application (first run only)...". `{app}` becomes the app's name. With v0.4.0:
 
-- The same notification then shows the size and the progress, and says when the app is ready.
+- The same notification then shows the size and the progress, and says when the app is ready. After 30 seconds without progress it says that, too, or that Nix is building the app on your computer.
 - If a launch fails, a notification names the reason and the log file.
 - `notificationTitle` and `notificationBody` change the text, and `showNotification = false` turns all notifications off, also those about failures.
 - `notificationDetail = "generic"` leaves out the name and icon of the app, for example because others can see your screen. Logs, the Nix store and network traffic still show it.

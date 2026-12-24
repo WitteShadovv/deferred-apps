@@ -218,7 +218,8 @@ unlocked() {
 # Turn the JSON log of Nix into lines that are easy to read for bash. They start
 # with \001 and a letter:
 #   S<download>|<unpacked>  size of what is missing, in the words of Nix
-#   P<percent>              share of the unpacked bytes that is in the store
+#   P<percent>              share of the unpacked bytes that is in the store. Comes
+#                           again after some more bytes if the number is the same
 #   B<text>                 a build starts
 #   W                       something has to be built
 # All other lines are warnings, errors, or the output of the command.
@@ -271,7 +272,10 @@ _deferred_NIX_LOG_FILTER='
     copied[id] = field[1]
     percent = expected > 0 ? int(100 * done / expected) : 0
     if (percent > 99) percent = 99
-    if (percent > last) { last = percent; emit("\001P" percent) }
+    if (percent > last) last = percent
+    else if (done - told < 262144) next
+    told = done
+    emit("\001P" (last + 0))
     next
   }
   /"action":"start"/ {
@@ -303,10 +307,11 @@ _deferred_NIX_LOG_FILTER='
 #
 # Usage: run_nix <show progress: 1 or empty> <command>...
 run_nix() {
-  local show="$1" log_fd event_fd line part partial="" status=0
+  local show="$1" log_fd event_fd line part partial="" patience="" status=0
   shift
   _deferred_NIX_ERRORS=""
   _deferred_NIX_OUTPUT=()
+  _deferred_PERCENT=0 _deferred_BUILDING="" _deferred_STALLED=""
 
   # LC_ALL=C: explain_failure looks for English messages
   if command -v awk >/dev/null 2>&1; then
@@ -314,20 +319,27 @@ run_nix() {
     _deferred_CHILD=$!
     exec {event_fd}< <(LC_ALL=C exec awk "$_deferred_NIX_LOG_FILTER" <&"$log_fd")
     exec {log_fd}<&-
+    # Without awk, there is no progress that could stop
+    [ -z "$show" ] || patience="$_deferred_STALL_AFTER"
   else
     exec {event_fd}< <(LC_ALL=C exec "$@" 2>&1 </dev/null)
     _deferred_CHILD=$!
   fi
 
+  [ -z "$_deferred_ON_SLOW" ] || patience=3
   while [ "$status" = 0 ]; do
-    IFS= read -r ${_deferred_ON_SLOW:+-t 3} -u "$event_fd" part || status=$?
+    IFS= read -r ${patience:+-t "$patience"} -u "$event_fd" part || status=$?
     line="$partial$part"
     if [ "$status" -gt 128 ]; then
       # Nothing happened for a while
       status=0
       partial="$line"
-      "$_deferred_ON_SLOW"
-      _deferred_ON_SLOW=""
+      if [ -n "$_deferred_ON_SLOW" ]; then
+        "$_deferred_ON_SLOW"
+        _deferred_ON_SLOW="" patience=""
+      else
+        show_stall
+      fi
       continue
     fi
     partial=""
@@ -341,7 +353,10 @@ run_nix() {
         ;;
       $'\001W') _deferred_WILL_BUILD=1 ;;
       $'\001P'*) [ -z "$show" ] || show_progress "${line#??}" ;;
-      $'\001B'*) [ -z "$show" ] || say "${line#??}" ;;
+      $'\001B'*)
+        _deferred_BUILDING=1
+        [ -z "$show" ] || say "${line#??}"
+        ;;
       # Not a problem: with gcRoot = false, nobody expects the app to stay
       *"you did not specify '--add-root'"*) ;;
       "[{"* | /*) _deferred_NIX_OUTPUT+=("$line") ;;
@@ -370,20 +385,47 @@ _deferred_LAST_UPDATE=0
 _deferred_SIZE_URGENCY=low
 _deferred_PROGRESS_PAUSE=2 # seconds between two updates of the notification
 
+# Usage: update_status <text>
+update_status() {
+  local -a bar=(--hint=int:value:"$_deferred_PERCENT")
+  _deferred_LAST_UPDATE=$SECONDS
+  # Xfce shows a bar instead of the text, as for the volume
+  case "${XDG_CURRENT_DESKTOP:-}" in *[Xx][Ff][Cc][Ee]*) bar=() ;; esac
+  update_notification low "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"$'\n'"$1" "${bar[@]}"
+}
+
 show_progress() {
-  local -a bar=(--hint=int:value:"$1")
+  if [ "$1" = "$_deferred_PERCENT" ] && [ -z "$_deferred_STALLED" ]; then
+    return 0
+  fi
+  _deferred_PERCENT="$1"
   if has_terminal && [ "${TERM:-dumb}" != "dumb" ]; then
     printf '\r\033[K%s: %s%%' "$_deferred_PNAME" "$1" >&2
     _deferred_BAR_SHOWN=1
   fi
-  if [ $((SECONDS - _deferred_LAST_UPDATE)) -ge "$_deferred_PROGRESS_PAUSE" ]; then
-    _deferred_LAST_UPDATE=$SECONDS
-    # Xfce shows a bar instead of the text, as for the volume
-    case "${XDG_CURRENT_DESKTOP:-}" in *[Xx][Ff][Cc][Ee]*) bar=() ;; esac
-    update_notification low "$_deferred_NOTIFICATION_TITLE" \
-      "$_deferred_NOTIFICATION_BODY"$'\n'"$1% done${_deferred_DOWNLOAD_SIZE:+, download size: $_deferred_DOWNLOAD_SIZE}" "${bar[@]}"
+  if [ -n "$_deferred_STALLED" ] ||
+    [ $((SECONDS - _deferred_LAST_UPDATE)) -ge "$_deferred_PROGRESS_PAUSE" ]; then
+    _deferred_STALLED=""
+    update_status "$1% done${_deferred_DOWNLOAD_SIZE:+, download size: $_deferred_DOWNLOAD_SIZE}"
   fi
 }
+
+# Nix itself only gives up after 5 minutes without data. Says it once, until there is
+# progress again.
+show_stall() {
+  local text="No progress for $_deferred_STALL_AFTER seconds, still trying. If this goes on, check your network."
+  # A build can also be the download of a file from the maker of the app
+  if [ -n "$_deferred_BUILDING" ]; then
+    text="Nix is building it on this computer or gets files for that. This can take long."
+  elif [ "$_deferred_PERCENT" -gt 0 ]; then
+    text="$_deferred_PERCENT% done. $text"
+  fi
+  [ "$text" != "$_deferred_STALLED" ] || return 0
+  _deferred_STALLED="$text"
+  say "$text"
+  update_status "$text"
+}
+_deferred_STALL_AFTER=30 # seconds
 
 # ----------------------------------------------------------------------------
 # Presence

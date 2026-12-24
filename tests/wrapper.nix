@@ -170,7 +170,13 @@ let
       sleep "$FAKE_SLEEP" >/dev/null 2>&1 & wait $!
     fi
     if [ "''${#missing[@]}" -gt 0 ] && [ -n "$json" ] && [ -n "''${FAKE_LOG:-}" ]; then
-      cat "$FAKE_LOG" >&2
+      # "pause <seconds>" stands for silence
+      while IFS= read -r line; do
+        case "$line" in
+          "pause "*) sleep "''${line#pause }" >/dev/null 2>&1 & wait $! ;;
+          *) printf '%s\n' "$line" >&2 ;;
+        esac
+      done < "$FAKE_LOG"
     fi
 
     link() { if [ -n "$root" ]; then ln -sfn "$1" "$root$2"; fi; }
@@ -1874,6 +1880,108 @@ in
     uninstall
     FAKE_FAIL=1 launch
     grep -q "fake download failure" stderr || fail "error is hidden"
+  '';
+
+  # Every pause is longer than the limit, which is shortened to a second
+  wrapper-stall = mkRuntimeCheck "wrapper-stall" (packageApp { }) ''
+    sed 's|^_deferred_STALL_AFTER=30|_deferred_STALL_AFTER=1|; s|^_deferred_PROGRESS_PAUSE=2|_deferred_PROGRESS_PAUSE=9|' wrapper > impatient
+    cat impatient > wrapper
+    export FAKE_LOG="$PWD/log"
+    start='@nix {"action":"start","id":21,"type":100}'
+    # Usage: expected <bytes>, copied <bytes>
+    expected() { echo '@nix {"action":"result","fields":[100,'"$1"'],"id":1,"type":106}'; }
+    copied() { echo '@nix {"action":"result","fields":['"$1"',0,0,0],"id":21,"type":105}'; }
+    # The text of each notification after the size
+    texts() { sed -n 's/^notify-send .*(first run only)... | //p' "$CALLS" | grep -v "^Download size" || true; }
+    stall="No progress for 1 seconds, still trying. If this goes on, check your network."
+
+    # Said once, however long it lasts, and gone with the next bytes
+    { echo "$start"; expected 1000; copied 420; echo "pause 3.5"; copied 430; copied 440; } > log
+    launch
+    launched ""
+    [ "$(texts)" = "42% done. $stall
+    43% done, download size: 8.1 MiB" ] || fail "wrong texts: $(texts)"
+    [ "$(grep -c "No progress" stderr)" = 1 ] || fail "should say it once on stderr"
+    grep -F "No progress" "$CALLS" | grep -q -- "--urgency=low .*int:value:42 .*--replace-id=7" || fail "should be quiet"
+
+    # Nothing has arrived at all
+    uninstall
+    echo "pause 1.5" > log
+    launch
+    launched ""
+    [ "$(texts)" = "$stall" ] || fail "wrong texts: $(texts)"
+
+    # Slow is not stalled: bytes arrive, but the percentage stays the same
+    uninstall
+    { echo "$start"; expected 1000000000; for n in 1 2 3 4 5; do copied $((n * 300000)); echo "pause 0.6"; done; } > log
+    launch
+    launched ""
+    [ -z "$(texts)" ] || fail "wrong texts: $(texts)"
+    ! grep -q "No progress" stderr || fail "something is moving"
+
+    # The same percentage after the pause
+    uninstall
+    { echo "$start"; expected 100000000; copied 42000000; echo "pause 1.5"; copied 42300000; } > log
+    launch
+    launched ""
+    [ "$(texts | tail -n 1)" = "42% done, download size: 8.1 MiB" ] || fail "wrong texts: $(texts)"
+
+    # A build is silent for a good reason
+    uninstall
+    { echo '@nix {"action":"start","id":31,"type":105,"text":"building x.drv"}'; echo "pause 2.5"; } > log
+    launch
+    launched ""
+    [ "$(texts)" = "Nix is building it on this computer or gets files for that. This can take long." ] || fail "wrong texts: $(texts)"
+
+    # The beginning of a line that arrives before the pause is not lost
+    uninstall
+    : > log
+    sed 's|^link() {|printf "warning: first " >\&2; sleep 1.5; echo "and second half" >\&2; &|' fakes/nix-store > halves
+    cp fakes/nix-store whole
+    cat halves > fakes/nix-store
+    launch
+    launched ""
+    cat whole > fakes/nix-store
+    grep -qx "warning: first and second half" stderr || fail "lost a part of a line"
+
+    # In a terminal, and stopped during the pause
+    uninstall
+    { echo "$start"; expected 1000; copied 420; echo "pause 1.5"; copied 430; } > log
+    launch_tty ""
+    tr '\r' '\n' < stdout | sed -n '/42% done. No progress/,$p' | grep -q "fake: 43%" || fail "the progress should go on"
+    uninstall
+    sed -i 's/^pause.*/pause 30/' log
+    : > "$CALLS"
+    ./wrapper > stdout 2> stderr &
+    wrapper=$!
+    for _ in $(seq 100); do called "No progress" && break; sleep 0.1; done
+    kill -TERM "$wrapper"
+    status=0
+    wait "$wrapper" || status=$?
+    [ "$status" = 143 ] && [ ! -s stdout ] || fail "stopped: exit status $status"
+
+    # Without awk nobody sees the progress, so nothing can be said about it
+    uninstall
+    echo "pause 1.5" > log
+    sed 's|command -v awk|false|' wrapper > wrapper2 && cat wrapper2 > wrapper
+    launch
+    launched ""
+    ! grep -q "No progress" stderr || fail "guessed"
+  '';
+
+  wrapper-stall-pname = mkRuntimeCheck "wrapper-stall-pname" (pnameApp { }) ''
+    sed 's|^_deferred_STALL_AFTER=30|_deferred_STALL_AFTER=1|' wrapper > impatient
+    cat impatient > wrapper
+    { head -n 1 fakes/nix; echo '[[ $* == *--dry-run* ]] || sleep 1.5'; tail -n +2 fakes/nix; } > tmp-fake
+    cat tmp-fake > fakes/nix
+    launch
+    launched ""
+    called "No progress for 1 seconds" || fail "should say so"
+    # Looking it up is no download
+    sed -i 's/ || sleep/ \&\& sleep/' fakes/nix
+    launch
+    launched ""
+    ! grep -q "No progress" stderr || fail "there is no download"
   '';
 
   # Launches in a terminal write no log
