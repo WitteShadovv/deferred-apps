@@ -1,6 +1,5 @@
-# Situation: several machines share one configuration, but each is used for
-# different things. Every app is in the menu everywhere. Each machine installs
-# the ones it uses often, and the others are downloaded only if someone opens them.
+# Several machines share one configuration. Every app is in the menu everywhere. Each
+# machine installs the ones it uses often and defers the others.
 #
 # For NixOS. List the apps to install normally when you import the file:
 #
@@ -19,9 +18,8 @@
 #     ];
 #   };
 #
-# Tell the people who use these machines: the first launch waits for the whole
-# download; a notification shows the size and the progress. They must also be
-# allowed to use the Nix daemon (`nix.settings.allowed-users`, by default everyone).
+# Users must be allowed to use the Nix daemon (`nix.settings.allowed-users`). By default
+# everyone is.
 installed:
 { lib, pkgs, ... }:
 let
@@ -36,7 +34,7 @@ let
   };
 in
 {
-  # A name that is not in the catalogue is an error, so typos do not go unnoticed.
+  # A name that is not in the catalogue is an error.
   environment.systemPackages = lib.attrVals installed catalogue;
 
   programs.deferredApps = {
