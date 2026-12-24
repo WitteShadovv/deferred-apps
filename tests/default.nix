@@ -108,6 +108,30 @@ let
       ;
   };
 
+  # The checks that run a real Nix, also with the newest one and with Lix: launchers and
+  # the command read what Nix prints
+  otherNixTests =
+    lib.concatMapAttrs
+      (
+        variant: nix:
+        let
+          args = {
+            inherit helpers;
+            pkgs = pkgs // {
+              inherit nix;
+            };
+          };
+          tests = import ./wrapper.nix (args // { inherit lib; }) // import ./cli.nix args;
+        in
+        lib.mapAttrs' (name: lib.nameValuePair "${name}-${variant}") {
+          inherit (tests) wrapper-real-nix wrapper-real-nix-broken-cache cli-real-nix;
+        }
+      )
+      {
+        inherit (pkgs.nixVersions) latest;
+        inherit (pkgs.lixPackageSets.latest) lix;
+      };
+
   # Meta test for infrastructure validation
 in
 {
@@ -129,6 +153,7 @@ in
 // wrapperOutputTests
 // appSetTests
 // cliTests
+// otherNixTests
 // cliSavingsTests
 // cliRescueTests
 // flatnixTests

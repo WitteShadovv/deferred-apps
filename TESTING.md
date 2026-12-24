@@ -67,6 +67,8 @@ The test suite is organized in `tests/`.
 | `templates.nix` | flake templates and examples |
 | `flatnix-recipe.nix` | flatnix integration, with a stub of flatnix |
 
+The checks named `*-real-nix*` also run with the newest Nix and with Lix, as `<name>-latest` and `<name>-lix`, because the launchers and the command read what Nix prints.
+
 Two directories are flakes of their own, so that their inputs stay out of `flake.lock`. `nix flake check` in the root does not run them:
 
 | Directory | Focus |

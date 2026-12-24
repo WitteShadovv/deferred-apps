@@ -140,7 +140,7 @@ Before opening a PR, confirm:
 ## Maintenance
 
 - **Updates:** Dependabot opens monthly pull requests against `development` for nixpkgs, the GitHub Actions and the pre-commit hooks. Review and merge them by hand once CI is green.
-- **Early warning:** the `Newest nixpkgs` workflow runs all checks weekly on the newest unstable and stable nixpkgs. A failure does not affect users or pull requests; it shows what the next update will need.
+- **Early warning:** the `Newest nixpkgs` workflow runs all checks and VM tests weekly on the newest unstable and stable nixpkgs. A failure does not affect users or pull requests; it shows what the next update will need.
 - **New NixOS release:** twice a year, change the branch in `.github/nixpkgs-stable/flake.nix`, then run `nix flake update --flake ./.github/nixpkgs-stable` and `just check-stable`.
 
 GitHub reads `dependabot.yml` and the schedules from `main`, so changes to them take effect after a merge to `main`. It also disables scheduled workflows after 60 days without activity in the repository; the Actions tab has a button to enable them again.
@@ -158,10 +158,10 @@ A release candidate works the same way, with a version such as `0.4.0-rc.1`; it 
 
 ### Version edits by hand
 
-`git grep -nF v0.3.0`, with the version of the last release, finds most of these places. All of them except `README.md` count for the hash, so edit them before you prepare the release:
+`git grep -nF v0.3.0`, with the version of the last release, finds most of these places. All of them except `README.md` count for the hash, so edit them before you prepare the release. `just lint` fails if the flake examples pin different versions:
 
 - `README.md`: the version in the flake examples (the script only updates the `fetchTarball` ones), and the notes on which version has what
-- `docs/`: the same notes, "not released yet", and the version in the flakes of `home-manager.md`. In `docs/images/`, edit the light pictures and run `make-dark.sh`.
+- `docs/`: the same notes, "not released yet", and the version in the flakes of `home-manager.md` and in the command in `faq-and-trust.md`. In `docs/images/`, edit the light pictures and run `make-dark.sh`.
 - `templates/`: the version in `README.md` and in each `flake.nix`, and the comments in `deferred-apps.nix`, which must stay the same file in all templates
 - `examples/`: the comments about versions, and the options that only the new release has
 - `flake.nix`: the welcome texts of the templates
