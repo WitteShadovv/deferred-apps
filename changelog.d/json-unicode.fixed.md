@@ -1,0 +1,1 @@
+- The JSON output of `deferred-apps` is also valid if a name is not valid Unicode.

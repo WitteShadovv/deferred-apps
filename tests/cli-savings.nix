@@ -324,6 +324,53 @@ in
     ! grep -q secret stdout stderr || fail "secret in the output"
   '';
 
+  # The names of apps in nixpkgs, evaluated by a real Nix
+  cli-savings-names =
+    pkgs.runCommand "check-cli-savings-names"
+      {
+        nativeBuildInputs = [
+          pkgs.nix
+          pkgs.python3
+        ];
+      }
+      ''
+        export HOME="$PWD" NIX_STATE_DIR="$PWD/state" NIX_REMOTE=dummy://
+        cat > names.py <<'EOF'
+        import importlib.machinery, subprocess, sys, types
+        loader = importlib.machinery.SourceFileLoader("cli", sys.argv[1])
+        cli = types.ModuleType("cli")
+        sys.modules["cli"] = cli
+        loader.exec_module(cli)
+
+        PACKAGES = """{
+          lib = import ${pkgs.path + "/lib"};
+          good = { type = "derivation"; pname = "good"; meta.unfree = true; };
+          other = { type = "derivation"; pname = "else"; };
+          set = { good = 1; };
+          function = x: x;
+          text = "text";
+          removed = throw "removed";
+          kdePackages.kate = { type = "derivation"; name = "kate-1.0"; };
+        }"""
+
+        class FakeNix:
+            def run(self, tool, *args, **options):
+                expression = args[args.index("--apply") + 1]
+                return subprocess.run(
+                    ["nix-instantiate", "--eval", "--strict", "--json", "--expr",
+                     f"({expression}) {PACKAGES}"],
+                    stdout=subprocess.PIPE, encoding="utf-8")
+
+        names = ["good", "other", "set", "function", "text", "removed", "kate", "missing"]
+        apps = [cli.InstalledApp(name, "", set()) for name in names]
+        cli.look_up_attributes(FakeNix(), apps)
+        found = {app.name: (app.attr, app.unfree) for app in apps if app.attr}
+        assert found == {"good": ("good", True), "kate": ("kdePackages.kate", False)}, found
+        EOF
+        python3 -B names.py ${cli}/bin/deferred-apps
+        touch "$out"
+      '';
+
   cli-savings-empty = mkSavingsCheck "cli-savings-empty" ''
     rm -r "$HOME"
     run
