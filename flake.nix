@@ -41,6 +41,7 @@
       #         programs.deferredApps = {
       #           enable = true;
       #           apps = [ "spotify" "discord" "obs-studio" ];
+      #           allowUnfree = true;
       #         };
       #       }
       #     ];

@@ -166,7 +166,7 @@ Deferred Apps takes a list of packages from your own nixpkgs and generates the m
 
 ### Home Manager
 
-Import `deferred-apps.homeManagerModules.default` instead of the NixOS module; the options are the same, except those for [restricted users](docs/selinux.md) and [folders](docs/deferred-folders.md), which only NixOS has. Complete flakes: [standalone](docs/home-manager.md#standalone), [as a NixOS module](docs/home-manager.md#as-a-nixos-module).
+Import `deferred-apps.homeManagerModules.default` instead of the NixOS module; the options are the same, except those for [restricted users](docs/selinux.md), [folders](docs/deferred-folders.md) and [compressed copies](docs/options.md#compressed-copies), which only NixOS has. Complete flakes: [standalone](docs/home-manager.md#standalone), [as a NixOS module](docs/home-manager.md#as-a-nixos-module).
 
 ### Unfree apps
 
@@ -267,7 +267,6 @@ in {
 - [`openAfterDownload = "ask"`](docs/options.md#a-question-before-the-app-opens): after a long download, a notification with an Open button instead of a window that opens by itself.
 - [`confirmDownload = "metered"`](docs/options.md#ask-only-on-a-metered-connection): asks before a download only if NetworkManager calls the connection metered, such as a phone hotspot.
 - [`paths`](docs/deferred-folders.md), NixOS only: folders that download themselves when a program reads them, for LaTeX, JDKs or SDKs. Downloads and updates of folders are silent.
-- [`confirmDownload = "metered"`](docs/options.md#when-an-app-may-be-downloaded): ask before a download only on a metered connection.
 - [`keepCompressed`](docs/options.md#compressed-copies), NixOS only: keeps apps as compressed archives, so that the first launch works without a network. Only useful for large apps you rarely open but may need offline.
 - [`deferred-apps rescue`](docs/cli.md#one-app-stops-the-rebuild) builds your system once without the one app that fails. For `savings`, see [Is it for you?](#is-it-for-you)
 
@@ -300,7 +299,7 @@ nix-store -r "$(sed -n 's/^ *\(_deferred_\)\{0,1\}OUT_PATH="\(.*\)"$/\2/p' "$(co
 The app stays in the store until the next garbage collection. For apps no cache has, [build them instead](docs/limits.md#unfree-and-custom-packages-can-lose-their-build-recipe).
 
 **NixOS module or Home Manager module?**
-The NixOS module adds the apps for all users, the Home Manager module for one user and without root access. The wrappers are the same, and so are the options, except those for [restricted users](docs/selinux.md) and [folders](docs/deferred-folders.md).
+The NixOS module adds the apps for all users, the Home Manager module for one user and without root access. The wrappers are the same, and so are the options, except those for [restricted users](docs/selinux.md), [folders](docs/deferred-folders.md) and [compressed copies](docs/options.md#compressed-copies).
 
 **A clicked entry does nothing. What now?**
 It may still be downloading, which is easy to miss. Otherwise see [When a launch fails](docs/limits.md#when-a-launch-fails).

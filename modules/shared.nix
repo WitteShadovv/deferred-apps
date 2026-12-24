@@ -848,7 +848,8 @@ in
         Flake reference used when downloading packages at runtime.
 
         The default "nixpkgs" uses the registry's nixpkgs (usually the
-        system flake's nixpkgs). Pin to a specific revision for reproducibility:
+        system flake's nixpkgs). Name a branch to use another source, or a commit to
+        always get the same version:
 
         ```nix
         flakeRef = "github:NixOS/nixpkgs/nixos-26.11";

@@ -36,9 +36,10 @@ There is no background service, no timer, no root helper and no automatic update
 - The [download service](selinux.md#the-fetch-service) for users who may not use Nix. It runs as a system user of its own, not as root.
 - With [`updates = "background"`](options.md#updates-in-the-background), a launch leaves a download running behind the app. It ends by itself.
 - With [`keepFor`](options.md#keep-apps-as-long-as-you-use-them), a user timer removes the protection of apps you no longer open.
+- With [`keepCompressed`](options.md#compressed-copies), a service downloads compressed copies of the apps you list after a rebuild and at boot, also of their updates, and a timer checks them weekly. It runs as its own system user.
 - [Folders that download themselves](deferred-folders.md) have a service that downloads as its own user, and two that run as root: one unmounts outdated folders at a switch, one stops downloads before sleep.
 
-The project collects no data: the only network traffic comes from the Nix commands in the script.
+The project collects no data. Network traffic only comes from the Nix commands in the script and, with `keepCompressed`, from its service, which asks your binary caches.
 
 **What it writes in your home folder:** with `gcRoot = true` or `keepFor` (v0.4.0), links in `~/.local/share/deferred-apps`. v0.4.0 also writes:
 
@@ -167,7 +168,7 @@ The full list is in [Limits](limits.md).
    rm -r "${XDG_DATA_HOME:-$HOME/.local/share}/deferred-apps"
    ```
 
-   v0.4.0 also keeps logs, in `~/.local/state/deferred-apps`. If you used its [download service](selinux.md#the-fetch-service), delete `/var/lib/deferred-apps-fetch` as root. If you used [folders](deferred-folders.md#updates-and-changes), delete `/var/lib/deferred-apps-paths` and the empty directories in `/deferred` as root.
+   v0.4.0 also keeps logs, in `~/.local/state/deferred-apps`. If you used its [download service](selinux.md#the-fetch-service), delete `/var/lib/deferred-apps-fetch` as root. If you used [`keepCompressed`](options.md#compressed-copies), delete `/var/lib/deferred-apps-compressed` as root. If you used [folders](deferred-folders.md#updates-and-changes), delete `/var/lib/deferred-apps-paths` and the empty directories in `/deferred` as root.
 
 3. Free the disk space:
 

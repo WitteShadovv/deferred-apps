@@ -481,7 +481,7 @@ If you close the notification, or do nothing for 30 minutes, the app does not st
 
 The app still opens by itself:
 
-- if no more than 45 seconds have passed since your click, or since you agreed to the download with `confirmDownload = "ask"`
+- if no more than 45 seconds have passed since your click, or since you agreed to the download (`confirmDownload`)
 - if it was started in a terminal, and always if it is in `cliPackages` or `cliApps`
 - if the desktop has no buttons in notifications, or `showNotification` is off
 

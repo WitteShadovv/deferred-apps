@@ -1,6 +1,6 @@
 # Home Manager
 
-Two complete flakes, one for each way to use Home Manager. They pin v0.4.0, the latest release. The [options](options.md) are the same as in the NixOS module, except those for [restricted users](selinux.md) and [folders](deferred-folders.md), which only NixOS has.
+Two complete flakes, one for each way to use Home Manager. They pin v0.4.0, the latest release. The [options](options.md) are the same as in the NixOS module, except those for [restricted users](selinux.md), [folders](deferred-folders.md) and [compressed copies](options.md#compressed-copies), which only NixOS has.
 
 If you start from nothing, a [template](../templates/README.md#home-manager) creates the files for the standalone version.
 
