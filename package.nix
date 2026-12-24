@@ -155,8 +155,7 @@ let
     '';
 
   # Names in `set` that could be meant by a path that does not exist. For a nested
-  # one, the first part that is wrong counts. Only looks at names, because
-  # evaluating a package can fail.
+  # one, the first part that is wrong counts.
   similarNames =
     set: path:
     let
@@ -178,7 +177,11 @@ let
         map (other: "${name}.${other}") (similarNames set.${name} (lib.tail path))
       )
     else
-      lib.take 6 (lib.unique (sameLetters ++ close));
+      # Names of removed packages still exist, but fail. Checks only the few that
+      # are shown, because each one has to be evaluated.
+      lib.filter (other: (builtins.tryEval (lib.isAttrs set.${other})).value) (
+        lib.take 6 (lib.unique (sameLetters ++ close))
+      );
 
   unfreeMessage = pname: "deferred-apps: Package '${pname}' is unfree. ${unfreeAdvice}";
 

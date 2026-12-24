@@ -161,8 +161,7 @@ in
   # tryEval cannot read an error, so these look at the texts
   internal-not-found-message =
     let
-      # Reading anything but the names fails
-      names = lib.flip lib.genAttrs (name: throw "evaluated ${name}");
+      names = lib.flip lib.genAttrs (_: { });
       inherit
         (import ../package.nix {
           inherit lib;
@@ -170,13 +169,15 @@ in
             names [
               "blender"
               "gimp"
-              "gimp2"
+              "gimp3"
               "obs-cli"
               "obs-studio"
               "obscura"
               "vlc"
             ]
             // {
+              # As in nixpkgs after a package was removed
+              gimp2 = throw "'gimp2' has been removed";
               python313Packages = names [
                 "numpy"
                 "numba"
@@ -189,7 +190,7 @@ in
       says = name: text: lib.elem text (lib.splitString "\n" (notFoundMessage name));
     in
     mkCheck "internal-not-found-message" (
-      says "gimpp" "Similar names: gimp, gimp2"
+      says "gimpp" "Similar names: gimp, gimp3"
       && says "GIMP" "Similar names: gimp"
       && says "obs" "Similar names: obs-cli, obscura, obs-studio"
       && says "vlcc" "Similar names: vlc"
