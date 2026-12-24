@@ -62,6 +62,7 @@ The test suite is organized in `tests/`.
 | `cli-rescue.nix` | `deferred-apps rescue`, on made-up configurations and an evaluated NixOS |
 | `cli-savings.nix` | `deferred-apps savings`, on a small made-up profile |
 | `system-fetch.nix` | the fetch service and the warning for confined SELinux logins |
+| `deferred-paths.nix` | folders that download themselves: units, refused settings and the service script |
 | `templates.nix` | flake templates and examples |
 | `flatnix-recipe.nix` | flatnix integration, with a stub of flatnix |
 
@@ -80,6 +81,7 @@ Two directories are flakes of their own, so that their inputs stay out of `flake
 nix build .#vmTests.first-launch -L
 nix build .#vmTests.system-fetch -L
 nix build .#vmTests.updates -L
+nix build .#vmTests.deferred-paths -L
 ```
 
 `first-launch` covers package mode: the app is absent from the store and the system closure at boot, is fetched from a local binary cache on first launch by an unprivileged user, runs again with the cache off, fails with a clear error when the cache is unreachable, and survives `nix-collect-garbage` when `gcRoot = true`. It also checks what `deferred-apps status` and `deferred-apps doctor` say about this.
@@ -87,6 +89,8 @@ nix build .#vmTests.updates -L
 `system-fetch` covers the [fetch service](docs/selinux.md#the-fetch-service) on a machine where ordinary users may not use the Nix daemon.
 
 `updates` covers `updates = "background"` and `keepFor` with two versions of a small app: the old one starts without a network and the user is told, a download that is killed starts again, a second click does not download twice, the launch waits if nobody can be told, a rollback does not start the newer version, the timer ends the protection after 60 days, and an app is not garbage collected while the question of `openAfterDownload` is open. A stand-in for `notify-send` records the notifications; how they look needs a real desktop.
+
+`deferred-paths` covers [folders that download themselves](docs/deferred-folders.md): what starts a download, waiting and failing readers, garbage collection, sleep, and switches while a folder is in use.
 
 ## Test Helpers
 

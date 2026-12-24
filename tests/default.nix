@@ -22,6 +22,7 @@
 #   cli          - The "deferred-apps" command, with fake nix commands and a real Nix
 #   cli-savings  - "deferred-apps savings", on a small made-up profile
 #   cli-rescue   - "deferred-apps rescue", on made-up configurations and real NixOS ones
+#   deferred-paths - Folders that download themselves
 #   templates    - Files in ./templates and ./examples
 #
 # Not covered by `nix flake check`: launches on a running system, see the VM tests in
@@ -80,6 +81,7 @@ let
   };
   flatnixTests = import ./flatnix-recipe.nix { inherit pkgs lib helpers; };
   systemFetchTests = import ./system-fetch.nix { inherit pkgs lib helpers; };
+  deferredPathsTests = import ./deferred-paths.nix { inherit pkgs lib helpers; };
   templateTests = import ./templates.nix {
     inherit
       pkgs
@@ -115,4 +117,5 @@ in
 // cliRescueTests
 // flatnixTests
 // systemFetchTests
+// deferredPathsTests
 // templateTests

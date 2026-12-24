@@ -287,6 +287,7 @@ in {
 - [FAQ and trust](docs/faq-and-trust.md): what runs, what is downloaded and verified, how to remove it
 - [Templates](templates/README.md) and [examples](examples/README.md): files to start from
 - Experimental, v0.4.0: [flatnix sandbox](docs/flatnix.md), [users who may not use Nix](docs/selinux.md)
+- Experimental, needs v0.5.0: [folders that download themselves](docs/deferred-folders.md), for LaTeX, JDKs or SDKs on NixOS
 - [Measurements](docs/measurements.md): the numbers on this page and how to repeat them
 
 ## FAQ
