@@ -92,6 +92,8 @@ let
       fail "waited too long for: $*"
     }
     count() { grep -cF -- "$1" "$CALLS" || true; }
+    # With FAKE_SLEEP=30: the download runs and handles signals
+    fake_sleeps() { grep -qzx 30 /proc/[0-9]*/cmdline 2>/dev/null; }
 
     export HOME="$PWD/home" CALLS="$PWD/calls" STORE="$PWD/store" VALID="$PWD/valid"
     export XDG_RUNTIME_DIR="$PWD/session"
@@ -332,6 +334,20 @@ let
         cat valid-left > "$VALID"
       }
       collected=0
+      # The next downloads wait for `go`. After two minutes they go on by themselves, so a
+      # launch that waits for one ends, too, and the update is there too early.
+      hold() {
+        rm -f go
+        echo "until $PWD/go" > log
+        export FAKE_LOG="$PWD/log"
+        (sleep 120; touch go) > /dev/null 2>&1 &
+        deadline=$!
+      }
+      go() {
+        ! grep -qxF "$NEW" "$VALID" || fail "$1"
+        kill "$deadline"
+        touch go
+      }
       use_old() { useWrapper ${app mockPackage}/libexec/deferred-fake; }
       use_build() { useWrapper ${app build}/libexec/deferred-fake; }
       use_new() { useWrapper ${app new}/libexec/deferred-fake; }
@@ -1342,15 +1358,13 @@ in
 
   # A second click finds the download running
   wrapper-update-parallel = mkUpdateCheck "wrapper-update-parallel" { gcRoot = true; } ''
-    export FAKE_SLEEP=3
+    hold
     launch
     started fake-out
-    for _ in $(seq 50); do called "--realise" && break; sleep 0.1; done
+    eventually called "--realise"
     cp "$CALLS" first
-    before=$SECONDS
     launch
     started fake-out
-    [ $((SECONDS - before)) -lt 2 ] || fail "should not wait"
     called "The update to 2.0 is downloading. It opens next time." || fail "should say it again"
     cat "$CALLS" >> first
 
@@ -1360,6 +1374,7 @@ in
     started fake-out
     called "Old version opened: Fake 1.0 The update to 3.0 follows at a later start, because another version is still downloading." ||
       fail "names the wrong download"
+    go "should not wait"
     settle
     # Opening the app again would not start 2.0
     ! called "is ready" || fail "announces a version that does not open"
@@ -1460,20 +1475,22 @@ in
 
   # The download outlives the app and its terminal
   wrapper-update-detached = mkUpdateCheck "wrapper-update-detached" { } ''
-    export FAKE_SLEEP=3
+    hold
     # The terminal closes when the app ends
     launch_tty ""
-    ! grep -qxF "$NEW" "$VALID" || fail "should not wait"
+    go "should not wait"
     settle
     grep -qxF "$NEW" "$VALID" || fail "the download ended with the terminal"
 
     # Ctrl+C is for the app
     forget fake-new
-    printf '#!%s\necho started; exec sleep 30\n' "$BASH" > "$OLD/bin/fake"
-    before=$SECONDS
-    (sleep 1.5; printf '\003'; sleep 0.5) | TERM=xterm script -qec ./wrapper /dev/null > stdout 2>&1 || true
+    hold
+    printf '#!%s\necho started; exec sleep 60\n' "$BASH" > "$OLD/bin/fake"
+    status=0
+    (eventually grep -q started stdout; printf '\003'; sleep 0.5) | TERM=xterm script -qec ./wrapper /dev/null > stdout 2>&1 || status=$?
     grep -q started stdout || fail "app was not started"
-    [ $((SECONDS - before)) -lt 10 ] || fail "Ctrl+C did not stop the app"
+    [ "$status" = 130 ] || fail "Ctrl+C did not stop the app"
+    go "should not wait"
     settle
     grep -qxF "$NEW" "$VALID" || fail "Ctrl+C stopped the download"
 
@@ -1481,9 +1498,9 @@ in
     # wait. The app has no child that nobody waits for.
     forget fake-new
     printf '%s\n' "#!$BASH" 'ls -l /proc/$$/fd >&2' 'read -r children < /proc/$$/task/$$/children; echo "children: $children"' > "$OLD/bin/fake"
-    before=$SECONDS
+    hold
     ( ./wrapper 3>&1 2> stderr ) | cat > stdout
-    [ $((SECONDS - before)) -lt 2 ] || fail "the download keeps files of the launcher open"
+    go "the download keeps files of the launcher open"
     [ "$(cat stdout)" = "children: " ] || fail "the app has a child of the launcher"
     ! grep -q "fake.lock" stderr || fail "the app inherited the lock"
     settle
@@ -1524,8 +1541,7 @@ in
   wrapper-update-stopped = mkUpdateCheck "wrapper-update-stopped" { gcRoot = true; } ''
     FAKE_SLEEP=30 launch
     started fake-out
-    for _ in $(seq 100); do called "--realise $NEW" && break; sleep 0.1; done
-    sleep 0.5
+    eventually fake_sleeps
     # The download is the only copy of the wrapper that is still running
     stopped=0
     for dir in /proc/[0-9]*; do
@@ -2787,15 +2803,13 @@ in
       : > "$CALLS"
       FAKE_SLEEP=30 ./wrapper > stdout 2> stderr &
       wrapper=$!
-      for _ in $(seq 100); do called "--realise" && break; sleep 0.1; done
-      sleep 0.5
+      eventually fake_sleeps
       kill -"$signal" "$wrapper"
       status=0
       wait "$wrapper" || status=$?
       [ "$status" -gt 128 ] || fail "should end by the signal, got $status"
       [ "$(kill -l "$status")" = "$signal" ] || fail "ended by $(kill -l "$status")"
-      for _ in $(seq 50); do called "nix-store stopped" && break; sleep 0.1; done
-      called "nix-store stopped" || fail "download goes on"
+      eventually called "nix-store stopped"
       [ ! -s stdout ] || fail "app was started"
       # The lock is free again
       launch
@@ -3360,7 +3374,7 @@ in
     : > "$CALLS"
     ./wrapper > stdout 2> stderr &
     wrapper=$!
-    for _ in $(seq 100); do called "No progress" && break; sleep 0.1; done
+    eventually called "No progress"
     kill -TERM "$wrapper"
     status=0
     wait "$wrapper" || status=$?
@@ -3865,7 +3879,7 @@ in
 
         echo partial > mode
         python3 "$server" 2> server.log &
-        for _ in $(seq 100); do [ -s port ] && break; sleep 0.1; done
+        for _ in $(seq 600); do [ -s port ] && break; sleep 0.1; done
         export NIX_CONFIG="$settings
         substituters = http://127.0.0.1:$(cat port)"
 
