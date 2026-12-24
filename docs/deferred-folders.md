@@ -1,8 +1,6 @@
 # Folders that download themselves
 
-**NixOS only. Needs v0.4.0.**
-
-Deferred apps are for things you click. This is for things that other programs read: LaTeX, JDKs, SDKs, language data, offline documentation.
+This is for things that other programs read, such as LaTeX, JDKs, SDKs or offline documentation. It works on NixOS only.
 
 ```nix
 programs.deferredApps = {
@@ -14,95 +12,95 @@ programs.deferredApps = {
 };
 ```
 
-After the rebuild there are the folders `/deferred/texlive` and `/deferred/jdk`. They show the content of the package, read-only. Nothing is downloaded until a program opens something inside: then it waits, Nix downloads the package, and the program reads on. Use such a folder where a program wants a path, for example `JAVA_HOME=/deferred/jdk/lib/openjdk`. It adds no command and no menu entry.
+After the rebuild you have the read-only folders `/deferred/texlive` and `/deferred/jdk`. When a program first opens something in a folder, Nix downloads the package and the program waits. Then it reads on as usual.
+
+Use the folder where a program wants a path, for example `JAVA_HOME=/deferred/jdk/lib/openjdk`. You get no command and no menu entry.
 
 ## When not to use this
 
-A waiting program cannot tell you that it is waiting. So do not use it
+A waiting program shows no message and looks frozen. Don't use this for:
 
-- **for anything a graphical program reads at its start or in a file dialog.** Its window freezes until the download is done.
-- **in `PATH`.** Each command that the shell does not find in the directories before it starts the download, also a typing error.
-- **for what a system service or the boot needs**, or what must work offline. Install that normally.
-- **if a backup, search or indexing program goes through the whole disk** and you cannot [exclude the folder](#what-starts-a-download).
-- **for something with a launcher or a command of its own.** A normal deferred app shows the size, the progress and the reason of a failure; this does not.
-- **for something you use every week.** Install it.
+- things a graphical program reads at its start or in a file dialog
+- directories in `PATH`, because every mistyped command would start the download
+- things that system services, the boot or offline work need
+- apps with a menu entry or command, which work better as normal deferred apps
+- things you use every week
 
 ## What you see
 
-**During the download: nothing.** The program hangs, for as long as the download takes. In our test, `cat`, `ls`, Python, Vim, Java and Make waited three minutes and then went on as usual. We did not try LaTeX or a graphical program. Ctrl+C ends a waiting terminal program; the download goes on.
-
-There is no notification, no progress and no message in the terminal. The program that reads knows nothing about the download, and the service that downloads does not know who is reading. If something hangs, ask [`deferred-apps status`](cli.md), which lists the folders and says "downloading", or ask systemd, also as an ordinary user:
+There is no notification. Run [`deferred-apps status`](cli.md) to see if a folder is downloading, or ask systemd:
 
 ```console
 $ systemctl status deferred-path-texlive
      Active: activating (start) since ...; 8s ago
 ```
 
-"activating" means that it is downloading. As administrator, you can follow it with `journalctl -fu 'deferred-path-*'`. To avoid the surprise, start the download yourself at a good moment with `ls /deferred/texlive/`.
+You can start the download yourself with `ls /deferred/texlive/`. Ctrl+C stops a waiting terminal program but not the download.
 
-**After a failure**, for example offline, the program gets the error `No such device` (`ENODEV`). `test -e` says that the file does not exist. The journal of the service has the reason. Without a network, this took about a second. If the network drops all packets, it took 76 seconds, because Nix tries several times. A connection that breaks down during the download can take much longer; `pathSettings.timeout` is the limit.
+If the download fails, the program gets the error `No such device`. The reason is in `journalctl -u deferred-path-texlive`. The next access tries again and keeps what was already downloaded.
 
-**Trying again works at once and without root**: the next access starts a new download. Nix keeps the store paths that were complete, so a large package made of many paths goes on where it stopped. A failed download stays in `systemctl --failed` until the next one works.
+Linux cannot sleep while a program waits for a folder. Downloads are stopped before sleep and the waiting programs get the same error.
 
-**Sleep:** Linux cannot suspend a computer while a program waits for such a folder. So downloads are stopped before it sleeps, the waiting programs get the error above, and no new download starts until the computer wakes up. The next access after waking up goes on with the download.
-
-Users who may not use the Nix daemon (`nix.settings.allowed-users`) can read the folders too. This also means that every local user and service can start the downloads you listed, but no others.
+Every local user can read the folders and start these downloads, even without access to Nix.
 
 ## What starts a download
-
-Anything that opens the folder itself or goes through it:
 
 | Starts it | Does not |
 |---|---|
 | `ls /deferred/texlive`, `cd /deferred/texlive` | `ls -l /deferred`, `echo /deferred/*/` |
 | `find /`, `find /deferred`, `du /deferred` | `find / -xdev`, `du -x /` |
-| `tar` and `borg`, **even with `--one-file-system`** | `rsync -x` |
+| `tar` and `borg`, even with `--one-file-system` | `rsync -x` |
 | `df -a`, `df /deferred/texlive` | `df`, `mount`, `findmnt` |
-| `updatedb` without the setting below | `updatedb` as this module sets it up |
 
-- **Backups:** exclude the whole parent folder by name, for example `borg create -e /deferred ...` or `tar --exclude=/deferred ...`. We tested these two. Do the same in other programs, also if they have an option to stay in one file system: `tar` and `borg` open a folder before they notice that it is another one.
-- **`locate`:** the module adds `/deferred` to `services.locate.prunePaths`. If you set that list yourself, add it there; the rebuild warns if it is missing.
-- **File managers:** one that shows how many files a folder has, or a preview, can start all downloads when you open `/deferred`. We did not test any.
+Exclude `/deferred` in your backup and search programs, for example with `borg create -e /deferred ...` or `tar --exclude=/deferred ...`. A file manager that shows previews or counts files can also start downloads.
 
-**While a folder is being downloaded, looking at it from outside hangs too**: `ls -l /deferred`, `stat /deferred/texlive` and `find / -xdev` wait until the download is done. The kernel does that, and we cannot change it. Plain `ls /deferred`, `df`, the other folders, and programs that exclude `/deferred` are not affected.
+The module adds `/deferred` to `services.locate.prunePaths`. If you set that list yourself, add it there.
 
-A container or sandbox can show `Too many levels of symbolic links` instead of starting the download, if its mounts are cut off from the system's (`private`). Open the folder outside first. Bubblewrap and the sandbox options of systemd services worked.
+During a download, commands that look at the folder from outside wait too. Examples are `ls -l /deferred` and `find / -xdev`.
+
+In a container or sandbox with private mounts you may see `Too many levels of symbolic links`. Open the folder outside first.
 
 ## Updates and changes
 
-- **Update:** the switch downloads nothing. If nobody uses the folder, the next access downloads the new version, **and waits for it again**, also right after an update that changed only a little. The journal names the version.
-- **Update while a program has files open or works in the folder:** the folder keeps showing the old version, to everybody, until it was unused for `idleTimeout`. No program that reads it is told. `deferred-apps status` says "update waiting", and `journalctl -u deferred-paths-refresh` says it, too. A switch during a download lets it finish and then gets the new version.
-- **Removed from the configuration, or switched off:** the folder is empty at once. Programs that have files open can go on reading those, but garbage collection no longer spares them. The empty directories stay; remove them with `rmdir /deferred/* /deferred`. If you used `gcRoot`, also delete `/var/lib/deferred-apps-paths`.
+A rebuild does not download updates. The next access downloads the new version and waits for it.
+
+If a program is using the folder during the rebuild, it keeps showing the old version until it was unused for `idleTimeout`. `deferred-apps status` then says "update waiting".
+
+If you remove a folder from the configuration, its empty directory stays. Delete it with `rmdir`. If you used `gcRoot`, also delete `/var/lib/deferred-apps-paths` once you have removed all folders.
 
 ## Garbage collection
 
-A folder that is mounted is safe. After one hour without use (`pathSettings.idleTimeout`) it is unmounted, and from then on garbage collection may delete the content. If it does not run, the next access finds everything still there, needs no network and takes less than a second.
+A folder is unmounted after one hour without use. Garbage collection can then delete its content and the next access downloads it again. For a large package like TeX Live you may want to keep it:
 
-We chose this, and not to keep everything forever, because deferred apps work the same way: what you do not use can go. With automatic garbage collection, that can mean downloading TeX Live (2.5 GiB) again after each run. Then set `pathSettings.gcRoot = true`: downloaded folders stay until you update or remove them.
+```nix
+programs.deferredApps.pathSettings.gcRoot = true;
+```
 
 ## Unfree packages, and packages no cache has
 
-cache.nixos.org does not have unfree packages. v0.4.0 therefore refuses them at the rebuild. v0.5.0 keeps their build recipes, and builds the folder when it is first read. It only refuses them with `keepDrv = false`. For other packages Nix cannot know this in advance. Packages that you changed, and environments such as `texlive.withPackages (...)` or `python3.withPackages (...)`, are usually in no cache: reading the folder then fails.
+Unfree packages are built when the folder is first read. The program waits for the build too. With `keepDrv = false` the rebuild refuses them.
 
-`pathSettings.keepDrv = true` is the way out for all of them. The system then keeps the build recipes, and a folder that no cache has is built when it is first read. The reading program waits for the build too.
+Packages you changed and environments like `texlive.withPackages (...)` or `python3.withPackages (...)` are usually in no cache either. Reading the folder fails unless you set:
+
+```nix
+programs.deferredApps.pathSettings.keepDrv = true;
+```
 
 ## Options
 
-All under `programs.deferredApps`, all need v0.4.0:
+All of them are under `programs.deferredApps`:
 
-| Option | Default | Description |
-|---|---|---|
-| `paths.<name>` | none | Package to show as the folder `<name>`. For one output, name it: `pkgs.sqlite.doc` |
-| `pathSettings.parent` | `"/deferred"` | Directory that holds the folders |
-| `pathSettings.timeout` | `14400` (4 hours) | Seconds until a download is given up and the waiting programs get an error. Enough for TeX Live (`texliveFull`, about 2.5 GiB to download) at 2 Mbit/s |
-| `pathSettings.idleTimeout` | `3600` (1 hour) | Seconds without use until a folder is unmounted; `0` for never |
-| `pathSettings.gcRoot` | the global `gcRoot` | Protect folders that are not in use from garbage collection |
-| `pathSettings.keepDrv` | the global `keepDrv` | Keep the build recipes, and build what no cache has |
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `paths.<name>` | package | | Package to show as the folder `<name>`. For another output, name it like `pkgs.sqlite.doc` |
+| `pathSettings.parent` | str | `"/deferred"` | Directory that holds the folders |
+| `pathSettings.timeout` | int | `14400` | Seconds until a download is given up |
+| `pathSettings.idleTimeout` | int | `3600` | Seconds without use until a folder is unmounted. `0` means never |
+| `pathSettings.gcRoot` | bool | the global `gcRoot` | Protect unused folders from garbage collection |
+| `pathSettings.keepDrv` | bool or `"unfree"` | the global `keepDrv` | Keep the build recipes of all, no or only unfree packages |
 
-There is no Home Manager version, because mounting needs root.
+Packages that are a single file do not work.
 
 ## How it works
 
-Each folder is a systemd automount. On the first access, the kernel holds the program and systemd starts `deferred-path-<name>.service`. This asks the Nix daemon for the exact store path from your configuration, as its own unprivileged user (`deferred-apps-paths`, which is added to the users that may connect to the daemon). It cannot be given another path. Then systemd shows the store path in the folder, with a read-only bind mount. Your system only holds the store path as text, so the package is not part of it, and [the same limits](limits.md#disk-and-evaluation) apply as for apps.
-
-All folders share this one user, and root shows whatever the link of that user points to. So somebody who took over the user could show other content in the folders.
+Each folder is a systemd automount. The first access starts `deferred-path-<name>.service`, which asks the Nix daemon for the store path from your configuration. It runs as the user `deferred-apps-paths`. Then systemd mounts the store path read-only in the folder.

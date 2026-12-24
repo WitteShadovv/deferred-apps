@@ -104,9 +104,7 @@ let
       type = lib.types.nullOr downloadTypes.${name};
       default = null;
       description = ''
-        Override the global `${name}` setting for this specific app.
-
-        If null (default), uses the global `${name}` option.${note}
+        Overrides the global `${name}` option for this app. `null` uses the global option.${note}
       '';
     };
 
@@ -120,41 +118,31 @@ let
           default = null;
           example = lib.literalExpression "pkgs-unstable.spotify";
           description = ''
-            Direct package derivation to use for this app.
+            Package to defer.
 
-            If null (default), the package comes from the list the app is in, or
-            is looked up by attribute name.
-
-            When provided, the package is used directly. This enables:
-            - Using packages from custom nixpkgs instances (e.g., unstable)
-            - Packages with overlays applied
-            - Packages pinned to your flake.lock
-
-            The package is NOT built at system build time. Only the store paths
-            are captured, and the actual package is downloaded on first launch
-            via binary cache or built locally.
-
-            Note: When `package` is provided, `flakeRef` and `allowUnfree` are
-            ignored since the package source is already determined.
+            If null, it comes from the list the app is in, or the name is looked up
+            as in `apps`. `flakeRef` and `allowUnfree` are ignored if this is set.
           '';
         };
 
         exe = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = null;
-          description = "Executable name (overrides auto-detection).";
+          description = ''
+            Program to start from the `bin` directory of the package. Detected if null.
+          '';
         };
 
         desktopName = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = null;
-          description = "Display name in the launcher and in notifications (overrides auto-generation).";
+          description = "Name in the menu and in notifications. Detected from the package if null.";
         };
 
         description = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = null;
-          description = "Application description (overrides auto-detection).";
+          description = "Description in the menu. Detected from the package if null.";
         };
 
         icon = lib.mkOption {
@@ -162,11 +150,10 @@ let
           default = null;
           example = lib.literalExpression "./my-icon.svg";
           description = ''
-            Icon name in the icon theme, or path of an icon file.
+            Icon name in the icon theme, or path of an image file.
 
-            Defaults to the icon of the package's own desktop entry if it is
-            known, or the package name. Files in the Nix store are copied into the
-            wrapper, so their package does not become a dependency.
+            If null, the icon name comes from the package. Files in the Nix store
+            are copied into the launcher.
           '';
         };
 
@@ -178,10 +165,10 @@ let
             "Audio"
           ];
           description = ''
-            Freedesktop.org desktop entry categories.
+            Menu categories from the freedesktop.org specification.
 
-            Unless this is set, the categories of the package's own desktop entry
-            are used if they are known.
+            If this is not set, the categories of the package are used when they are
+            known.
           '';
         };
 
@@ -203,8 +190,8 @@ let
           description = ''
             File types and URL schemes this app can open.
 
-            If null (default), those of the package's own desktop entry are used
-            if they are known. Set to `[ ]` to never offer the app for a file.
+            If null, those of the package are used when they are known. Set `[ ]` to
+            never offer the app for a file.
           '';
         };
 
@@ -213,10 +200,9 @@ let
           default = null;
           example = [ "music" ];
           description = ''
-            Extra words that find this app in the launcher.
+            Search words for the menu.
 
-            If null (default), those of the package's own desktop entry are used
-            if they are known.
+            If null, those of the package are used when they are known.
           '';
         };
 
@@ -237,8 +223,8 @@ let
                       "%U"
                     ];
                     description = ''
-                      Arguments for the app. Field codes such as `%U` keep their
-                      meaning, write `%%` for a percent sign.
+                      Arguments for the app. Field codes such as `%U` keep their meaning.
+                      Write `%%` for a percent sign.
                     '';
                   };
                 };
@@ -255,10 +241,9 @@ let
             }
           '';
           description = ''
-            Entries for the right-click menu of the launcher icon.
+            Entries of the right-click menu.
 
-            If null (default), those of the package's own desktop entry are used
-            if they are known.
+            If null, those of the package are used when they are known.
           '';
         };
 
@@ -267,11 +252,11 @@ let
           default = null;
           example = "Code";
           description = ''
-            Window class of the app. Desktops use it to group windows with their
-            launcher icon.
+            Window class of the app. Desktops use it to match windows with their
+            menu entry.
 
-            If null (default), the one of the package's own desktop entry is used
-            if it is known, or the executable name.
+            If null, it comes from the package if it is known there. Otherwise it is
+            the name of the program.
           '';
         };
 
@@ -280,38 +265,25 @@ let
           default = null;
           example = "org.gnome.Calculator";
           description = ''
-            Name of the `.desktop` file (defaults to the name of the app).
+            Name of the `.desktop` file. Defaults to the name of the app.
 
-            Set this to the ID of the real app if the desktop does not recognise
-            its windows. Pinned launchers and file associations refer to this ID.
+            Set this to the ID of the real app if your desktop does not recognise
+            its windows.
           '';
         };
 
         createTerminalCommand = lib.mkOption {
           type = lib.types.bool;
           default = true;
-          description = ''
-            Whether to create a terminal command for this application.
-
-            When enabled (default), you can launch the app by typing its
-            executable name in a terminal (e.g., "spotify").
-
-            Disable this if you only want the application accessible via
-            the desktop launcher/GUI, not from the command line.
-          '';
+          description = "Whether to create a terminal command for this app.";
         };
 
         allowUnfree = lib.mkOption {
           type = lib.types.nullOr lib.types.bool;
           default = null;
           description = ''
-            Override the global `allowUnfree` setting for this specific app.
-
-            If null (default), uses the global `allowUnfree` option.
-            Set to `true` to allow this specific unfree package.
-            Set to `false` to require this package to be free.
-
-            Note: This is ignored when `package` is provided.
+            Overrides the global `allowUnfree` option for this app. `null` uses the global option.
+            Ignored if `package` is set.
           '';
         };
 
@@ -319,9 +291,7 @@ let
           type = lib.types.nullOr lib.types.bool;
           default = null;
           description = ''
-            Override the global `gcRoot` setting for this specific app.
-
-            If null (default), uses the global `gcRoot` option.
+            Overrides the global `gcRoot` option for this app. `null` uses the global option.
           '';
         };
 
@@ -330,16 +300,10 @@ let
           default = null;
           example = "github:user/repo";
           description = ''
-            Flake reference for this specific app.
+            Overrides the global `flakeRef` option for this app. `null` uses the global option.
+            Ignored if `package` is set.
 
-            Use this when the package comes from a different flake than
-            the default. For example, packages from your own flake's
-            overlay (like sandboxed apps) need to reference your flake
-            instead of nixpkgs.
-
-            If null (default), uses the global `flakeRef` option.
-
-            Note: This is ignored when `package` is provided.
+            For packages outside of nixpkgs you may also have to set `exe`.
           '';
         };
 
@@ -347,11 +311,7 @@ let
           type = lib.types.nullOr lib.types.bool;
           default = null;
           description = ''
-            Whether to show download notifications for this specific app.
-
-            If null (default), uses the global `showNotification` option.
-            Set to `false` to disable notifications entirely for this app.
-            Set to `true` to force notifications even if globally disabled.
+            Overrides the global `showNotification` option for this app. `null` uses the global option.
           '';
         };
 
@@ -359,22 +319,19 @@ let
           type = lib.types.nullOr lib.types.bool;
           default = null;
           description = ''
-            Whether this is a CLI-only application (no desktop file or icons).
+            Whether to leave out the menu entry and the icon.
 
-            If true, the deferred app will not create a desktop entry or icons,
-            which is useful for terminal tools like ripgrep, fd, jq, etc.
-
-            If null (default), this depends on the list the app is in: true for
-            `cliPackages` and `cliApps`, false otherwise.
+            If null, this is true for apps in `cliPackages` and `cliApps` and false
+            for all others.
           '';
         };
 
         confirmDownload = mkOverride "confirmDownload" "";
         minFreeSpaceMb = mkOverride "minFreeSpaceMb" "";
         notificationDetail = mkOverride "notificationDetail" "";
-        keepDrv = mkOverride "keepDrv" "\n\nNote: This has no effect on apps that are configured by name only.";
-        keepFor = mkOverride "keepFor" "\n\nThis or `gcRoot` for the same app wins over both global settings: `gcRoot = true` keeps the app forever, `gcRoot = false` does not protect it.";
-        updates = mkOverride "updates" "\n\nNote: This has no effect on apps that are configured by name only.";
+        keepDrv = mkOverride "keepDrv" "\n\nThis has no effect on apps that are configured by name only.";
+        keepFor = mkOverride "keepFor" "\n\nAn app that sets this or `gcRoot` ignores both global options.";
+        updates = mkOverride "updates" "\n\nThis has no effect on apps that are configured by name only.";
         updatesMaxAge = mkOverride "updatesMaxAge" "";
         openAfterDownload = mkOverride "openAfterDownload" "";
 
@@ -823,21 +780,11 @@ in
         "python313Packages.numpy"
       ];
       description = ''
-        List of nixpkgs package names to create deferred launchers for.
+        Names of nixpkgs packages to defer. They are looked up in `flakeRef` at
+        every launch.
 
-        These applications appear in your desktop launcher after the rebuild,
-        but only download when you first click them.
-
-        Supports nested packages with dot notation:
-        - `python313Packages.numpy`
-        - `haskellPackages.pandoc`
-
-        Executable names are automatically detected from package metadata.
-        For example, "obs-studio" correctly launches "obs", and "discord"
-        correctly launches "Discord" (with capital D).
-
-        Note: For unfree packages (spotify, discord, etc.), you must set
-        `allowUnfree = true`.
+        Nested names such as `python313Packages.numpy` work too. Unfree packages
+        need `allowUnfree = true`. Use `packages` if you can.
       '';
     };
 
@@ -846,15 +793,11 @@ in
       default = "nixpkgs";
       example = "github:NixOS/nixpkgs/nixos-unstable";
       description = ''
-        Flake reference used when downloading packages at runtime.
+        Flake that the packages in `apps` and `cliApps` come from.
 
-        The default "nixpkgs" uses the registry's nixpkgs (usually the
-        system flake's nixpkgs). Name a branch to use another source, or a commit to
-        always get the same version:
-
-        ```nix
-        flakeRef = "github:NixOS/nixpkgs/nixos-26.11";
-        ```
+        The default comes from the flake registry. On NixOS with flakes that is
+        usually the nixpkgs of your system. Use a commit to always get the same
+        version.
       '';
     };
 
@@ -862,16 +805,10 @@ in
       type = lib.types.bool;
       default = false;
       description = ''
-        Allow unfree packages (spotify, discord, steam, etc.).
+        Allow unfree packages in `apps` and `cliApps`.
 
-        > **Security Warning**: Enabling this uses `--impure` mode for unfree
-        > packages, which allows environment variables to affect the build.
-        > This is required because `NIXPKGS_ALLOW_UNFREE=1` must be set at
-        > evaluation time.
-        >
-        > Free packages always use pure mode regardless of this setting.
-
-        If you only use free packages, leave this disabled for better security.
+        Unfree packages are then evaluated with `--impure`, so environment
+        variables can affect them. Free packages are not affected.
       '';
     };
 
@@ -879,16 +816,11 @@ in
       type = lib.types.bool;
       default = false;
       description = ''
-        Create GC roots for downloaded packages.
+        Protect downloaded apps from garbage collection.
 
-        When enabled, packages downloaded by deferred apps are protected
-        from garbage collection. This prevents re-downloads after
-        `nix-collect-garbage`, but requires manual cleanup.
-
-        GC roots are stored in `~/.local/share/deferred-apps/gcroots/`.
-        To clean up: `rm -rf ~/.local/share/deferred-apps/gcroots/`
-
-        To keep apps only as long as you use them, set `keepFor` instead.
+        The links that protect them are in
+        `~/.local/share/deferred-apps/gcroots/`. They stay until you delete them.
+        Use `keepFor` to keep apps only as long as you use them.
       '';
     };
 
@@ -897,14 +829,12 @@ in
       default = null;
       example = "60d";
       description = ''
-        Protect downloaded packages from garbage collection until the
-        app was not started for this long. A number of days, or a duration in hours,
-        days or weeks such as `"12h"`, `"60d"` or `"8w"`.
+        Protect downloaded apps from garbage collection until you have not
+        started them for this long. Takes a number of days or a string such as
+        `"12h"`, `"60d"` or `"8w"`.
 
-        This uses the same GC roots as `gcRoot`, so set only one of the two. Every
-        launch renews the date of the root, and nothing else is recorded. A systemd
-        user timer removes roots that are older. The packages stay until the next
-        garbage collection.
+        Set either this or `gcRoot = true`. A systemd user timer ends the
+        protection. The next garbage collection then removes the app.
       '';
     };
 
@@ -913,19 +843,17 @@ in
       default = "wait";
       example = "background";
       description = ''
-        What to do when an app was updated and the new version is not
-        downloaded yet.
+        What to do if an update of an app is not downloaded yet.
 
-        `"wait"` downloads it before the app starts. `"background"` starts the version
-        that ran last, if it is still there, and downloads the new one behind it. A
-        notification says so at every such launch, and when the new version is ready.
-        If it cannot be sent, the launch waits. "Do not disturb" hides it.
+        `"wait"` downloads it before the app starts. `"background"` starts the
+        version you used last and downloads the new one in the meantime. A
+        notification tells you when an old version starts.
 
-        Leave this on `"wait"` for browsers and mail programs: an old version can
-        have known security holes. After a garbage collection, the old version is
-        only there if `keepFor` or `gcRoot` protects it.
+        Leave browsers and mail programs on `"wait"`, because updates often close
+        security holes. Garbage collection removes the old version unless
+        `keepFor` or `gcRoot` protects it.
 
-        This has no effect on apps that are configured by name only.
+        This has no effect on `apps` and `cliApps`.
       '';
     };
 
@@ -934,10 +862,11 @@ in
       default = 7;
       example = "12h";
       description = ''
-        With `updates = "background"`: how long an old version may start instead of an
-        update that could not be downloaded, as a number of days or a duration such as
-        `"12h"`. The time counts from the first launch after the update. After that,
-        the launch waits for the download.
+        How long an old version may start with `updates = "background"`. Takes a
+        number of days or a string such as `"12h"`.
+
+        The time counts from the first launch after the update. After that the
+        app waits for the download.
       '';
     };
 
@@ -946,14 +875,13 @@ in
       default = "always";
       example = "ask";
       description = ''
-        What to do after a long download. `"always"` opens the app.
-        With `"ask"`, a notification with an Open button says that the app is ready,
-        so that no window takes the keyboard while you do something else. If you close
-        the notification, or after 30 minutes, the app does not start.
+        What to do after a download. `"always"` opens the app. `"ask"` shows a
+        notification with an Open button if the download took more than 45
+        seconds.
 
-        The app still opens by itself after a download of up to 45 seconds, if it was
-        started in a terminal, and if the desktop has no buttons in notifications.
-        This has no effect on CLI-only apps.
+        The app does not start if you close the notification or wait 30 minutes.
+        It still opens by itself if you started it in a terminal or your desktop
+        has no buttons in notifications. This has no effect on command-line apps.
       '';
     };
 
@@ -961,22 +889,15 @@ in
       type = lib.types.bool;
       default = true;
       example = false;
-      description = ''
-        Whether to show a notification when an app is downloaded or fails to
-        start. Can be overridden with `extraApps.<name>.showNotification`.
-      '';
+      description = "Whether to show notifications about downloads and failed launches.";
     };
 
     notificationDetail = lib.mkOption {
       type = downloadTypes.notificationDetail;
       default = "full";
       description = ''
-        What notifications and download dialogs show: `"full"`, or `"generic"` to
-        leave out the name and icon of the app, for example because others can see
-        the screen.
-
-        This is only about the screen. Logs, the Nix store and network traffic
-        still show which app was started.
+        `"generic"` leaves the name and icon of the app out of notifications and
+        dialogs. Logs still contain the name.
       '';
     };
 
@@ -984,17 +905,12 @@ in
       type = downloadTypes.confirmDownload;
       default = "never";
       description = ''
-        Set to `"ask"` to be asked before each download, with its size.
+        `"ask"` shows the size and asks before each download. `"metered"` only
+        asks if NetworkManager reports a metered connection.
 
-        The question appears in the terminal, or in a dialog if the app was
-        started from the desktop. Dialogs need `zenity` or `kdialog`, which you
-        have to install yourself; without them the app is not downloaded.
-
-        `"metered"` only asks if NetworkManager says or guesses that
-        the connection is metered, for example a phone hotspot. Otherwise it
-        downloads without a question, also on systems without NetworkManager. With
-        `updates = "background"`, an update is not downloaded over a metered
-        connection, and the old version says so when it starts.
+        The question appears in the terminal, or in a dialog if you started the
+        app from the menu. The dialog needs `zenity` or `kdialog`, which you have
+        to install. Without them the app is not downloaded.
       '';
     };
 
@@ -1003,12 +919,11 @@ in
       default = 0;
       example = 2048;
       description = ''
-        Do not download an app if less than this many MiB would be free in the Nix
-        store afterwards. 0 (default) turns this off.
+        Refuse a download that would leave less than this many MiB free on the
+        disk with the Nix store. `0` turns this off.
 
-        The size comes from the binary caches. How much a build needs is not
-        known, so for apps that have to be built only the space that is free
-        before the build counts.
+        For apps that are built on your machine only the free space before the
+        build counts.
       '';
     };
 
@@ -1017,21 +932,15 @@ in
       default = "unfree";
       example = true;
       description = ''
-        Keep what is needed to build the packages of `packages`, `cliPackages` and
-        `extraApps.<name>.package`, but not the packages themselves: for all of
-        them (`true`), for none (`false`), or only for the unfree ones (`"unfree"`).
+        Keep the build recipes (`.drv` files) of all packages (`true`), of none
+        (`false`) or only of unfree ones (`"unfree"`).
 
-        Packages that are in no binary cache, such as Spotify, Discord and other
-        unfree ones, are built on first launch. That needs their `.drv` files,
-        which the garbage collector removes. Without them, such an app can only be
-        started again after the next rebuild of your configuration.
+        Packages that no binary cache has are built at the first launch and need
+        these files. Garbage collection removes them otherwise. They take about
+        20 MiB and are part of your system.
 
-        This takes 12 to 19 MiB for one app and about 20 MiB for several, in
-        thousands of small files that become part of every system generation, and
-        are copied when you deploy to another computer. If a cache of yours has your
-        unfree packages, `false` saves that. Free packages that you changed are in no
-        cache either: set `extraApps.<name>.keepDrv = true` for them. Apps that are
-        configured by name do not need it: they are evaluated on each launch.
+        Set `extraApps.<name>.keepDrv = true` for a free package that you changed.
+        This has no effect on `apps` and `cliApps`.
       '';
     };
 
@@ -1041,7 +950,7 @@ in
       example = true;
       description = ''
         Whether to install the `deferred-apps` command. It shows which apps are
-        downloaded, downloads them ahead of time and helps to free space again.
+        downloaded, downloads them ahead of time and frees space.
       '';
     };
 
@@ -1051,12 +960,11 @@ in
       default = publicLaunchers;
       defaultText = lib.literalMD "the launchers of all configured apps";
       description = ''
-        The launcher of each app, by the name of the app, for use in other parts of
-        the configuration. `lib.getExe` gives the program to start, and
-        `deferred.desktopId` the name of the desktop file.
+        The launcher of each app by name, for use in other parts of the
+        configuration. The real package does not become part of your system.
 
-        Unlike `''${pkgs.blender}`, a launcher does not make the real package part of
-        your system. The launchers also exist if `enable` is false.
+        `lib.getExe` gives the program to start and `deferred.desktopId` the name
+        of the desktop file. The launchers also exist if `enable` is false.
       '';
     };
 
@@ -1066,12 +974,10 @@ in
         default = false;
         example = true;
         description = ''
-          Whether to also install the icon theme into the profile.
+          Whether to install the whole icon theme for the rest of your desktop.
 
-          Deferred apps do not need this: their icons are copied from the theme
-          into the launchers when those are built. Enable it if you want to use
-          the theme for the rest of your desktop. Papirus adds about 1 GB to the
-          closure, and the theme still has to be selected in ${
+          The launchers do not need this because they contain their icons. Papirus
+          adds about 1 GB. You still have to select the theme in ${
             if target == "home-manager" then
               "`gtk.iconTheme` or your desktop's settings"
             else
@@ -1088,16 +994,14 @@ in
           Whether to copy the icons of deferred apps from the icon theme into the
           launchers.
 
-          If false, launchers only name their icon. They do not need the icon theme
-          to be built, but icons that the theme of your desktop does not have are
-          missing. An `extraApps.<name>.icon` that is a file is still used.
+          If false, the icons have to be in the theme of your desktop. Icon files
+          set with `extraApps.<name>.icon` still work.
         '';
       };
 
       package = lib.mkPackageOption pkgs "papirus-icon-theme" {
         extraDescription = ''
-          Must be a freedesktop.org-compliant icon theme that includes
-          application icons in share/icons/*/apps/.
+          It must have application icons in share/icons/*/apps/.
         '';
       };
 
@@ -1106,10 +1010,9 @@ in
         default = "Papirus-Dark";
         example = "Papirus";
         description = ''
-          The icon theme to take the icons of deferred apps from.
-
-          This should match a directory name in the icon theme package.
-          Common values for Papirus: "Papirus", "Papirus-Dark", "Papirus-Light".
+          Icon theme to take the icons from. This is the name of a directory in the
+          icon theme package, for example `Papirus`, `Papirus-Dark` or
+          `Papirus-Light`.
         '';
       };
     };
@@ -1125,24 +1028,11 @@ in
         ]
       '';
       description = ''
-        List of package derivations to create deferred launchers for.
+        Packages to defer. Each one gets a menu entry with an icon and a terminal
+        command. The package itself is downloaded or built at the first launch.
 
-        Unlike `apps` (which takes package names and uses `nix build` at runtime),
-        `packages` takes actual package derivations directly. This enables:
-
-        - **Custom nixpkgs instances**: Use packages from nixpkgs-unstable or
-          other nixpkgs variants with your overlays applied.
-        - **Flake.lock pinning**: Packages are pinned to the exact versions in
-          your flake.lock, ensuring reproducibility.
-        - **Overlays**: Your custom overlays are respected since you're passing
-          the actual package.
-
-        At system build time, only store paths are captured - the package
-        outputs are NOT built. On first launch, `nix-store -r` fetches
-        the package from binary caches (or builds it if not available).
-
-        Note: `allowUnfree` is not needed for packages passed here, as the
-        license check happens when you reference the package in your flake.
+        You get the version from your configuration with your overlays applied.
+        Allow unfree packages with `nixpkgs.config.allowUnfree`.
       '';
     };
 
@@ -1156,16 +1046,7 @@ in
           pkgs.jq
         ]
       '';
-      description = ''
-        List of CLI tools to create deferred launchers for.
-
-        CLI-only apps do NOT create desktop files or icons, which is useful
-        for terminal tools like ripgrep, fd, jq, etc. This reduces build time
-        and closure size by skipping icon resolution.
-
-        These are functionally equivalent to using `packages` with `cliOnly = true`,
-        but this option provides a more convenient interface for CLI tools.
-      '';
+      description = "Like `packages` but without menu entry and icon. For command-line tools.";
     };
 
     cliApps = lib.mkOption {
@@ -1176,21 +1057,7 @@ in
         "cowsay"
         "tree"
       ];
-      description = ''
-        List of CLI tool names to create deferred launchers for.
-
-        CLI-only apps do NOT create desktop files or icons, which is useful
-        for terminal tools like ripgrep, fd, jq, etc. This reduces build time
-        and closure size by skipping icon resolution.
-
-        These are functionally equivalent to using `apps` with `cliOnly = true`,
-        but this option provides a more convenient interface for CLI tools.
-
-        Supports nested packages with dot notation:
-        - `haskellPackages.pandoc`
-
-        Note: For unfree CLI tools, you must set `allowUnfree = true`.
-      '';
+      description = "Like `apps` but without menu entry and icon. For command-line tools.";
     };
 
     extraApps = lib.mkOption {
@@ -1230,19 +1097,11 @@ in
         }
       '';
       description = ''
-        Additional deferred apps with manual configuration.
+        Settings for single apps, and apps with a name of your own.
 
-        Use this for:
-        - Packages not in nixpkgs (use `flakeRef` to specify the source)
-        - Overriding auto-detected executable names
-        - Custom icons or categories
-        - Direct package references with custom options (use `package`)
-
-        If an app is also in `apps`, `packages`, `cliApps` or `cliPackages`, the
-        entry here changes only what it sets and the rest comes from the list.
-        Apps in `packages` and `cliPackages` go by their `pname`.
-
-        When `package` is provided, `flakeRef` and `allowUnfree` are ignored.
+        If an app is also in `packages`, `apps`, `cliPackages` or `cliApps`, the
+        entry changes only what it sets. Apps in `packages` and `cliPackages` go
+        by their `pname`.
       '';
     };
   };

@@ -1,8 +1,8 @@
 # Home Manager
 
-Two complete flakes, one for each way to use Home Manager. They pin v0.5.0, the latest release. The [options](options.md) are the same as in the NixOS module, except those for [restricted users](selinux.md), [folders](deferred-folders.md) and [compressed copies](options.md#compressed-copies), which only NixOS has.
+Here are two complete flakes, one for each way to use Home Manager. The [options](options.md) are the same as on NixOS. Only [folders](deferred-folders.md), [compressed copies](options.md#compressed-copies) and the [fetch service](selinux.md#the-fetch-service) need the NixOS module.
 
-If you start from nothing, a [template](../templates/README.md#home-manager) creates the files for the standalone version.
+There is also a [template](../templates/README.md#home-manager) for the standalone version.
 
 ## Standalone
 
@@ -30,7 +30,6 @@ If you start from nothing, a [template](../templates/README.md#home-manager) cre
           programs.deferredApps = {
             enable = true;
             packages = with pkgs; [ blender obs-studio gimp ];
-            iconTheme.enable = false;
           };
         })
       ];
@@ -39,15 +38,19 @@ If you start from nothing, a [template](../templates/README.md#home-manager) cre
 }
 ```
 
-Replace `myuser`, then run this in the directory of the flake:
+Replace `myuser` and run this in the directory of the flake:
 
 ```bash
 home-manager switch --flake .#myuser
 ```
 
-If the `home-manager` command is not installed yet, use `nix run github:nix-community/home-manager -- switch --flake .#myuser`.
+If you don't have the `home-manager` command yet:
 
-On distributions other than NixOS, your desktop only shows the entries if its session includes your Nix profile in `XDG_DATA_DIRS`.
+```bash
+nix run github:nix-community/home-manager -- switch --flake .#myuser
+```
+
+On other distributions the menu entries only show up if `XDG_DATA_DIRS` of your desktop session includes your Nix profile.
 
 ## As a NixOS module
 
@@ -77,7 +80,6 @@ On distributions other than NixOS, your desktop only shows the entries if its se
             programs.deferredApps = {
               enable = true;
               packages = with pkgs; [ blender obs-studio gimp ];
-              iconTheme.enable = false;
             };
           };
         }
@@ -87,4 +89,8 @@ On distributions other than NixOS, your desktop only shows the entries if its se
 }
 ```
 
-Replace `myhost` and `myuser`, a user that your `configuration.nix` defines. Then run `sudo nixos-rebuild switch --flake .#myhost`.
+Replace `myhost` and `myuser`. The user must exist in your `configuration.nix`. Then rebuild:
+
+```bash
+sudo nixos-rebuild switch --flake .#myhost
+```

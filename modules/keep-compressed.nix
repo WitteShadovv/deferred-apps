@@ -74,17 +74,15 @@ in
       default = [ ];
       example = [ "gimp" ];
       description = ''
-        Names of apps to keep on disk as compressed archives, so that
-        their first launch unpacks them instead of downloading them and works
-        without a network.
+        Names of apps to keep on disk as compressed archives. Their first launch
+        unpacks them and works without a network.
 
-        A service downloads the archives after the rebuild, without what the system
-        already contains. This needs a package that a binary cache has with a
-        trusted signature, so it does not work for apps that are only configured by
-        name, for most unfree packages and for those built on this computer.
+        A service downloads the archives after the rebuild. This needs packages
+        that a binary cache has with a trusted signature. It does not work for
+        apps in `apps` and `cliApps` or for most unfree packages.
 
-        An app that was started takes the space of a normal installation in addition
-        to its archives, until it is garbage collected.
+        An unpacked app takes its normal space in addition to the archives until
+        it is garbage collected.
       '';
     };
 

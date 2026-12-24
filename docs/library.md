@@ -1,23 +1,23 @@
 # Library and flake outputs
 
-You can build wrappers without the module, for example to put them in a package list of your own.
-
-This page describes v0.4.0. Parts that v0.3.0 does not have are marked.
+You can build launchers without the module, for example for your own package list.
 
 ## Flake outputs
 
 | Output | Description |
 |--------|-------------|
-| `nixosModules.default` | NixOS module for `programs.deferredApps` |
-| `homeManagerModules.default` | Home Manager module for `programs.deferredApps` |
-| `overlays.default` | Adds the library as `pkgs.deferredApps`, and the command as `pkgs.deferred-apps` (v0.4.0) |
-| `packages.<system>.deferred-apps` | The [`deferred-apps` command](cli.md) (v0.4.0) |
-| `apps.<system>.savings` | [What deferring your installed apps would free](cli.md#what-would-i-save), for `nix run` (v0.4.0) |
-| `lib.<system>` | The library for `x86_64-linux` or `aarch64-linux` |
+| `nixosModules.default` | NixOS module |
+| `homeManagerModules.default` | Home Manager module |
+| `overlays.default` | Adds the library as `pkgs.deferredApps` and the command as `pkgs.deferred-apps` |
+| `packages.<system>.deferred-apps` | The [`deferred-apps` command](cli.md) |
+| `apps.<system>.savings` | [Shows what you would save](cli.md#what-would-i-save), for `nix run` |
+| `lib.<system>` | The library |
+
+The systems are `x86_64-linux` and `aarch64-linux`.
 
 ## Example
 
-With `deferred-apps` passed to your modules (for example `specialArgs = { inherit deferred-apps; };`):
+Pass `deferred-apps` to your modules, for example with `specialArgs = { inherit deferred-apps; };`. Then:
 
 ```nix
 { pkgs, deferred-apps, ... }:
@@ -27,34 +27,27 @@ With `deferred-apps` passed to your modules (for example `specialArgs = { inheri
 
   environment.systemPackages =
     pkgs.deferredApps.mkDeferredPackages [ pkgs.blender pkgs.gimp ]
-    ++ [ pkgs.libnotify ];  # for the download notification
+    ++ [ pkgs.libnotify ];  # for notifications
 }
 ```
-
-By package name, which has the [drawbacks of `apps`](options.md#packages-or-apps):
-
-```nix
-environment.systemPackages =
-  pkgs.deferredApps.mkDeferredApps [ "hello" "cowsay" ];
-```
-
-The library does not add `libnotify`. Without `notify-send` the wrappers work but show no notification.
 
 ## Functions
 
 | Function | Description |
 |----------|-------------|
 | `mkDeferredApp { package = ...; }` | One app from a package |
-| `mkDeferredApp { pname = "..."; }` | One app by package name |
+| `mkDeferredApp { pname = "..."; }` | One app by [package name](options.md#packages-or-apps) |
 | `mkDeferredPackages [ pkg1 pkg2 ]` | Several apps from packages |
 | `mkDeferredApps [ "pkg1" "pkg2" ]` | Several apps by name |
 | `mkDeferredAppsFrom flakeRef [ "pkg1" ]` | Several apps by name from another flake |
 | `mkDeferredAppsAdvanced [ { ... } ]` | Several apps, each with the arguments of `mkDeferredApp` |
 | `detectTerminalCollisions [ ... ]` | Error text if two apps would create the same command, otherwise `null` |
-| `detectCollisions [ ... ]` | The same for commands, app names and `.desktop` files (v0.4.0) |
+| `detectCollisions [ ... ]` | The same for commands, app names and `.desktop` files |
 
-The functions that take a list stop evaluation when two apps would create the same command, with v0.4.0 also for the same name or `.desktop` file.
+The functions that make several apps stop with an error if two of them clash.
 
-`mkDeferredApp` takes exactly one of `package` or `pname`, and optionally the settings from [`extraApps`](options.md#all-options): `exe`, `desktopName`, `description`, `icon`, `categories`, `flakeRef`, `createTerminalCommand`, `allowUnfree` and `gcRoot`. With v0.4.0 also `cliOnly`, `mimeTypes`, `keywords`, `actions`, `startupWMClass`, `desktopId`, `keepDrv`, `confirmDownload`, `minFreeSpaceMb`, `showNotification` and `notificationDetail`. With v0.4.0 also `keepFor`, `updates`, `updatesMaxAge` and `openAfterDownload`; only the modules install the timer that ends the protection of `keepFor`. `keepDrv` also keeps the recipes of unfree packages by default, but not in v0.4.0. There are no global settings here, so each has the default of the global option. `pnameOverride` gives a wrapper made from a package another name.
+`mkDeferredApp` takes either `package` or `pname`. It also accepts all other settings of [`extraApps`](options.md#all-options), with the defaults of the global options. `pnameOverride` gives the launcher of a package another name.
 
-With v0.4.0, a wrapper has the attribute `deferred` with what is known about the app, such as `name`, `mode`, `outPath`, `exe` and `desktopId`. The same data is installed as a [manifest](cli.md#how-it-finds-apps), `share/deferred-apps/apps.d/<name>.json`, for other programs. The modules offer their wrappers as [`launchers.<name>`](options.md#use-an-app-elsewhere-in-the-configuration).
+`keepFor` needs the timer from the modules. With the library alone, apps stay protected until you remove the link.
+
+A launcher has the attribute `deferred` with data about the app such as `name`, `outPath`, `exe` and `desktopId`. The same data is installed as a [manifest](cli.md#how-it-finds-apps) for other programs.
