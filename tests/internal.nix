@@ -134,6 +134,54 @@ in
         { echo "FAIL: GPL package should not need impure"; exit 1; }
     '';
 
+  # Test: Licenses that nixpkgs combines with AND, OR and WITH. Written out, because
+  # older nixpkgs do not have these functions.
+  internal-unfree-combined =
+    let
+      inherit (lib.licenses) mit unfree;
+      combine = operator: licenses: {
+        licenseType = "compound";
+        inherit operator licenses;
+      };
+      isUnfree = license: deferredAppsLib.isDerivationUnfree { meta = { inherit license; }; };
+    in
+    mkCheck "internal-unfree-combined" (
+      isUnfree (
+        combine "AND" [
+          mit
+          unfree
+        ]
+      )
+      && isUnfree [
+        mit
+        (combine "AND" [ unfree ])
+      ]
+      && isUnfree (
+        combine "AND" [
+          mit
+          (combine "OR" [ unfree ])
+        ]
+      )
+      && isUnfree {
+        licenseType = "plus";
+        operator = "+";
+        license = unfree;
+      }
+      && !isUnfree (
+        combine "OR" [
+          mit
+          unfree
+        ]
+      )
+      && !isUnfree {
+        licenseType = "exception";
+        operator = "WITH";
+        license = mit;
+        exception = mit;
+      }
+      && !isUnfree "MIT"
+    );
+
   # ===========================================================================
   # GET_DESCRIPTION FALLBACK TEST
   # ===========================================================================

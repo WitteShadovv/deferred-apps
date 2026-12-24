@@ -214,9 +214,19 @@ let
   # kdePackages.kate -> "kate"
   getMainProgram = pname: (requirePackage pname).meta.mainProgram or (lib.last (parsePname pname));
 
+  # Whether a license is unfree, as nixpkgs decides it. nixpkgs can combine licenses:
+  # AND [ gpl3Plus unfree ] has no `free` of its own.
+  isLicenseUnfree =
+    license:
+    if license ? licenses then
+      (if license.operator or "AND" == "OR" then lib.all else lib.any) isLicenseUnfree license.licenses
+    else if license ? license then
+      isLicenseUnfree license.license || isLicenseUnfree (license.exception or { })
+    else
+      !(license.free or true);
+
   # Check if a package is unfree. In a list of licenses, one unfree license is enough.
-  isDerivationUnfree =
-    pkg: lib.any (license: !(license.free or true)) (lib.toList (pkg.meta.license or [ ]));
+  isDerivationUnfree = pkg: lib.any isLicenseUnfree (lib.toList (pkg.meta.license or [ ]));
 
   # What the setting keepDrv means for a package
   keepsRecipe = keepDrv: pkg: if keepDrv == "unfree" then isDerivationUnfree pkg else keepDrv;
