@@ -32,7 +32,7 @@
 #   Benefits:
 #   1. CI/CD compatibility - no derivation references at evaluation time
 #   2. Icons work regardless of user's DE icon theme (e.g., Yaru lacks Spotify)
-#   3. Minimal closure size (about 60 KiB per wrapper, including the icon)
+#   3. Minimal closure size (60 to 70 KiB per wrapper, including the icon)
 #
 #   The desktop file gets an absolute path to the copied icon in the output.
 #
