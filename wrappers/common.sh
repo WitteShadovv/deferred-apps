@@ -712,7 +712,7 @@ _deferred_NO_NETWORK="have Internet access"
 _deferred_INTERRUPTED="unable to download '|\(curl error: |Connection reset by peer"
 _deferred_DAMAGED="(hash|size) mismatch importing|failed to read compressed data|bad archive:"
 # Nix asked a binary cache for one of its own files
-_deferred_CACHE_FILE="\.narinfo'|\.nar(\.[a-z0-9]+)?'|/nix-cache-info'"
+_deferred_CACHE_FILE="(\.narinfo|\.nar(\.[a-z0-9]+)?|/nix-cache-info)(\?[^']*)?'"
 # How Nix ends if no cache has a package, but also after every failed download
 _deferred_CACHE_MISS="no substituter that can build it|build these paths|is not valid"
 _deferred_BUILD_FAILED="Build failed|Cannot build|builder for .* failed"
@@ -729,11 +729,13 @@ _deferred_HARMLESS+="is a restricted setting|is dirty"
 #   _deferred_WARNINGS      with the lines that belong to them
 #   _deferred_UNREACHABLE   binary caches that did not answer
 #   _deferred_UNEXPLAINED   1 if Nix said more than that no cache has the package
+#   _deferred_ANSWERS       the errors that are about a download. The log of a failed
+#                           build is in the errors too, and can mention anything
 #   _deferred_GONE          1 if a server does not have a file that a build needs
 split_messages() {
-  local line kind=error missing=""
+  local line kind=error answer curl=""
   _deferred_ERRORS="" _deferred_WARNINGS="" _deferred_UNREACHABLE="" _deferred_UNEXPLAINED=""
-  _deferred_GONE=""
+  _deferred_ANSWERS="" _deferred_GONE=""
   while IFS= read -r line; do
     case "$line" in
       warning:*) kind=warning ;;
@@ -747,13 +749,17 @@ split_messages() {
       _deferred_ERRORS+="$line"$'\n'
       # Nix itself, or curl in the build of nixpkgs' fetchurl. That one tries several
       # servers, so the last answer counts, and only if all of them failed.
-      if [[ $line =~ "HTTP error "(404|410) && ! $line =~ $_deferred_CACHE_FILE ]]; then
-        _deferred_GONE=1
-      elif [[ $line == *"curl: ("* ]]; then
-        missing=""
-        [[ ! $line =~ "returned error: "(404|410) ]] || missing=1
-      elif [[ $line =~ "cannot download ".*" from any mirror" ]]; then
-        _deferred_GONE="${_deferred_GONE:-$missing}"
+      answer=""
+      case "$line" in
+        *"unable to download '"* | *"NAR info file '"*) answer="$line" ;;
+        *"curl: ("*) curl="$line" ;;
+        *"cannot download "*" from any mirror"*) answer="$curl" curl="" ;;
+      esac
+      if [ -n "$answer" ]; then
+        _deferred_ANSWERS+="$answer"$'\n'
+        if [[ $answer =~ ("HTTP error"|"returned error:")" "(404|410) && ! $answer =~ $_deferred_CACHE_FILE ]]; then
+          _deferred_GONE=1
+        fi
       fi
       continue
     fi
@@ -787,7 +793,11 @@ Open any web page, log in if it asks you to, and try again."
     _deferred_CAUSE="the proxy of this network wants a login."
   elif [[ $1 =~ "HTTP error 401" ]]; then
     _deferred_CAUSE="the server wants a login."
-    _deferred_ADVICE="Usually this is a private binary cache. Nix takes the password from its netrc-file."
+    if [[ $1 =~ $_deferred_CACHE_FILE": HTTP error 401" ]]; then
+      _deferred_ADVICE="This is a private binary cache. Nix takes the password from its netrc-file."
+    elif [[ $1 =~ "://api.github.com/"[^\']*"': HTTP error 401" ]]; then
+      _deferred_ADVICE="GitHub refused the token in the access-tokens setting of Nix. It may have expired."
+    fi
   elif [[ $1 =~ "HTTP error 429" ]]; then
     _deferred_CAUSE="the server got too many requests from this network."
     _deferred_ADVICE="Wait some minutes and try again."
@@ -832,7 +842,7 @@ it and rebuild. If this network has a login page, log in first and try again."
     _deferred_CAUSE="a file that it needs is no longer on the server of its maker."
     _deferred_ADVICE="Trying again rarely helps. A newer nixpkgs usually has a version that can still
 be downloaded: update it and rebuild."
-  elif explain_answer "$_deferred_ERRORS"; then
+  elif explain_answer "$_deferred_ANSWERS"; then
     :
   elif [[ $_deferred_ERRORS =~ $_deferred_INTERRUPTED ]]; then
     blame_server

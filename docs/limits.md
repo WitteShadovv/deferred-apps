@@ -72,7 +72,7 @@ This is also a way to do the slow part right after a rebuild. The result stays u
 | a file that it needs is not the expected one | Usually the maker replaced it, so update nixpkgs and rebuild. If the network has a login page, log in first and try again |
 | something else seems to answer in place of the server | Often a Wi-Fi login page or a company proxy. Open any web page, log in, and try again |
 | the certificate of the server is not valid today | Check the date and time of this computer |
-| the server, or the proxy of this network, wants a login | For a private binary cache, check the `netrc-file` of Nix. For a proxy, ask who runs the network |
+| the server, or the proxy of this network, wants a login | For a private binary cache, check the `netrc-file` of Nix. For GitHub, the token in `access-tokens` may have expired. For a proxy, ask who runs the network |
 | the server got too many requests from this network | Wait some minutes and try again |
 | the downloaded data is damaged | Try again. If that does not help, the copy in the binary cache is damaged |
 | its signature is not trusted | Add the public key of that cache to `nix.settings.trusted-public-keys` |

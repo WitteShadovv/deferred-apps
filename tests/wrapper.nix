@@ -1828,10 +1828,31 @@ in
            > curl: (6) Could not resolve host: example.org
     $mirrors" "no network connection to the server"
     # A binary cache does not have a file that it offers
-    for file in nar/x.nar.xz nar/x.nar x.narinfo; do
+    for file in nar/x.nar.xz nar/x.nar "nar/x.nar?hash=y" "nar/x.nar.zst?hash=y" x.narinfo; do
       expect "error: unable to download 'http://c/$file': HTTP error 404
     $failed" "$interrupted"
     done
+
+    # The builder of Nix itself reports it in the log of the build
+    expect "$failed
+           > error: unable to download 'http://c/app-1.2.deb': HTTP error 404" "$gone"
+
+    # Any other build can fail with such words in its log
+    for words in "PASS: rejects a server whose certificate has expired" "SSL certificate problem" \
+      "PASS: returns HTTP error 404 for missing pages" "HTTP error 410" "HTTP error 401" \
+      "HTTP error 407" "HTTP error 429" "curl: (60) SSL certificate problem: certificate has expired"; do
+      expect "$failed
+           Last 2 log lines:
+           > $words
+           > FAIL: arithmetic" "it could not be built"
+    done
+    # The same from curl, if that is why the download failed
+    expect "$failed
+           > curl: (60) SSL certificate problem: certificate has expired
+    $mirrors" "the certificate of the server is not valid today"
+    expect "$failed
+           > curl: (60) SSL certificate problem: self-signed certificate
+    $mirrors" "something else seems to answer in place of the server"
 
     # The file of the maker is another one
     expect "error: hash mismatch in fixed-output derivation '/x.drv':
@@ -1841,6 +1862,11 @@ in
     # A binary cache answers with an error
     narinfo="unable to download 'https://c/x.narinfo': HTTP error"
     expect "error: $narinfo 401" "the server wants a login" "netrc-file"
+    expect "error: unable to download 'https://api.github.com/repos/a/b/commits/HEAD': HTTP error 401" \
+      "the server wants a login" "access-tokens"
+    ! grep -q "netrc-file" stderr || fail "GitHub is no binary cache"
+    expect "error: unable to download 'https://example.org/x.deb': HTTP error 401" "the server wants a login"
+    ! grep -q "netrc-file\|access-tokens" stderr || fail "wrong advice"
     expect "error: $narinfo 407" "the proxy of this network wants a login"
     expect "error: $narinfo 429" "the server got too many requests" "Wait some minutes"
     expect "error: $narinfo 503" "$interrupted"
