@@ -11,6 +11,7 @@ Two rules hold everywhere in this file:
 """
 
 import argparse
+import fcntl
 import json
 import os
 import re
@@ -623,6 +624,9 @@ def stale_roots(manifests, roots, nix):
                 stale.append((root, "the app is not installed"))
         elif not owner.gc_root:
             stale.append((root, "gcRoot is off for this app"))
+        elif waiting_update(owner):
+            # The launcher still uses the older version
+            continue
         else:
             paths = nix.evaluate(owner).paths
             if paths is not None and not root_keeps(root, owner, nix) & set(paths):
@@ -641,6 +645,37 @@ def report_problems(manifests):
         warn(f"skipped {count} unusable manifest(s), see: deferred-apps doctor")
     if not manifests.apps:
         warn("found no apps")
+
+
+def waiting_update(app):
+    """Whether the launcher starts an older version until an update is there, see
+    wrappers/update.sh: "downloading", "waiting" or None."""
+    state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
+        "~/.local/state"
+    )
+    try:
+        with open(
+            f"{state_home}/deferred-apps/updates/{app.name}.waiting", errors="replace"
+        ) as file:
+            path = file.readline(1000).partition("|")[0]
+    except OSError:
+        return None
+    if path not in app.out_paths:
+        return None
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
+    lock_dir = (
+        f"{runtime_dir}/deferred-apps"
+        if runtime_dir
+        else os.path.join(os.path.dirname(gc_root_dir()), "locks")
+    )
+    try:
+        with open(f"{lock_dir}/{app.name}.lock") as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return "downloading"
+    except OSError:
+        pass
+    return "waiting"
 
 
 def cmd_status(args):
@@ -668,6 +703,7 @@ def cmd_status(args):
                 "displayName": app.display_name,
                 "mode": app.mode,
                 "state": state,
+                "update": waiting_update(app) if state == "not-downloaded" else None,
                 "protected": state == "downloaded"
                 and is_protected(
                     app, evaluation.paths, roots_of(app, roots, manifests.apps), nix
@@ -698,6 +734,8 @@ def cmd_status(args):
         rows = []
         for entry in entries:
             state = entry["state"].replace("-", " ")
+            if entry["update"]:
+                state = f"update {entry['update']}"
             if entry["protected"]:
                 state += ", protected"
             rows.append([entry["name"], state, human_size(entry["diskSize"])])
@@ -879,7 +917,7 @@ def cmd_fetch(args):
     if unprotected:
         warn(
             f"the next garbage collection can remove {', '.join(unprotected)}. "
-            "Set gcRoot = true to keep apps."
+            "Set keepFor or gcRoot to keep apps."
         )
     report_problems(manifests)
     if failed:
@@ -1153,7 +1191,7 @@ def build_parser():
         "fetch",
         cmd_fetch,
         "download apps now, for example before going offline",
-        "Download apps now. Apps with gcRoot = true also get their GC root.",
+        "Download apps now. Apps with gcRoot = true or keepFor also get their GC root.",
     )
     fetch.add_argument("--all", action="store_true", help="all apps")
 

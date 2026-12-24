@@ -216,6 +216,8 @@ Garbage collection removes downloaded apps by default. If yours runs automatical
 programs.deferredApps.gcRoot = true;
 ```
 
+The experimental `keepFor = "60d"` (v0.5.0) keeps an app only [as long as you use it](docs/options.md#keep-apps-as-long-as-you-use-them).
+
 Nothing removes the protection when you remove an app from your configuration, and v0.3.0 keeps protecting the old version after an update: see [Garbage collection](docs/options.md#garbage-collection).
 
 ### Without flakes

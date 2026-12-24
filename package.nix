@@ -285,6 +285,27 @@ let
       )
     }}";
 
+  # A duration such as "60d" (h, d or w), or a number of days -> hours
+  durationToHours =
+    option: value:
+    let
+      parts = if lib.isString value then builtins.match durationPattern value else null;
+      number = lib.toIntBase10 (lib.head parts);
+    in
+    if builtins.isInt value && value > 0 then
+      value * 24
+    else
+      assert lib.assertMsg (parts != null)
+        "deferred-apps: ${option} must be a number of days, or a duration such as \"12h\", \"60d\" or \"8w\" (got: ${builtins.toJSON value})";
+      number
+      * {
+        h = 1;
+        d = 24;
+        w = 7 * 24;
+      }
+      .${lib.elemAt parts 1};
+  durationPattern = "([1-9][0-9]{0,4})([hdw])";
+
   # Category of apps that do not set one. The category of the real package is
   # unknown without downloading it. "Utility" is one of the registered main
   # categories, which menus need to place an entry.
@@ -491,6 +512,18 @@ let
   #   cliOnly               - skip desktop file and icon generation (defaults to false)
   #   keepDrv               - keep the .drv closure of the package, so that it can be built again
   #                           after a garbage collection (only used with package, defaults to false)
+  #   keepFor               - like gcRoot, but only until the app was not started for this long:
+  #                           a number of days or "12h", "60d", "8w" (defaults to null). The
+  #                           launcher only renews the date of the root. Removing old ones needs
+  #                           the timer of the modules
+  #   updates               - "wait" for the download of an update, or start the old version and
+  #                           download in the "background" (only used with package, defaults to "wait")
+  #   updatesMaxAge         - with "background", wait for an update that is missing for longer than
+  #                           this, a duration like keepFor (defaults to 7)
+  #   openAfterDownload     - "always", or "ask" with an Open button in a notification if the
+  #                           download took long (defaults to "always", no effect with cliOnly)
+  #   openAfterDownloadThreshold - with "ask", a download is long after this many seconds
+  #                           (defaults to 45)
   #
   # Optional (downloads):
   #   offline               - never download, only start what is there. Setting
@@ -547,6 +580,11 @@ let
       minFreeSpaceMb ? 0,
       notificationDetail ? "full",
       keepDrv ? false,
+      keepFor ? null,
+      updates ? "wait",
+      updatesMaxAge ? 7,
+      openAfterDownload ? "always",
+      openAfterDownloadThreshold ? 45,
     }:
     assert lib.assertOneOf "deferred-apps: confirmDownload" confirmDownload [
       "never"
@@ -556,6 +594,21 @@ let
       "full"
       "generic"
     ];
+    assert lib.assertOneOf "deferred-apps: updates" updates [
+      "wait"
+      "background"
+    ];
+    assert lib.assertOneOf "deferred-apps: openAfterDownload" openAfterDownload [
+      "always"
+      "ask"
+    ];
+    assert lib.assertMsg (
+      builtins.isInt openAfterDownloadThreshold && openAfterDownloadThreshold >= 0
+    ) "deferred-apps: openAfterDownloadThreshold must be a whole number of at least 0";
+    assert lib.assertMsg (!(gcRoot && keepFor != null))
+      "deferred-apps: set either gcRoot = true (keep the app forever) or keepFor (until it was not used for that time), not both";
+    assert keepFor == null || durationToHours "keepFor" keepFor > 0;
+    assert durationToHours "updatesMaxAge" updatesMaxAge > 0;
     assert lib.assertMsg (
       builtins.isInt minFreeSpaceMb && minFreeSpaceMb >= 0
     ) "deferred-apps: minFreeSpaceMb must be a whole number of at least 0";
@@ -569,6 +622,11 @@ let
       # Determine which mode we're in
       hasPackage = package != null;
       hasPname = pname != null;
+      # Apps by name are looked up at every launch, so there is no version to wait for
+      updatesInBackground = hasPackage && updates == "background";
+      # Terminal programs have no window that could take the keyboard
+      asksToOpen = openAfterDownload == "ask" && !cliOnlyBool;
+      hasGcRoot = gcRoot || keepFor != null;
 
       # Validate: must have exactly one of pname or package
       # The `mode` variable is used in the derivation to force assertion evaluation
@@ -758,7 +816,8 @@ let
             schema = 1;
             name = validatedPname;
             displayName = finalDesktopName;
-            inherit mode gcRoot;
+            inherit mode;
+            gcRoot = hasGcRoot;
             outPath = if hasPackage then pkgOutPath else null;
             drvPath = if hasPackage then pkgDrvPath else null;
             flakeRef = if hasPackage then null else flakeRef;
@@ -781,7 +840,8 @@ let
       wrapperConfig = {
         PNAME = validatedPname;
         EXE = finalExe;
-        GC_ROOT = if gcRoot then "1" else "0";
+        GC_ROOT = if hasGcRoot then "1" else "0";
+        KEEP_FOR = if keepFor != null then "1" else "0";
         SHOW_NOTIFICATION = if showNotificationBool then "1" else "0";
         NOTIFICATION_TITLE = if notificationTitle != null then notificationTitle else "Starting {app}...";
         NOTIFICATION_BODY =
@@ -794,6 +854,10 @@ let
         PRE_DOWNLOAD_CHECK = if preDownloadCheck == null then "" else toString preDownloadCheck;
         CONFIRM_DOWNLOAD = confirmDownload;
         MIN_FREE_SPACE_MB = toString minFreeSpaceMb;
+        OPEN_AFTER_DOWNLOAD = if asksToOpen then "ask" else "always";
+      }
+      // lib.optionalAttrs asksToOpen {
+        OPEN_AFTER_DOWNLOAD_THRESHOLD = toString openAfterDownloadThreshold;
       }
       // (
         if hasPackage then
@@ -804,6 +868,11 @@ let
           {
             DRV_PATH = if keepDrv then builtins.unsafeDiscardOutputDependency package.drvPath else pkgDrvPath;
             OUT_PATH = pkgOutPath;
+            UPDATES = updates;
+          }
+          // lib.optionalAttrs updatesInBackground {
+            VERSION = builtins.unsafeDiscardStringContext (lib.getVersion package);
+            UPDATES_MAX_AGE = toString (durationToHours "updatesMaxAge" updatesMaxAge * 3600);
           }
         else
           {
@@ -814,16 +883,22 @@ let
 
       # @icon@ is replaced at build time, when the icon is resolved
       wrapperScript = writeText "deferred-${validatedPname}-wrapper-${mode}" (
-        lib.concatStringsSep "\n" [
-          "#!/bin/sh"
-          (builtins.readFile ./wrappers/prelude.sh)
-          (lib.concatLines (
-            lib.mapAttrsToList (name: toShellAssignment "_deferred_${name}") wrapperConfig
-            ++ [ ''_deferred_ICON="@icon@"'' ]
-          ))
-          (builtins.readFile ./wrappers/common.sh)
-          (builtins.readFile (if hasPackage then ./wrappers/package.sh else ./wrappers/pname.sh))
-        ]
+        lib.concatStringsSep "\n" (
+          [
+            "#!/bin/sh"
+            (builtins.readFile ./wrappers/prelude.sh)
+            (lib.concatLines (
+              lib.mapAttrsToList (name: toShellAssignment "_deferred_${name}") wrapperConfig
+              ++ [ ''_deferred_ICON="@icon@"'' ]
+            ))
+            (builtins.readFile ./wrappers/common.sh)
+          ]
+          ++ lib.optional asksToOpen (builtins.readFile ./wrappers/open.sh)
+          ++ lib.optional updatesInBackground (builtins.readFile ./wrappers/update.sh)
+          ++ [
+            (builtins.readFile (if hasPackage then ./wrappers/package.sh else ./wrappers/pname.sh))
+          ]
+        )
       );
 
       # Create the .desktop file
@@ -1163,6 +1238,9 @@ in
     getMainProgramFromPackage
     getDescriptionFromPackage
     isDerivationUnfree
+    # For the modules
+    durationToHours
+    durationPattern
     # Where icons are taken from, for the tests
     iconThemePath
     ;

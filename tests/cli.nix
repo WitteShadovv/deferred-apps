@@ -302,8 +302,35 @@ in
     json '.schema == 1 and .totalDiskSize == 2097152 and .problems == []'
     json '.apps | length == 1'
     json '.apps[0] | keys == ["cliOnly","desktopId","diskSize","displayName","exe","gcRoot",
-      "installable","manifest","mode","name","protected","reason","state","storePaths"]'
+      "installable","manifest","mode","name","protected","reason","state","storePaths","update"]'
     json '.apps[0] | .state == "downloaded" and .protected and .diskSize == 2097152'
+
+    # The launcher starts an older version until the update is there
+    updates="$HOME/.local/state/deferred-apps/updates"
+    export XDG_RUNTIME_DIR="$PWD/session"
+    mkdir -p "$updates" "$XDG_RUNTIME_DIR/deferred-apps"
+    echo "$ALPHA|2.0|1700000000" > "$updates/alpha.waiting"
+    run status alpha --json
+    json '.apps[0].update == null'
+    : > "$VALID"
+    run status alpha --json
+    json '.apps[0] | .state == "not-downloaded" and .update == "waiting"'
+    run status
+    grep -Eq '^alpha +update waiting +-$' stdout || fail "alpha"
+    exec 5> "$XDG_RUNTIME_DIR/deferred-apps/alpha.lock"
+    ${pkgs.util-linux}/bin/flock 5
+    run status
+    grep -Eq '^alpha +update downloading +-$' stdout || fail "alpha"
+    exec 5>&-
+    # Another version than the installed one, or damaged
+    for line in "$ALPHA_OLD|2.0|1700000000" "" $'\xff|'; do
+      echo "$line" > "$updates/alpha.waiting"
+      run status alpha --json
+      expect 0
+      json '.apps[0].update == null'
+    done
+    unset XDG_RUNTIME_DIR
+    printf '%s\n' "$ALPHA" "$BETA" "$SHARED" > "$VALID"
 
     # A link that Nix does not know protects nothing, nor does an old version
     rm "$NIX_STATE_DIR/gcroots/auto/alpha"
@@ -639,6 +666,13 @@ in
     expect 0
     [ "$(links)" = "alpha file foreign gamma gamma-2" ] || fail "links: $(links)"
     root alpha "$ALPHA_OLD"
+    # The launcher starts this version until the update is there
+    updates="$HOME/.local/state/deferred-apps/updates"
+    mkdir -p "$updates"
+    echo "$ALPHA|2.0|1700000000" > "$updates/alpha.waiting"
+    run clean --stale --yes
+    [ -L "$ROOTS/alpha" ] || fail "removed the root of a version that is in use"
+    rm "$updates/alpha.waiting"
     grep -vxF "$GAMMA_MAN" "$VALID" > tmp && cp tmp "$VALID"
     run clean --stale --yes
     [ "$(links)" = "file foreign gamma" ] || fail "links: $(links)"

@@ -183,6 +183,8 @@ let
       unsupported =
         lib.optional (option "confirmDownload" "never" != "never") "confirmDownload"
         ++ lib.optional (option "minFreeSpaceMb" 0 != 0) "minFreeSpaceMb"
+        ++ lib.optional (option "updates" "wait" != "wait") "updates = \"background\""
+        ++ lib.optional (option "openAfterDownload" "always" != "always") "openAfterDownload"
         ++ lib.optional (option "actions" { } != { }) "actions";
       flag = b: if b then "1" else "0";
       script = pkgs.writeText "${launcherName name}-flatnix" (
@@ -200,7 +202,8 @@ let
               else
                 plain package.drvPath;
             STORE_DIR = builtins.storeDir;
-            GC_ROOT = flag (option "gcRoot" false);
+            GC_ROOT = flag (option "gcRoot" false || option "keepFor" null != null);
+            KEEP_FOR = flag (option "keepFor" null != null);
             OFFLINE = flag (option "offline" false);
             PRE_DOWNLOAD_CHECK = toString (option "preDownloadCheck" "");
             SHOW_NOTIFICATION = flag (option "showNotification" true);

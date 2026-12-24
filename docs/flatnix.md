@@ -117,12 +117,13 @@ program. Set another one with
   `mimeTypes` or if they are [known without a download](options.md#desktop-entries).
   Extra entries in the menu of the launcher icon ("New window") are left out.
 - **Some launcher options are not supported.** `confirmDownload`,
-  `minFreeSpaceMb` and `actions` are errors in recipe mode.
+  `minFreeSpaceMb`, `actions`, `updates = "background"` and
+  `openAfterDownload = "ask"` are errors in recipe mode.
 
 Apps in [`preload`](../README.md#apps-that-must-work-offline) also start without a
 network the first time: only the sandbox wrapper is still built then.
 
-With `gcRoot = true` one GC root keeps the app and its wrapper.
+With `gcRoot = true` or `keepFor` one GC root keeps the app and its wrapper.
 
 ### Home Manager
 
