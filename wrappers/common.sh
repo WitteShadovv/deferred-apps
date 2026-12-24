@@ -868,8 +868,9 @@ _deferred_INTERRUPTED="unable to download '|\(curl error: |Connection reset by p
 _deferred_DAMAGED="(hash|size) mismatch importing|failed to read compressed data|bad archive:"
 # Nix asked a binary cache for one of its own files
 _deferred_CACHE_FILE="(\.narinfo|\.nar(\.[a-z0-9]+)?|/nix-cache-info)(\?[^']*)?'"
-# How Nix ends if no cache has a package, but also after every failed download
-_deferred_CACHE_MISS="no substituter that can build it|build these paths|is not valid"
+# How Nix ends if no cache has a package, but also after every failed download. The last
+# one is all that Lix says.
+_deferred_CACHE_MISS="no substituter that can build it|build these paths|is not valid|build of '[^']*' failed"
 _deferred_BUILD_FAILED="Build failed|Cannot build|builder for .* failed"
 # Warnings that are about something else
 _deferred_HARMLESS="unknown (setting|experimental feature)|ignoring the client-specified setting|"

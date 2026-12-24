@@ -164,7 +164,7 @@ let
         log 3 "don't know how to build these paths:"
         [ "$action" = realise ] || exit 0
         [ -z "''${FAKE_WARNING:-}" ] || log 1 "$FAKE_WARNING"
-        log 0 "error: path '$path' is required, but there is no substituter that can build it"
+        log 0 "''${FAKE_MISS:-error: path '$path' is required, but there is no substituter that can build it}"
         exit 1
       fi
       log 3 "these 2 paths will be fetched (8.1 MiB download, ''${FAKE_UNPACKED:-1.5 GiB} unpacked):"
@@ -2871,6 +2871,9 @@ in
     FAKE_UNCACHED=1 launch
     expect "it is not in any binary cache"
     grep -q keepDrv stderr || fail "should give advice"
+    # Lix
+    FAKE_UNCACHED=1 FAKE_MISS="error: build of '/x' failed" launch
+    expect "it is not in any binary cache"
 
     # A warning about one cache is not the reason if there is an error
     export FAKE_FAIL=1

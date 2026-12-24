@@ -1,0 +1,1 @@
+- With Lix, a failed launch also says if the app is in no binary cache, and what to do.
