@@ -19,7 +19,7 @@ let
       // deferredApps;
     }).config;
   service = "deferred-apps-compressed";
-  source = "file:///var/lib/deferred-apps-compressed";
+  source = "file:///run/deferred-apps-compressed";
   basic = eval {
     packages = [
       pkgs.hello
@@ -107,6 +107,20 @@ in
       )
       && lib.hasPrefix "/nix/store/" unit.serviceConfig.ExecStart
       && lib.hasInfix "extra-allowed-users = deferred-apps-compressed" basic.nix.extraOptions
+      # The Nix daemon runs as root and must not write to the folder of another user, or
+      # follow links in it
+      && lib.any (
+        mount:
+        mount.what == "/var/lib/deferred-apps-compressed"
+        && mount.where == "/run/deferred-apps-compressed"
+        && lib.all (option: lib.elem option (lib.splitString "," mount.options)) [
+          "bind"
+          "ro"
+          "nosymfollow"
+        ]
+      ) basic.systemd.mounts
+      # One bad archive must not stop it
+      && unit.serviceConfig.OOMPolicy == "continue"
       # A switch must start it again, and not wait for it
       && unit.serviceConfig.Type == "exec"
       && !(unit.serviceConfig.RemainAfterExit or false)
@@ -201,13 +215,30 @@ in
         # The script, with an end instead of the pause before another attempt
         {
           echo 'TABLE="$PWD/table" DIR="$PWD/kept" SYSTEM="$PWD/system"'
-          echo 'STORE=${builtins.storeDir} RETRY_AFTER=1'
+          echo 'STORE=${builtins.storeDir} RETRY_AFTER=1 PATIENCE="''${PATIENCE:-60}"'
           echo 'sleep() { echo "would try again"; ATTEMPTS=$((''${ATTEMPTS:-1} - 1)); [ "$ATTEMPTS" -gt 0 ] || exit 0; }'
           cat ${../wrappers/keep-compressed.sh}
         } > run
+        # Stands in for programs, controlled by files
+        mkdir fake
+        cat > fake/nix <<EOF
+        #!$BASH
+        # The kernel kills it for its memory, or it does not end
+        if [[ "\$*" == *"store verify"* && "\$*" != *--no-contents* ]]; then
+          [ ! -e dies ] || [[ "\$*" != *"\$(cat dies)"* ]] || kill -9 \$\$
+          [ ! -e hangs ] || [[ "\$*" != *"\$(cat hangs)"* ]] || exec sleep 1000
+        fi
+        exec ${pkgs.nix}/bin/nix "\$@"
+        EOF
+        cat > fake/df <<EOF
+        #!$BASH
+        [ -e free ] || exec ${pkgs.coreutils}/bin/df "\$@"
+        printf ' Avail\n%s\n' "\$(cat free)"
+        EOF
+        chmod +x fake/*
         attempt() {
           # With no other programs than the service has
-          PATH=${lib.makeBinPath servicePackages} "$BASH" run > output 2>&1 || fail "the script must not fail"
+          PATH="$PWD/fake:${lib.makeBinPath servicePackages}" "$BASH" run > output 2>&1 || fail "the script must not fail"
           # In every state: an app that is ready has all its archives and roots
           for marker in kept/ready/*; do
             [ -e "$marker" ] || continue
@@ -392,7 +423,7 @@ in
 
         # Servers that send without end and do not say how much
         cat > server.py <<'EOF'
-        import http.server, os, sys
+        import http.server, os, time
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, *args): pass
             def do_GET(self):
@@ -403,8 +434,12 @@ in
                 try:
                     if name.endswith(kind):
                         while True: self.wfile.write(b"x" * 65536)
-                    if os.path.exists("good/" + name):
-                        self.wfile.write(open("good/" + name, "rb").read())
+                    while kind == "slow":
+                        self.wfile.write(b"x")
+                        time.sleep(0.3)
+                    file = (kind if os.path.isdir(kind) else "good") + "/" + name
+                    if os.path.exists(file):
+                        self.wfile.write(open(file, "rb").read())
                 except OSError: pass
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         print(server.server_port, file=open("port.new", "w"), flush=True)
@@ -421,27 +456,66 @@ in
         said "not every binary cache could be reached" || fail "endless metadata"
         configure "http://127.0.0.1:$(cat port)/''${nar##*.}"
         ATTEMPTS=9 attempt
-        said "a file is larger than it can be" && ! ready ${app} || fail "endless archive"
+        said "a file is larger than it should be" && ! ready ${app} || fail "endless archive"
         [ "$(grep -c "app: downloading" output)" = 3 ] || fail "should stop after three endless downloads"
+        # One that sends a byte now and then
+        rm -rf kept
+        configure "http://127.0.0.1:$(cat port)/slow"
+        SECONDS=0
+        PATIENCE=2 attempt
+        said "not every binary cache could be reached" && [ "$SECONDS" -lt 40 ] || fail "waits for a slow cache"
+        # One that states a size that is too small. That does not matter while there is
+        # enough space, but it must not use what has to stay free.
+        cp -r signed small
+        sed -i "s/^FileSize: .*/FileSize: 5/" "small/$(hash ${library}).narinfo"
+        # KiB, for three archives of 300 kB
+        echo 950 > free
+        configure "http://127.0.0.1:$(cat port)/small"
+        attempt
+        said "larger than" && ! ready ${app} || fail "used space that has to stay free"
+        rm -rf kept
+        configure "http://127.0.0.1:$(cat port)/signed"
+        attempt
+        ready ${app} || fail "there is enough space"
+        rm free
         # Also with a question mark, which is a pattern for the shell
         configure "http://127.0.0.1:$(cat port)/none?priority=10"
         attempt
         ready ${app} || fail "a cache with options was left out"
         kill "$server"
 
+        # An archive that needs too much memory or time to unpack only affects its app, and
+        # is not tried without end, also if another app is
+        for problem in dies hangs; do
+          rm -rf kept
+          echo ${library} > "$problem"
+          configure "file://$PWD/signed" "file://$PWD/gone"
+          want app ${app} other ${later} missing ${system}
+          PATIENCE=2 ATTEMPTS=5 attempt
+          ready ${later} && ! ready ${app} || fail "$problem: should only affect one app"
+          [ "$(grep -c "app: downloading" output)" = 3 ] || fail "$problem: should stop after three times"
+          rm "$problem"
+        done
+        want app ${app}
+        attempt
+
         # Damage that keeps the size: found after a launcher asked, but not at every run
         damage() { printf X | dd of="kept/nar/$(hash ${library}).nar" bs=1 seek=200000 conv=notrunc status=none; }
         configure "file://$PWD/signed"
         damage
         touch -d "1 hour ago" kept/checked
+        # As systemd opens it
+        mkfifo requests
+        exec 3<>requests
+        export LISTEN_FDS=1
         attempt
         ! said "Checking the archives" || fail "should not check at every run"
-        echo >> kept/damaged
+        echo >&3
         attempt
         said "The archive of ${library} is damaged" && ready ${app} || fail "should be replaced"
         cmp "good/$nar" "kept/nar/$(hash ${library}).nar" || fail "still damaged"
         # Not too often
-        echo >> kept/damaged
+        echo >&3
         attempt
         ! said "Checking the archives" || fail "a user can keep it busy"
         # By itself after a week, also without a network

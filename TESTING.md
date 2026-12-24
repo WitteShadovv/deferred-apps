@@ -94,7 +94,7 @@ nix build .#vmTests.keep-compressed -L
 
 `deferred-paths` covers [folders that download themselves](docs/deferred-folders.md): what starts a download, waiting and failing readers, garbage collection, sleep, and switches while a folder is in use or read all the time.
 
-`keep-compressed` covers [compressed copies](docs/options.md#compressed-copies) from a signed binary cache: the service waits for a network without failing, an ordinary user launches the app offline, also after a garbage collection and on a system that lost a shared dependency, an archive without a valid signature is refused, a damaged one is replaced, nothing of the service runs as root, it can use a cache with a password, and removed names leave nothing behind.
+`keep-compressed` covers [compressed copies](docs/options.md#compressed-copies) from a signed binary cache: the service waits for a network without failing, an ordinary user launches the app offline, also after a garbage collection and on a system that lost a shared dependency, an archive without a valid signature is refused, a damaged one is replaced, nothing of the service runs as root, the Nix daemon cannot write to the copies or follow links there, it can use a cache with a password, and removed names leave nothing behind.
 
 ## Test Helpers
 

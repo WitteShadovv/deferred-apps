@@ -1193,12 +1193,14 @@ def fetch_app(nix, app, manifests):
             )
             present = not nix.invalid(paths)
             if not present:
-                # Lets the service look for damage
+                # A FIFO that lets the service look for damage
                 with contextlib.suppress(OSError):
-                    flags = os.O_WRONLY | os.O_APPEND | os.O_NONBLOCK
-                    request = os.open(os.path.join(source, "damaged"), flags)
-                    with os.fdopen(request, "w") as file:
-                        file.write("\n")
+                    request = os.open(f"{source}-check", os.O_WRONLY | os.O_NONBLOCK)
+                    try:
+                        if stat.S_ISFIFO(os.fstat(request).st_mode):
+                            os.write(request, b"\n")
+                    finally:
+                        os.close(request)
         if not present:
             say(f"{app.name}: downloading")
             sys.stdout.flush()

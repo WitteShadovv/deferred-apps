@@ -1597,7 +1597,9 @@ in
     mkRuntimeCheck "wrapper-archive-unusable" (packageApp { archiveDir = "/@store@/../archives"; })
       ''
         mkdir -p archives/ready
-        touch archives/ready/fake-out archives/damaged
+        touch archives/ready/fake-out
+        mkfifo archives-check
+        exec 7<>archives-check
         export FAKE_BAD_COPY=1
         launch
         launched ""
@@ -1605,7 +1607,14 @@ in
         grep -qF "The compressed copy of fake could not be used, so it has to be downloaded" "$LOGS/fake.log" || fail "should say why"
         called "Downloading application (first run only)... | Download size: 8.1 MiB" || fail "a download should look like one"
         # The service is asked to look for damage
-        [ -s archives/damaged ] || fail "should ask for a check"
+        read -r -t 0 -u 7 || fail "should ask for a check"
+        # It does not wait for a service that does not read
+        dd if=/dev/zero of=archives-check bs=4096 oflag=nonblock conv=notrunc status=none 2>/dev/null || true
+        uninstall
+        SECONDS=0
+        launch
+        launched ""
+        [ "$SECONDS" -lt 8 ] || fail "waits for the service"
       '';
 
   # A second click while a large app is unpacked, and Stop

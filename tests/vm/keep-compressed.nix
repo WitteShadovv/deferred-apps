@@ -123,6 +123,7 @@ pkgs.testers.runNixOSTest {
     KEPT = "/var/lib/deferred-apps-compressed"
     ROOTS = f"{KEPT}/roots"
     UNIT = "deferred-apps-compressed.service"
+    VIEW = "/run/deferred-apps-compressed"
 
 
     def as_alice(command: str) -> str:
@@ -243,6 +244,22 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_fails(f"systemctl is-active {UNIT}", timeout=300)
         cache_off()
 
+    with subtest("The Nix daemon cannot be made to write, or to follow links"):
+        machine.succeed("nix-collect-garbage >&2")
+        machine.fail(f"touch {VIEW}/x")
+        # Without this file, Nix creates it in a binary cache
+        machine.succeed(f"mv {KEPT}/nix-cache-info /root/nix-cache-info", f"find {KEPT} | sort > /root/before")
+        machine.fail(as_alice(f"nix-store --realise {APPS['vm-demo']} --option substituters file://{VIEW}"))
+        machine.succeed(f"find {KEPT} | sort | diff /root/before - >&2", f"test -z \"$(find {KEPT} -user root)\"")
+        machine.succeed(f"mv /root/nix-cache-info {KEPT}/")
+        info = archive(APPS["vm-demo"]).replace("/nar/", "/").replace(".nar", ".narinfo")
+        machine.succeed(f"mv {info} /var/lib/info", f"ln -s /var/lib/info {info}")
+        machine.fail(as_alice(f"nix-store --realise {APPS['vm-demo']} --option substituters file://{VIEW}"))
+        machine.succeed(f"rm {info}", f"mv /var/lib/info {info}")
+        # A daemon that is already running sees a new view
+        machine.succeed("systemctl is-active nix-daemon.service", f"systemctl restart $(systemd-escape --path --suffix=mount {VIEW})")
+        launch("vm-demo")
+
     with subtest("It works again after a garbage collection"):
         machine.succeed("nix-collect-garbage >&2")
         assert not valid(APPS["vm-demo"]) and not valid(LIBRARY)
@@ -292,9 +309,14 @@ pkgs.testers.runNixOSTest {
             f"test $(journalctl -o cat -u {UNIT} | grep -c 'All apps are ready') -gt {before}", timeout=300
         )
 
+    with subtest("A flood of requests does no harm"):
+        machine.succeed(as_alice(f"for i in $(seq 300); do echo > {VIEW}-check; sleep 0.02; done"))
+        machine.succeed("systemctl is-active deferred-apps-compressed.socket")
+        machine.succeed("test -z \"$(systemctl --failed --no-legend)\" || { systemctl --failed; false; }")
+
     with subtest("Without any name, nothing is left"):
         switch("/nix/var/nix/gcroots/test-none")
-        machine.wait_until_fails(f"test -e {KEPT}", timeout=300)
+        machine.wait_until_fails(f"test -e {KEPT} || test -e {VIEW}/ready || test -e {VIEW}-check", timeout=300)
         assert not is_file(f"/etc/systemd/system/{UNIT}")
   '';
 }
