@@ -219,8 +219,8 @@ These examples pin the latest release. The import also downloads the nixpkgs rev
 
 let
   deferred-apps = import (fetchTarball {
-    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.4.0/deferred-apps-v0.4.0.tar.gz";
-    sha256 = "06wlf87wmylv84sj1f6zn82rmd8h4jhkw279x4nqjscsnkvmk8c5";
+    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.5.0/deferred-apps-v0.5.0.tar.gz";
+    sha256 = "11i3cjcpy4v9glki9xs9rwci7zv7ck9wpbcxkpnd0w998w79sqfb";
   });
 in {
   imports = [ deferred-apps.nixosModules.default ];
@@ -244,8 +244,8 @@ in {
 
 let
   deferred-apps = import (fetchTarball {
-    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.4.0/deferred-apps-v0.4.0.tar.gz";
-    sha256 = "06wlf87wmylv84sj1f6zn82rmd8h4jhkw279x4nqjscsnkvmk8c5";
+    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.5.0/deferred-apps-v0.5.0.tar.gz";
+    sha256 = "11i3cjcpy4v9glki9xs9rwci7zv7ck9wpbcxkpnd0w998w79sqfb";
   });
 in {
   imports = [ deferred-apps.homeManagerModules.default ];
