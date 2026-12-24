@@ -987,7 +987,10 @@ let
     # The version makes an update visible to tools that compare two systems
     runCommand
       "deferred-${validatedPname}${
-        lib.optionalString (pkgVersion != "") "-${lib.strings.sanitizeDerivationName pkgVersion}"
+        # The name of a package without pname can still contain it
+        lib.optionalString (
+          pkgVersion != "" && !lib.hasSuffix "-${pkgVersion}" validatedPname
+        ) "-${pkgVersion}"
       }"
       (
         (lib.optionalAttrs (!cliOnlyBool) { inherit desktopItem; })

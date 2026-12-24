@@ -804,6 +804,10 @@ in
       && is (launcher "2048-in-terminal-1.0"
         { }
       ) "deferred-2048-in-terminal-1.0" "deferred-2048-in-terminal"
+      # A version that is not recognised as one stays part of the name
+      && is (launcher "foo-unstable-2024-01-01"
+        { }
+      ) "deferred-foo-unstable-2024-01-01" "deferred-foo-unstable-2024-01-01"
       # Characters that a store path cannot have
       && is (launcher "odd" { version = "1.0 (beta)"; }) "deferred-odd-1.0-beta-" "deferred-odd"
       # No version
