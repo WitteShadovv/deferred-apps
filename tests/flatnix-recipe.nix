@@ -356,6 +356,14 @@ in
     && lib.hasInfix (plain "${app}/share:${pkgs.hello}/share") (plain recipe.recipe)
   );
 
+  # The program can be named by a path of the app
+  flatnix-recipe-exe-without-context = mkCheck "flatnix-recipe-exe-without-context" (
+    let
+      inherit (mkRecipe { exe = baseNameOf "${app}/bin/guiapp"; }) recipe;
+    in
+    !(builtins.getContext recipe ? ${builtins.unsafeDiscardStringContext app.drvPath})
+  );
+
   # Neither the app nor any .drv, but flatnix's tools
   flatnix-recipe-closure =
     mkClosureCheck "flatnix-recipe-closure"

@@ -6,10 +6,14 @@
 # - exe, desktopName, description, icon, categories parameters
 # - createTerminalCommand, flakeRef, gcRoot, allowUnfree parameters
 #
-{ helpers }:
+{
+  pkgs,
+  lib,
+  helpers,
+}:
 
 let
-  inherit (helpers) deferredAppsLib mkBuildCheck;
+  inherit (helpers) deferredAppsLib mkBuildCheck mkCheck;
 in
 {
   # ===========================================================================
@@ -55,13 +59,110 @@ in
   # DESKTOP FILE FIELDS VERIFICATION
   # ===========================================================================
 
-  # Test: StartupWMClass is correctly set to finalExe
+  # Test: StartupWMClass is the ID of the app if it is known, else the program
   lib-desktop-startupWMClass =
-    mkBuildCheck "lib-desktop-startupWMClass" (deferredAppsLib.mkDeferredApp { pname = "obs-studio"; })
+    let
+      launcher = args: "${deferredAppsLib.mkDeferredApp args}/share/applications";
+    in
+    pkgs.runCommand "check-lib-desktop-startupWMClass" { } ''
+      expect() {
+        grep -qxF "StartupWMClass=$2" "$1" || { echo "FAIL: not $2:"; cat "$1"; exit 1; }
+      }
+      expect ${launcher { pname = "obs-studio"; }}/obs-studio.desktop com.obsproject.Studio
+      expect ${launcher { package = pkgs.obs-studio; }}/obs-studio.desktop com.obsproject.Studio
+      # Its pname is only kate
+      expect ${launcher { package = pkgs.kdePackages.kate; }}/kate.desktop org.kde.kate
+      expect ${launcher { pname = "kdePackages.kate"; }}/kdePackages.kate.desktop org.kde.kate
+      # The usual program, but written down
+      expect ${
+        launcher {
+          package = pkgs.obs-studio;
+          exe = "obs";
+        }
+      }/obs-studio.desktop com.obsproject.Studio
+      # Another program of the package is another app
+      expect ${
+        launcher {
+          package = pkgs.obs-studio;
+          exe = "obs-ffmpeg-mux";
+        }
+      }/obs-studio.desktop obs-ffmpeg-mux
+      # The same name in another flake can be anything
+      expect ${
+        launcher {
+          pname = "obs-studio";
+          exe = "obs";
+          flakeRef = "github:someone/else";
+        }
+      }/obs-studio.desktop obs
+      expect ${
+        launcher {
+          package = pkgs.obs-studio;
+          startupWMClass = "mine";
+        }
+      }/obs-studio.desktop mine
+      expect ${launcher { pname = "hello"; }}/hello.desktop hello
+      touch "$out"
+    '';
+
+  # Test: the script that writes lib/app-ids.json
+  lib-app-ids-script =
+    pkgs.runCommand "check-lib-app-ids-script" { nativeBuildInputs = [ pkgs.python3 ]; }
       ''
-        # StartupWMClass should be the exe name (obs for obs-studio)
-        grep -q 'StartupWMClass=obs' "$drvPath/share/applications/obs-studio.desktop" || \
-          { echo "FAIL: StartupWMClass should be 'obs'"; exit 1; }
+        python3 - ${../scripts/update-app-ids.py} ${../lib/app-ids.json} <<'EOF'
+        import importlib.util
+        import json
+        import sys
+
+        spec = importlib.util.spec_from_file_location("script", sys.argv[1])
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+
+        def line(attr, name, entry):
+            path = f"/nix/store/{'0' * 32}-{name}/share/applications/{entry}.desktop"
+            return f"{attr}.out   1,234 r {path}"
+
+        listing = "\n".join([
+            line("calc", "calc-1.0", "org.example.Calc"),
+            # A program name is no ID
+            line("plain", "plain-1.0", "plain"),
+            # Several entries: only the one of the app
+            line("viewer", "viewer-2", "org.example.Viewer"),
+            line("viewer", "viewer-2", "org.example.Viewer.Settings"),
+            # Not clear
+            line("suite", "suite-2", "org.example.Writer"),
+            line("suite", "suite-2", "org.example.Sheets"),
+            # Launchers only know the last part
+            line("kdePackages.edit", "edit-26.8", "org.kde.edit"),
+            line("game-unwrapped", "game-unwrapped-3", "org.example.Game"),
+            line("some-attr", "Real-Name-3", "org.example.Named"),
+            # One name, two apps
+            line("setA.same", "same-1", "org.a.Same"),
+            line("setB.same", "same-1", "org.b.Same"),
+            # Nothing that could break a desktop entry
+            line("evil", "evil-1", "org.example.Evil=x;y"),
+            line("spaces", "spaces-1", "org.example.With Space"),
+            f"({line('dependency', 'dependency-1', 'org.example.Dependency')})",
+        ])
+        expected = {
+            "calc": "org.example.Calc",
+            "viewer": "org.example.Viewer",
+            "edit": "org.kde.edit",
+            "game-unwrapped": "org.example.Game",
+            "game": "org.example.Game",
+            "some-attr": "org.example.Named",
+            "Real-Name": "org.example.Named",
+        }
+        found = script.app_ids(listing)
+        assert found == expected, found
+        assert list(found) == sorted(found)
+
+        ids = json.load(open(sys.argv[2]))
+        assert len(ids) >= script.MINIMUM
+        bad = {n: i for n, i in ids.items() if not script.APP_ID.fullmatch(i)}
+        assert not bad, bad
+        EOF
+        touch "$out"
       '';
 
   # Test: StartupNotify=true is present
@@ -366,6 +467,32 @@ in
         grep -q 'FLAKE_REF="github:NixOS/nixpkgs/nixos-25.11"' "$drvPath/libexec/deferred-hello" || \
           { echo "FAIL: custom flakeRef not used"; exit 1; }
       '';
+
+  # Test: Another flake can have an app whose name nixpkgs has removed. By default the
+  # message of nixpkgs still stops the rebuild.
+  lib-flakeRef-removed-name =
+    let
+      evaluates =
+        args:
+        (builtins.tryEval
+          (libWithRemovedApp.mkDeferredApp (
+            {
+              pname = "removed-app";
+              exe = "app";
+            }
+            // args
+          )).drvPath
+        ).success;
+      libWithRemovedApp = import ../package.nix {
+        inherit lib;
+        pkgs = pkgs // {
+          removed-app = throw "'removed-app' has been removed";
+        };
+      };
+    in
+    mkCheck "lib-flakeRef-removed-name" (
+      evaluates { flakeRef = "github:example/tools"; } && !evaluates { }
+    );
 
   # ===========================================================================
   # GC ROOT PARAMETER

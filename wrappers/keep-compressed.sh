@@ -543,8 +543,9 @@ check_archives() {
         status=0
         has_info "$DIR" "$file" || true
         verify "$INFO_NAR_SIZE" "$DIR" "$file" 2>/dev/null || status=$?
-        # Up to 7 is an answer of Nix, 124 took too long, and 137 was killed for its memory
-        if { [ "$status" -gt 0 ] && [ "$status" -lt 8 ]; } || [ "$status" = 124 ] || [ "$status" = 137 ]; then
+        # Up to 7 is an answer of Nix. Otherwise it took too long (124) or was killed (137).
+        # Within the same limits the archive was good before, so the computer is busy.
+        if [ "$status" -gt 0 ] && [ "$status" -lt 8 ]; then
           echo "The archive of $file is damaged"
           file=$(hash_of "$file")
           rm -f -- "${DIR:?}/${file:?}.narinfo" "${DIR:?}/nar/${file:?}.nar"

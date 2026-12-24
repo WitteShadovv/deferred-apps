@@ -56,9 +56,14 @@ has_visible_terminal() {
   [ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ] || [ "$device" -le 1024 ] || [ "$device" -ge 1088 ]
 }
 
+# Does somebody see what this launch writes?
+shows_messages() {
+  has_terminal && has_visible_terminal
+}
+
 # Launches without a terminal keep the messages of the last download in a file
 open_log() {
-  if has_terminal || [ -n "$_deferred_LOG_FILE" ] || [ -z "$_deferred_STATE_DIR" ]; then
+  if shows_messages || [ -n "$_deferred_LOG_FILE" ] || [ -z "$_deferred_STATE_DIR" ]; then
     return 0
   fi
   local file="$_deferred_STATE_DIR/log/$_deferred_PNAME.log"
@@ -120,15 +125,17 @@ public_name() {
   fi
 }
 
-# The same for the text of notifications and dialogs. There, the desktop understands
-# markup, and before that the programs replace backslash sequences.
+# For the text of notifications and dialogs. There, the desktop understands markup, and
+# before that the programs replace backslash sequences.
+escape_text() {
+  local text=${1//\\/"\\\\"}
+  text=${text//&/"&amp;"}
+  text=${text//</"&lt;"}
+  printf '%s\n' "${text//>/"&gt;"}"
+}
+
 public_name_in_text() {
-  local name
-  name=$(public_name)
-  name=${name//\\/"\\\\"}
-  name=${name//&/"&amp;"}
-  name=${name//</"&lt;"}
-  printf '%s\n' "${name//>/"&gt;"}"
+  escape_text "$(public_name)"
 }
 
 _deferred_NOTIFICATION_ID="" # the notification to replace, empty before the first one
@@ -166,6 +173,7 @@ notify() {
       ${_deferred_NOTIFICATION_ID:+--replace-id="$_deferred_NOTIFICATION_ID"} \
       -- "$title" "$body" 2>/dev/null </dev/null) || status=$?
     if [ "$status" = 0 ]; then
+      note_notification "$_deferred_NOTIFICATION_ID"
       return 0
     fi
     _deferred_NOTIFICATION_ID=""
@@ -216,7 +224,7 @@ die() {
   message+="${_deferred_TOO_OLD:+ $_deferred_TOO_OLD}"
   # The path of the log contains the name of the app
   if [ -n "$_deferred_LOG_FILE" ] && [ "$_deferred_NOTIFICATION_DETAIL" != "generic" ]; then
-    message+=$'\n'"Details: $_deferred_LOG_FILE"
+    message+=$'\n'"Details: $(escape_text "$_deferred_LOG_FILE")"
   fi
   if [ -n "$_deferred_STILL_USED" ]; then
     retire_notification "The update of {app} was not downloaded"
@@ -338,6 +346,9 @@ close_files() {
 #
 # Numbers in the JSON: activity 100 copies a store path and 105 builds one.
 # Result 105 is the progress of an activity, result 106 the expected total.
+#
+# Text from a server must not control the terminal, so `clean` removes control characters,
+# also U+0080 to U+009F in UTF-8.
 # shellcheck disable=SC2016
 _deferred_NIX_LOG_FILTER='
   function number(key,    rest) {
@@ -364,9 +375,14 @@ _deferred_NIX_LOG_FILTER='
     }
     return result
   }
+  function clean(line) {
+    gsub(/[\001-\010\013-\037\177]/, "", line)
+    gsub(/\302[\200-\237]/, "", line)
+    return line
+  }
   function emit(line) { print line; fflush() }
 
-  !/^@nix / { emit($0); next }
+  !/^@nix / { emit(clean($0)); next }
   /"action":"result"/ {
     type = number("type")
     if (type != 105 && type != 106) next
@@ -395,7 +411,7 @@ _deferred_NIX_LOG_FILTER='
     if (type == 105) {
       builds[number("id")]
       running++
-      emit("\001B" text("text"))
+      emit("\001B" clean(text("text")))
     }
     next
   }
@@ -415,7 +431,7 @@ _deferred_NIX_LOG_FILTER='
       emit("\001S" message)
     } else if (message ~ /derivations? will be built/) {
       emit("\001W")
-    } else if (number("level") <= 1) emit(message)
+    } else if (number("level") <= 1) emit(clean(message))
   }
 '
 
@@ -529,6 +545,7 @@ _deferred_PROGRESS_PAUSE=2 # seconds between two updates of the notification
 update_status() {
   local -a bar=(--hint=int:value:"$_deferred_PERCENT")
   _deferred_LAST_UPDATE=$SECONDS
+  ! is_answering || return 0
   # Xfce shows a bar instead of the text, as for the volume
   case "${XDG_CURRENT_DESKTOP:-}" in *[Xx][Ff][Cc][Ee]*) bar=() ;; esac
   update_notification low "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"$'\n'"$1" "${bar[@]}"
@@ -564,6 +581,8 @@ show_stall() {
     text="$_deferred_PERCENT% done. $text"
   fi
   [ "$text" != "$_deferred_STALLED" ] || return 0
+  # Says it later, or nobody would see it
+  ! is_answering || return 0
   _deferred_STALLED="$text"
   say "$text"
   update_status "$text"
@@ -731,7 +750,9 @@ check_free_space() {
   [ "$_deferred_MIN_FREE_SPACE_MB" -gt 0 ] || return 0
   free=$(df -Pk "${_deferred_OUT_PATHS[0]%/*}" 2>/dev/null | {
     read -r _
-    read -r _ _ _ free _ && echo $((free / 1024))
+    # The name in the first column can contain spaces
+    IFS= read -r free && [[ $free =~ [[:space:]]([0-9]+)[[:space:]]+[0-9]+%[[:space:]] ]] &&
+      echo $((BASH_REMATCH[1] / 1024))
   }) || return 0
   if [ $((free - $(to_mib "${_deferred_UNPACKED_SIZE:-0}"))) -lt "$_deferred_MIN_FREE_SPACE_MB" ]; then
     _deferred_CODE="low-space"
@@ -749,7 +770,8 @@ ask_user() {
     details="$_deferred_DOWNLOAD_SIZE"
   fi
   question="Download $(public_name_in_text) ($details)$_deferred_OVER_METERED?"
-  if [ -t 0 ] && has_terminal; then
+  # A dialog needs a desktop
+  if [ -t 0 ] && has_terminal && { has_visible_terminal || [ -z "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; }; then
     printf 'Download %s (%s)%s? [y/N] ' "$_deferred_PNAME" "$details" "$_deferred_OVER_METERED" >&2
     read -r answer || answer=""
     case "$answer" in
@@ -818,7 +840,7 @@ prepare_download() {
 announce_download() {
   # GNOME shows no popup for low urgency, and then a click seems to do nothing. A
   # terminal shows the download itself.
-  if has_terminal; then
+  if shows_messages; then
     notify "$_deferred_SIZE_URGENCY" "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
   else
     notify normal "$_deferred_NOTIFICATION_TITLE" "$_deferred_NOTIFICATION_BODY"
@@ -1099,7 +1121,7 @@ Available: $_deferred_programs"
   note_progress opens
   release_lock
   record_start
-  trap - HUP INT TERM EXIT
+  trap - HUP INT TERM PIPE EXIT
   # Try it even if it looks forbidden, so that the refusal is logged
   shopt -s execfail
   set +e
@@ -1132,4 +1154,7 @@ $(selinux_hint)" "$_deferred_status"
 trap 'stop_launch HUP' HUP
 trap 'stop_launch INT' INT
 trap 'stop_launch TERM' TERM
+# Whoever reads the messages can end before the download does. Without a trap, that ends
+# this process, too. An empty one would also hold for Nix and the app.
+trap : PIPE
 trap clean_up EXIT

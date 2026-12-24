@@ -285,7 +285,8 @@ let
       rm -rf "$STORE"/* && : > "$VALID"
     }
     # In a terminal that nobody looks at, as under a desktop that was started from a
-    # text console: it is not the controlling terminal
+    # text console: it is not the controlling terminal. With TERMINAL_INPUT=1, it is the
+    # standard input, too
     launch_hidden_tty() {
       status=0
       : > "$CALLS"
@@ -886,6 +887,25 @@ in
         settle
       '';
 
+  # A desktop can take the text of a notification for markup
+  wrapper-update-markup = mkUpdateCheck "wrapper-update-markup" { } ''
+    sed -i 's|^_deferred_VERSION="2.0"|_deferred_VERSION="2<b>\&\\\\0"|' wrapper
+    grep -qxF '_deferred_VERSION="2<b>&\\0"' wrapper || fail "could not change the version"
+    sed -i '1s/|1\.0$/|1<i>/' "$UPDATES/fake"
+    export XDG_STATE_HOME="$PWD/a&b"
+    cp -r "$HOME/.local/state" "$XDG_STATE_HOME"
+    LOGS="$XDG_STATE_HOME/deferred-apps/log"
+    FAKE_FAIL=1 launch
+    started fake-out
+    settle
+    called 'Old version opened: Fake 1<i> The update to 2&lt;b&gt;&amp;\\0 is downloading' || fail "wrong text"
+    called "You are still using 1&lt;i&gt;." || fail "wrong text about the failure"
+    called "/a&amp;b/deferred-apps/log/fake.log" || fail "wrong path"
+    launch_tty ""
+    grep -qF 'The update to 2<b>&\0 is downloading' stdout || fail "a terminal has no markup"
+    settle
+  '';
+
   # ===========================================================================
   # FAILURES
   # ===========================================================================
@@ -1230,7 +1250,10 @@ in
       echo
       env -0 | sort -z | tr '\0' '\n'
       pwd; umask; ulimit -a; ulimit -aH
-      grep -E "^(Sig|Shd)(Blk|Ign|Cgt|Pnd)|^NoNewPrivs|^Groups" /proc/\$\$/status
+      # Without another process: bash blocks signals while it starts one
+      while IFS= read -r entry; do
+        [[ \$entry != @(Sig|Shd)@(Blk|Ign|Cgt|Pnd)* && \$entry != @(NoNewPrivs|Groups)* ]] || echo "\$entry"
+      done < /proc/\$\$/status
       # 255 is this script
       for fd in /proc/\$\$/fd/*; do echo "\''${fd##*/}"; done
       cat /proc/\$\$/comm; tr '\0' '\n' < /proc/\$\$/cmdline
@@ -1259,7 +1282,7 @@ in
     see seen-slow
     [ -e slow ] || fail "too quick"
     diff seen-quick seen-slow || fail "the app sees a difference"
-    grep -qx "present=x" seen-quick && grep -qx two seen-quick || fail "this test sees nothing"
+    grep -qx "present=x" seen-quick && grep -qx two seen-quick && grep -q "^SigIgn:" seen-quick || fail "this test sees nothing"
   '';
 
   # Variables of the user cannot make it quick, wrong, or change what is started
@@ -2386,6 +2409,62 @@ in
     # Now it is a normal start
     click_again
     launched ""
+  '';
+
+  # GNOME shows one popup at a time, and the progress renews its own. So the progress
+  # leaves the screen to the answer for a while.
+  wrapper-click-popup = mkClickCheck "wrapper-click-popup" { } ''
+    start_server
+    for step in 600 700 800; do
+      echo '@nix {"action":"result","fields":['$step',1000,0,0],"id":21,"type":105}'
+      echo "until $PWD/go$step"
+    done >> log
+    start_first
+    eventually grep -q "Starting Fake" "$NOTIFICATIONS"
+    progress=$(sed -n 's/^notify \([0-9]*\) .*Starting.*/\1/p' "$NOTIFICATIONS" | tail -n 1)
+    click_again
+    answered
+    stop_button
+    closed=$(grep -nx "close $progress" "$NOTIFICATIONS" | head -n 1 | cut -d: -f1) || true
+    [ -n "$closed" ] && [ "$closed" -lt "$(grep -n "actions=stop" "$NOTIFICATIONS" | cut -d: -f1)" ] ||
+      fail "the progress is still on the screen"
+
+    # The updates are at least two seconds apart
+    sleep 2.1
+    go
+    eventually grep -qx 60 "$DOWNLOAD"
+    sleep 0.5
+    ! grep -q "60% done, " "$NOTIFICATIONS" || fail "covers the answer"
+
+    # Later, the progress is back, and the answer stays
+    touch -d "1 minute ago" "''${DOWNLOAD%.download}.notice"
+    sleep 2.1
+    touch go600
+    eventually grep -q "70% done, " "$NOTIFICATIONS"
+    ! grep -qx "close $id" "$NOTIFICATIONS" || fail "the Stop button is gone"
+
+    touch go700 go800
+    end_first
+    [ "$first_status" = 0 ] || fail "first click: $first_status"
+    [ ! -e "''${DOWNLOAD%.download}.shown" ] || fail "left a file behind"
+    eventually grep -qx "close $id" "$NOTIFICATIONS"
+    nothing_running
+  '';
+
+  # The answer to a click may not swallow the message, which comes only once
+  wrapper-click-stall = mkClickCheck "wrapper-click-stall" { } ''
+    sed -i 's|^_deferred_STALL_AFTER=30|_deferred_STALL_AFTER=1|; s|^_deferred_ANSWER_TIME=10|_deferred_ANSWER_TIME=6|' wrapper
+    start_server
+    start_first
+    click_again
+    answered
+    grep -q "No progress" "$NOTIFICATIONS" && fail "this should test a click before the message"
+    eventually grep -q "No progress for 1 seconds" "$NOTIFICATIONS"
+    go
+    end_first
+    [ "$first_status" = 0 ] || fail "first click: $first_status"
+    [ "$(grep -c "No progress" stderr-first)" = 1 ] || fail "should say it once"
+    nothing_running
   '';
 
   # Everything but a plain click on the menu entry waits, and then starts the app
@@ -3616,6 +3695,38 @@ in
     grep -q "fake download failure" stderr || fail "error is hidden"
   '';
 
+  # An error page of a cache is part of a message. Some terminals also take the
+  # characters U+0080 to U+009F as the start of a control sequence.
+  wrapper-control-characters = mkRuntimeCheck "wrapper-control-characters" (packageApp { }) ''
+    printf '@nix {"action":"msg","level":1,"msg":"\\u001b]0;one\\u0007 \302\2350;two\302\234 \302\2333J Größe à\177"}\n' > log
+    printf 'raw \033]0;three\007 \302\2350;four\302\234 Größe\n' >> log
+    export FAKE_LOG="$PWD/log"
+    launch
+    launched ""
+    grep -q "two.*Größe à" stderr && grep -q "raw.*four.*Größe" stderr || fail "the message is gone"
+    ! LC_ALL=C grep -q $'[\001-\010\013-\037\177]\|\302[\200-\237]' stderr || fail "control characters: $(cat -v stderr)"
+  '';
+
+  # Whoever started the launcher and read its messages can end during the download
+  wrapper-messages-unread = mkRuntimeCheck "wrapper-messages-unread" (packageApp { }) ''
+    exec 8> >(exec true)
+    sleep 0.5
+    status=0
+    # The build sandbox can ignore the signal
+    FAKE_SLEEP=1 env --default-signal=PIPE ./wrapper file > stdout 2>&8 || status=$?
+    launched "file"
+    grep -q "^Result: started " "$LOGS/fake.log" || fail "wrong result"
+    grep -q "^Downloading fake" "$LOGS/fake.log" || fail "the log lacks a message"
+
+    # The app gets the signal as usual
+    echo 'trap -p PIPE; kill -s PIPE $$' >> "$STORE/fake-out/bin/fake"
+    touch wrapper
+    status=0
+    env --default-signal=PIPE ./wrapper > stdout 2> stderr || status=$?
+    [ "$status" = 141 ] || fail "changed the signal for the app: $status"
+    exec 8>&-
+  '';
+
   # Every pause is longer than the limit, which is shortened to a second
   wrapper-stall = mkRuntimeCheck "wrapper-stall" (packageApp { }) ''
     sed 's|^_deferred_STALL_AFTER=30|_deferred_STALL_AFTER=1|; s|^_deferred_PROGRESS_PAUSE=2|_deferred_PROGRESS_PAUSE=9|' wrapper > impatient
@@ -3832,6 +3943,30 @@ in
     called "Download Fake (8.1 MiB)?" || fail "should ask with the size"
   '';
 
+  # A desktop that was started from a text console passes that on to its apps
+  wrapper-hidden-terminal =
+    mkRuntimeCheck "wrapper-hidden-terminal" (packageApp { confirmDownload = "ask"; })
+      ''
+        export WAYLAND_DISPLAY=wayland-0 TERMINAL_INPUT=1
+        { echo "#!$BASH"; echo 'echo "zenity $*" >> "$CALLS"'; } > fakes/zenity
+        chmod +x fakes/zenity
+        launch_hidden_tty
+        launched ""
+        called "zenity --question" || fail "asked where nobody sees it"
+        called "--urgency=normal" || fail "there should be a popup"
+
+        uninstall
+        rm -r "$LOGS"
+        FAKE_FAIL=1 launch_hidden_tty
+        [ "$status" = 1 ] || fail "should exit with 1, got $status"
+        grep -q "fake download failure" "$LOGS/fake.log" || fail "nobody can read the reason"
+
+        # Without a desktop, there is no other place for the question
+        unset WAYLAND_DISPLAY
+        launch_hidden_tty
+        ! called zenity || fail "a dialog needs a desktop"
+      '';
+
   wrapper-confirm-pname =
     mkRuntimeCheck "wrapper-confirm-pname" (pnameApp { confirmDownload = "ask"; })
       ''
@@ -3959,6 +4094,16 @@ in
         fake_df 2500
         launch
         [ "$status" = 1 ] || fail "2500 MiB are not enough"
+        # A ZFS dataset can have a space in its name
+        launch_from() {
+          { echo "#!$BASH"; echo "echo Filesystem; echo '$1' 9 9 $((2700 * 1024)) 1% /nix/store"; } > fakes/df
+          uninstall
+          launch
+        }
+        launch_from "tank/my data"
+        launched ""
+        uninstall
+        fake_df 2500
         # Text from outside must not reach the arithmetic of Bash, which runs commands
         export FAKE_UNPACKED="PATH[\$(touch\''${IFS}$PWD/ran)] MiB"
         launch
