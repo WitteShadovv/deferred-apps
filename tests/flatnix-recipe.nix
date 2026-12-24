@@ -419,6 +419,27 @@ in
       ]
   );
 
+  # Only the app would be archived, not what flatnix makes of it
+  flatnix-module-recipe-refuses-copies =
+    let
+      paths =
+        name:
+        builtins.tryEval (
+          lib.concatMapStrings (app: app.path)
+            (nixos {
+              imports = [ recipeOn ];
+              programs.deferredApps = {
+                packages = [ appWithMan ];
+                keepCompressed = [ "manapp" ];
+                flatnix.ignore = [ name ];
+              };
+            }).programs.deferredApps.compressedCopies.apps
+        );
+    in
+    mkCheck "flatnix-module-recipe-refuses-copies" (
+      !(paths "other").success && (paths "manapp").success
+    );
+
   flatnix-module-recipe-refuses-names = mkCheck "flatnix-module-recipe-refuses-names" (
     lib.all
       (

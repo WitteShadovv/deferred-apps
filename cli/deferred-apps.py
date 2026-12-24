@@ -62,6 +62,7 @@ NAME_RE = re.compile(r"[A-Za-z0-9+_?=][A-Za-z0-9+._?=-]{0,200}")
 STORE_PATH_RE = re.compile(
     re.escape(STORE_DIR) + r"/[0-9a-z]{32}-[A-Za-z0-9+_?=][A-Za-z0-9+._?=-]{0,210}"
 )
+COPY_RE = re.compile(r"(/[A-Za-z0-9_][A-Za-z0-9._-]*)+/ready/[A-Za-z0-9+._?=-]+")
 UPDATE_ROOT = ".update-"
 FOLDER_NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
 FOLDER_PARENT_RE = re.compile(r"(/[A-Za-z0-9_][A-Za-z0-9._-]*)+")
@@ -152,11 +153,20 @@ class App:
     keep_for_hours: int | None
     # If an update is missing, the launcher starts the version that ran last
     updates_in_background: bool
+    # With keepCompressed: a file that exists while the app can be unpacked
+    compressed_copy: str | None
     manifest: str
 
     @property
     def installable(self):
         return f"{self.flake_ref}#{self.attr}"
+
+    @property
+    def copy_state(self):
+        """None if the app is not in keepCompressed, otherwise "ready" or "missing"."""
+        if not self.compressed_copy:
+            return None
+        return "ready" if os.path.exists(self.compressed_copy) else "missing"
 
 
 def parse_manifest(data, file_name):
@@ -219,6 +229,13 @@ def parse_manifest(data, file_name):
     ):
         raise ValueError("'outPaths' has an invalid value")
 
+    compressed_copy = text("compressedCopy", COPY_RE)
+    if compressed_copy and (
+        not is_package
+        or os.path.basename(compressed_copy) != os.path.basename(out_path)
+    ):
+        raise ValueError("'compressedCopy' has an invalid value")
+
     drv_path = text("drvPath", STORE_PATH_RE)
     if drv_path and not drv_path.endswith(".drv"):
         raise ValueError("'drvPath' has an invalid value")
@@ -237,6 +254,7 @@ def parse_manifest(data, file_name):
         gc_root=flag("gcRoot"),
         keep_for_hours=keep_for_hours,
         updates_in_background=text("updates") == "background",
+        compressed_copy=compressed_copy,
         manifest="",
     )
 
@@ -925,6 +943,8 @@ def describe_app(entry):
                 if days > 0
                 else " for less than a day"
             )
+    if entry["compressedCopy"]:
+        state += f", compressed copy {entry['compressedCopy']}"
     return state
 
 
@@ -980,6 +1000,7 @@ def cmd_status(args):
                 if protected
                 else None,
                 "gcRoot": app.gc_root,
+                "compressedCopy": app.copy_state,
                 "diskSize": None,
                 "storePaths": evaluation.paths or [],
                 "installable": app.installable if app.mode == "pname" else None,
@@ -1122,6 +1143,13 @@ def cmd_size(args):
                 f"Together {human_size(total_download)} to download, "
                 f"{human_size(total_unpacked)} unpacked. Apps can share dependencies."
             )
+        kept = [
+            app.name
+            for app, entry in zip(apps, entries)
+            if app.copy_state == "ready" and entry["state"] != "downloaded"
+        ]
+        if kept:
+            say(f"A compressed copy is on this computer already: {', '.join(kept)}")
         if any(entry["state"] == "build" for entry in entries):
             say("A build can download more, such as an installer of the vendor.")
         for entry in entries:
@@ -1142,9 +1170,21 @@ def fetch_app(nix, app, manifests):
     if present:
         say(f"{app.name}: already downloaded")
     else:
-        say(f"{app.name}: downloading")
-        sys.stdout.flush()
+        if app.copy_state == "ready":
+            say(f"{app.name}: unpacking the copy on this computer")
+            sys.stdout.flush()
+            source = os.path.dirname(os.path.dirname(app.compressed_copy))
+            nix.run(
+                "nix-store",
+                *["-r", *paths, "--option", "substituters", f"file://{source}"],
+                show_errors=True,
+            )
+            present = not nix.invalid(paths)
+        if not present:
+            say(f"{app.name}: downloading")
+            sys.stdout.flush()
         if app.mode == "package":
+            # Does nothing if the copy was unpacked
             result = nix.run("nix-store", "-r", *paths, show_errors=True)
             if result.returncode != 0 and app.drv_path and os.path.isfile(app.drv_path):
                 result = nix.run(
@@ -1419,6 +1459,18 @@ def cmd_doctor(args):
                     )
         if len(checks) == found:
             add("gc-roots", "ok", f"{len(roots)} link(s) in {gc_root_dir()}")
+
+    kept = [app for app in manifests.apps.values() if app.copy_state]
+    missing = [app.name for app in kept if app.copy_state == "missing"]
+    if missing:
+        add(
+            "compressed",
+            "warning",
+            f"no compressed copy yet of {', '.join(missing)}, see: "
+            "systemctl status deferred-apps-compressed.service",
+        )
+    elif kept:
+        add("compressed", "ok", f"compressed copies of {len(kept)} app(s) are ready")
 
     if folders:
         failed = [

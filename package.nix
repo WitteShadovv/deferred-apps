@@ -573,6 +573,10 @@ let
   #                           preDownloadCheck to control that, too
   #   minFreeSpaceMb        - refuse a download that would leave less free space (defaults to 0, off)
   #
+  # Optional (internal):
+  #   archiveDir            - directory in which a service keeps compressed copies, see
+  #                           modules/keep-compressed.nix (defaults to null; not with pname)
+  #
   # Optional (notifications):
   #   notificationDetail    - "full", or "generic" to leave out the name and icon of the app
   #                           (defaults to "full"). This only changes what is on the screen: logs,
@@ -623,6 +627,7 @@ let
       updatesMaxAge ? 7,
       openAfterDownload ? "always",
       openAfterDownloadThreshold ? 45,
+      archiveDir ? null,
     }:
     assert lib.assertOneOf "deferred-apps: confirmDownload" confirmDownload [
       "never"
@@ -873,7 +878,11 @@ let
             exe = finalExe;
             desktopId = if cliOnlyBool then null else "${finalDesktopId}.desktop";
             cliOnly = cliOnlyBool;
-          };
+          }
+        // lib.optionalAttrs (archiveDir != null) {
+          # Exists while the app can be unpacked without a download
+          compressedCopy = "${archiveDir}/ready/${baseNameOf pkgOutPath}";
+        };
 
       # ===========================================================================
       # Wrapper Scripts
@@ -918,6 +927,7 @@ let
             DRV_PATH = if keepDrv then builtins.unsafeDiscardOutputDependency package.drvPath else pkgDrvPath;
             OUT_PATH = pkgOutPath;
             UPDATES = updates;
+            ARCHIVE_DIR = if archiveDir == null then "" else archiveDir;
           }
           // lib.optionalAttrs updatesInBackground {
             VERSION = pkgVersion;
@@ -943,6 +953,7 @@ let
             (builtins.readFile ./wrappers/common.sh)
           ]
           ++ lib.optional asksToOpen (builtins.readFile ./wrappers/open.sh)
+          ++ lib.optional (hasPackage && archiveDir != null) (builtins.readFile ./wrappers/archive.sh)
           ++ lib.optional updatesInBackground (builtins.readFile ./wrappers/update.sh)
           ++ [
             (builtins.readFile (if hasPackage then ./wrappers/package.sh else ./wrappers/pname.sh))
