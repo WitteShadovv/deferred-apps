@@ -6,6 +6,7 @@
 {
   pkgs,
   lib,
+  self,
   helpers,
 }:
 
@@ -553,7 +554,7 @@ in
         (evalNixos {
           packages = [ pkgs.hello ];
           cliPackages = [ pkgs.jq ];
-          # Left out, with a warning
+          # Left out, see module-all-packages-warning
           apps = [ "tree" ];
           extraApps.cow.package = pkgs.cowsay;
           paths.folder = pkgs.jq.dev;
@@ -570,6 +571,35 @@ in
       [ "$(find ${build}/ -type l | wc -l)" = 4 ] || fail "other content"
       touch $out
     '';
+
+  # Nix code cannot read a warning, so this runs Nix
+  module-all-packages-warning =
+    pkgs.runCommand "check-module-all-packages-warning" { nativeBuildInputs = [ pkgs.nix ]; }
+      ''
+        export HOME="$PWD" NIX_STATE_DIR="$PWD/state" NIX_LOG_DIR="$PWD/log" NIX_CONF_DIR="$PWD"
+        cat > eval.nix <<'EOF'
+        deferredApps:
+        (import ${self.inputs.nixpkgs}/nixos/lib/eval-config.nix {
+          system = "${pkgs.stdenv.hostPlatform.system}";
+          modules = [
+            ${self}/modules/nixos.nix
+            {
+              system.stateVersion = "25.11";
+              programs.deferredApps = deferredApps // { enable = true; };
+            }
+          ];
+        }).config.system.build.deferredApps.drvPath
+        EOF
+
+        build() { nix-instantiate --eval --strict -E "import ./eval.nix { $1 }" 2> log || { cat log; exit 1; }; }
+        fail() { echo "FAIL: $1"; cat log; exit 1; }
+        build 'packages = [ (import ${self.inputs.nixpkgs} { }).hello ]; apps = [ "tree" ]; cliApps = [ "jq" ];'
+        grep -q "leaves out the apps that are configured by name only: jq, tree$" log ||
+          fail "no warning about apps that are left out"
+        build 'extraApps.tree.package = (import ${self.inputs.nixpkgs} { }).tree;'
+        if grep -q "leaves out" log; then fail "a warning without a reason"; fi
+        touch $out
+      '';
 
   # No derivation that the system is built from may need a real app, or every app
   # would be installed. Reads the .drv files, so that nothing has to be built.
