@@ -349,7 +349,11 @@ in
         }
         echo "systemctl $*" >> calls
         case "$1" in
-          list-units) sed 's/$/ loaded activating start Download/' units ;;
+          list-units)
+            sed 's/$/ loaded activating start Download/' units
+            # Nothing is downloading, and right after that a program reads the next folder
+            if [ ! -s units ] && [ -e units-after-gap ]; then mv units-after-gap units; fi
+            ;;
           # The first time, another access cancels it
           stop)
             sed -i "/^$2$/d" units
@@ -358,12 +362,14 @@ in
         esac
         FAKE
         echo deferred-path-one.service > units-later
+        echo deferred-path-three.service > units-after-gap
         printf 'deferred-path-%s.service\n' one two > units
         chmod +x fake/systemctl
         run script sleep || fail "sleep"
         grep -q -- '--state=activating' calls || fail "ready folders stopped too"
         [ "$(grep -c "^systemctl stop deferred-path-one.service$" calls)" = 2 ] || fail "should try again"
         grep -q "^systemctl stop deferred-path-two.service$" calls || fail "stopped only one"
+        grep -q "^systemctl stop deferred-path-three.service$" calls || fail "stopped too early"
 
         # Until the computer wakes up, no download starts
         mkdir sleeping
