@@ -815,6 +815,23 @@ in
     expect 3
     run size alpha --all
     expect 2
+
+    # Lix names the cache with its password
+    cat > fakes/nix-store <<FAKE
+    #!$BASH
+    case "\$*" in
+      *--dry-run*)
+        echo "warning: unable to download 'http://user:secret@cache.example/x': no network" >&2
+        echo "don't know how to build these paths:" >&2 ;;
+      *) echo "$ALPHA" ;;
+    esac
+    FAKE
+    for option in "" --json; do
+      run size alpha $option
+      expect 1
+      grep -q "http://cache.example/x" stdout stderr || fail "no reason"
+      ! grep -q secret stdout stderr || fail "secret in the output"
+    done
   '';
 
   cli-fetch = mkCliCheck "cli-fetch" { } ''

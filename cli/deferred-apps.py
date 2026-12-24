@@ -574,7 +574,7 @@ class Nix:
                 None,
                 None,
                 False,
-                clean(problems[-1])[:300] if problems else NO_CACHE,
+                error_summary(problems[-1]) if problems else NO_CACHE,
             )
         builds = "will be built" in output
         match = FETCHED_RE.search(output)
