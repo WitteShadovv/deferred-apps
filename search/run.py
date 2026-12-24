@@ -1,6 +1,6 @@
-"""The start path of get-apps: look an app up, download it, become it.
+"""The start path of deferred-apps: look an app up, download it, become it.
 
-    get-apps run ATTRIBUTE [--yes | --accept OUTPATH] [--events]
+    deferred-apps run ATTRIBUTE [--yes | --accept OUTPATH] [--events]
 
 One lookup in nixpkgs serves free and unfree apps. It also writes the derivation,
 which is what unfree apps are built from. After it:
@@ -179,7 +179,7 @@ def check_stop():
 def ends_with_parent():
     """For Popen(preexec_fn=...): a program that gets SIGTERM when this process ends.
 
-    Otherwise a killed get-apps leaves its downloads and windows behind.
+    Otherwise a killed command leaves its downloads and windows behind.
     """
     import ctypes  # only here, because searching does not need it
 
@@ -281,7 +281,7 @@ class Text:
             if fields["percent"] is not None:
                 line += f": {fields['percent'] // 10 * 10}%"
         elif event == "error":
-            line = f"get-apps: {fields['message']}"
+            line = f"deferred-apps: {fields['message']}"
             if fields["details"]:
                 line += "\n\n" + fields["details"]
         if line and line != self.last:
@@ -375,7 +375,7 @@ def load_index():
 def suggestion(text, index):
     """What to type instead, for people who know only the name of the app."""
     best = search.rank(text, index)[:1]
-    return f"Did you mean: get-apps open {best[0]}" if best else ""
+    return f"Did you mean: deferred-apps open {best[0]}" if best else ""
 
 
 def index_entry(attribute):
@@ -456,7 +456,7 @@ def nixpkgs_from_ref(ref):
         url = None
     if url is None or ref.startswith("-") or not ref.isprintable():
         raise Failure(
-            "failed", "The setting GET_APPS_NIXPKGS is not a valid reference.", ref
+            "failed", "The setting DEFERRED_APPS_NIXPKGS is not a valid reference.", ref
         )
     query = parse_qs(url.query)
     revision = (query.get("rev") or [None])[0]
@@ -508,7 +508,7 @@ def nixpkgs_from_registry():
 
 
 def find_nixpkgs():
-    ref = os.environ.get("GET_APPS_NIXPKGS")
+    ref = os.environ.get("DEFERRED_APPS_NIXPKGS")
     return nixpkgs_from_ref(ref) if ref else nixpkgs_from_registry()
 
 
@@ -1277,7 +1277,7 @@ def run(attribute, accept, report, began=None):
 def main(argv=None):
     began = time.time_ns()
     parser = argparse.ArgumentParser(
-        prog="get-apps run", description="Download and start an app."
+        prog="deferred-apps run", description="Download and start an app."
     )
     parser.add_argument("attribute", metavar="ATTRIBUTE")
     consent = parser.add_mutually_exclusive_group()

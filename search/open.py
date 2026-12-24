@@ -1,6 +1,6 @@
-"""The window of get-apps: one question, progress with Cancel, errors.
+"""The window of deferred-apps: one question, progress with Cancel, errors.
 
-This file shows windows and nothing else. `get-apps run` looks the app up,
+This file shows windows and nothing else. `deferred-apps run` looks the app up,
 downloads it and starts it. It runs as a separate process, reports one JSON
 object per line, and can be stopped until it says "starting".
 """
@@ -19,6 +19,7 @@ import time
 from urllib.parse import urlsplit
 
 import run
+
 import search
 
 ZENITY = "zenity"  # default.nix puts the full path here
@@ -173,8 +174,8 @@ def icon_theme(path):
     if not path or not os.path.isfile(path):
         yield {}, "package-x-generic"
         return
-    with tempfile.TemporaryDirectory(prefix="get-apps-") as directory:
-        name = "get-apps-picked"
+    with tempfile.TemporaryDirectory(prefix="deferred-apps-") as directory:
+        name = "deferred-apps-picked"
         os.mkdir(os.path.join(directory, "icons"))
         link = os.path.join(directory, "icons", name + os.path.splitext(path)[1])
         os.symlink(path, link)
@@ -216,7 +217,7 @@ def show_error(message, details="", name="", hidden=True):
     message = one_line(message)
     # Messages of Nix can contain anything, also commands for the terminal
     details = run.printable(run.ANSI_RE.sub("", str(details or ""))).strip()
-    print(f"get-apps: {message}", file=sys.stderr)
+    print(f"deferred-apps: {message}", file=sys.stderr)
     if details:
         print(details, file=sys.stderr)
     if not has_display():
@@ -235,7 +236,7 @@ def show_error(message, details="", name="", hidden=True):
             dialog("--text-info", "--width=720", "--height=480", text=details)
     except OSError as error:
         print(
-            f"get-apps: cannot show a window: {run.printable(str(error))}",
+            f"deferred-apps: cannot show a window: {run.printable(str(error))}",
             file=sys.stderr,
         )
 
@@ -269,16 +270,18 @@ class Progress(Window):
 
 
 def run_command(attribute, *flags):
-    program = os.path.join(os.path.dirname(os.path.realpath(__file__)), "get-apps.py")
+    program = os.path.join(os.path.dirname(os.path.realpath(__file__)), "main.py")
     return [sys.executable, "-I", program, "run", attribute, "--events", *flags]
 
 
 class Run:
-    """`get-apps run --events` and the events that it has written so far."""
+    """`deferred-apps run --events` and the events that it has written so far."""
 
     def __init__(self, attribute, *flags):
         # The app inherits this environment
-        environment = {k: v for k, v in os.environ.items() if k != "GET_APPS_ICONS"}
+        environment = {
+            k: v for k, v in os.environ.items() if k != "DEFERRED_APPS_SEARCH_ICONS"
+        }
         self.process = subprocess.Popen(
             run_command(attribute, *flags),
             stdin=subprocess.DEVNULL,
@@ -432,7 +435,7 @@ def picked_once(attribute):
     """Yields a function that ends the lock, or None if a window is open."""
     base = (
         os.environ.get("XDG_RUNTIME_DIR")
-        or tempfile.gettempdir() + f"/get-apps-{os.getuid()}"
+        or tempfile.gettempdir() + f"/deferred-apps-{os.getuid()}"
     )
     directory = os.path.join(base, "deferred-apps", "get")
     os.makedirs(directory, mode=0o700, exist_ok=True)
@@ -537,7 +540,9 @@ def choose(words):
 def pick(words):
     """Search in a window, for desktops and moments without a search of their own."""
     if not has_display():
-        show_error("This needs a desktop session. In a terminal, use: get-apps search")
+        show_error(
+            "This needs a desktop session. In a terminal, use: deferred-apps search"
+        )
         return 1
     try:
         run.catch_stop_signals()
@@ -557,7 +562,9 @@ def open_app(attribute):
         entry = run.index_entry(attribute)
         name = one_line(entry["name"], 80)
         if not has_display():
-            show_error("This needs a desktop session. In a terminal, use: get-apps run")
+            show_error(
+                "This needs a desktop session. In a terminal, use: deferred-apps run"
+            )
             return 1
         with picked_once(attribute) as release:
             if release is None:
@@ -571,7 +578,7 @@ def open_app(attribute):
         return 1
     except WindowError as error:
         print(
-            f"get-apps: cannot show a window: {run.printable(str(error))}",
+            f"deferred-apps: cannot show a window: {run.printable(str(error))}",
             file=sys.stderr,
         )
         return 1

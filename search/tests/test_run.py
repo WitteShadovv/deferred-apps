@@ -1,6 +1,6 @@
 """Tests for run.py. A stand-in for Nix answers, so they need no network and no daemon.
 
-python3 -m unittest discover -s get-apps/tests -p test_run.py
+python3 -m unittest discover -s search/tests -p test_run.py
 """
 
 import json
@@ -112,7 +112,7 @@ def log(**fields):
 class Case(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory(
-            prefix="get-apps-test-",
+            prefix="deferred-apps-test-",
             ignore_cleanup_errors=True,  # a stopped process can still be writing
         )
         self.addCleanup(directory.cleanup)
@@ -509,7 +509,7 @@ class Expiry(Case):
         self.assertEqual(self.steps().count("lookup"), 2)
 
     def test_not_pinned(self):
-        self.environment["GET_APPS_NIXPKGS"] = self.path("nixpkgs")
+        self.environment["DEFERRED_APPS_NIXPKGS"] = self.path("nixpkgs")
         _, events = self.run_app("viewer")
         self.assertIn("not pinned", events[-1]["warning"])
         self.accept()
@@ -631,7 +631,7 @@ class Errors(Case):
     def test_name_instead_of_the_attribute(self):
         for name in ("Viewer", "Vendor", "vewer"):
             events = self.assert_error("not-in-index", name)
-            self.assertIn("Did you mean: get-apps open v", events[-1]["details"])
+            self.assertIn("Did you mean: deferred-apps open v", events[-1]["details"])
 
     def test_damaged_index(self):
         apps = {"viewer": {"generic": "No name"}}
@@ -778,7 +778,9 @@ class Errors(Case):
         self.assertIn("Nix", events[-1]["message"])
 
     def test_nixpkgs_that_must_be_downloaded(self):
-        self.environment["GET_APPS_NIXPKGS"] = "github:NixOS/nixpkgs/nixos-unstable"
+        self.environment["DEFERRED_APPS_NIXPKGS"] = (
+            "github:NixOS/nixpkgs/nixos-unstable"
+        )
         self.answer(
             "metadata", "error: unable to download 'x': Could not resolve hostname (6)"
         )
@@ -788,8 +790,8 @@ class Errors(Case):
         self.assertIn("not pinned", events[-1]["warning"])
 
     def test_nixpkgs_reference_that_is_an_option(self):
-        self.assert_error("failed", GET_APPS_NIXPKGS="--expr")
-        self.assert_error("failed", GET_APPS_NIXPKGS="http://[evil")
+        self.assert_error("failed", DEFERRED_APPS_NIXPKGS="--expr")
+        self.assert_error("failed", DEFERRED_APPS_NIXPKGS="http://[evil")
         self.assertEqual(self.steps(), [])
 
 

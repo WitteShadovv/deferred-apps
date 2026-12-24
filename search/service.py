@@ -1,10 +1,10 @@
-"""The D-Bus service of get-apps: results for the search of GNOME and for KRunner.
+"""The D-Bus service of the app search: results for the search of GNOME and for KRunner.
 
-    get-apps service [--idle SECONDS]
+    main.py service [--idle SECONDS]
 
 The bus starts it at the first search, and it ends when nobody has called it for a
 while. It searches in its own process and shows no windows. A picked app goes to
-`get-apps open`, which asks before the first download.
+`deferred-apps open`, which asks before the first download.
 
 Both interfaces are on the same object:
 
@@ -25,6 +25,7 @@ import time
 from urllib.parse import quote
 
 import run
+
 import search
 
 JEEPNEY = ""  # default.nix puts the directory with the D-Bus library here
@@ -114,7 +115,7 @@ def known(attribute):
 
 
 def command(*arguments):
-    program = os.path.join(os.path.dirname(os.path.realpath(__file__)), "get-apps.py")
+    program = os.path.join(os.path.dirname(os.path.realpath(__file__)), "main.py")
     return [sys.executable, "-I", program, *arguments]
 
 
@@ -182,7 +183,7 @@ class Service:
 
     def LaunchSearch(self, terms, _time):
         words = " ".join(term[: search.MAX_QUERY] for term in terms[: search.MAX_QUERY])
-        self.start("pick", "--", words[: search.MAX_QUERY])
+        self.start("open", "--search", "--", words[: search.MAX_QUERY])
 
     # KRunner
 
@@ -294,7 +295,7 @@ def reply_to(service, message):
     except CallError as error:
         name, text = error.name, str(error)
     except Exception as error:  # noqa: BLE001 - one call must not end the service
-        print(f"get-apps: {error!r}", file=sys.stderr)
+        print(f"deferred-apps: {error!r}", file=sys.stderr)
         name, text = "org.freedesktop.DBus.Error.Failed", "This did not work."
     return jeepney.new_error(message, name, "s", (text,))
 
@@ -340,7 +341,7 @@ def serve(connection, service, idle):
         elif header.fields.get(jeepney.HeaderFields.reply_serial) == asked and (
             header.message_type is jeepney.MessageType.error or message.body[0] != 1
         ):
-            print("get-apps: the service is running already", file=sys.stderr)
+            print("deferred-apps: the service is running already", file=sys.stderr)
             return 1
 
 
@@ -354,10 +355,10 @@ def main(arguments):
     elif arguments:
         arguments = ["?"]
     if arguments == ["?"]:
-        print("usage: get-apps service [--idle SECONDS]", file=sys.stderr)
+        print("usage: main.py service [--idle SECONDS]", file=sys.stderr)
         return 2
     if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
-        print("get-apps: there is no session bus", file=sys.stderr)
+        print("deferred-apps: there is no session bus", file=sys.stderr)
         return 1
     try:
         with open_dbus_connection() as connection:
@@ -366,5 +367,5 @@ def main(arguments):
         return 0  # the session has ended
     except (AssertionError, LookupError, OSError, ValueError, struct.error) as error:
         # Also a message that makes no sense. The next call starts a new service.
-        print(f"get-apps: {error}", file=sys.stderr)
+        print(f"deferred-apps: {error}", file=sys.stderr)
         return 1

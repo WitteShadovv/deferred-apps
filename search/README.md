@@ -1,13 +1,13 @@
-# get-apps (trial)
+# App search (trial)
 
 Search for an app by name or purpose, pick it, confirm, and it downloads and starts. Nothing is added to your configuration.
 
 This is a trial. It knows about 270 apps from a hand-made list, and commands, files and texts can change at any time. You can search with English and with common German words. The other parts of Deferred Apps do not use it.
 
 ```console
-$ get-apps search video editor
-$ get-apps open shotcut        # asks in a window, shows progress, starts the app
-$ get-apps run shotcut --yes   # the same without a window
+$ deferred-apps search video editor
+$ deferred-apps open shotcut        # asks in a window, shows progress, starts the app
+$ deferred-apps run shotcut --yes   # the same without a window
 ```
 
 The names are those of nixpkgs, such as `kdePackages.kdenlive`. If you type the name of the app instead, the command suggests the right one.
@@ -18,14 +18,14 @@ An app that you have accepted once and that is still on disk starts at once. Whe
 
 ## Try it without installing
 
-You need Nix with the features `nix-command` and `flakes`, and a checkout of the branch that has the `get-apps` directory. Run these commands in the checkout:
+You need Nix with the features `nix-command` and `flakes`, and a checkout of the branch that has the `search` directory. Run these commands in the checkout:
 
 ```bash
-nix shell .#get-apps
-get-apps open localsend
+nix shell .#deferred-apps-search
+deferred-apps open localsend
 ```
 
-`get-apps` is gone when you close this shell. Nix must be in your `PATH`. With flatnix on the system only searching works, see [Known limits](#known-limits).
+The command is gone when you close this shell. Nix must be in your `PATH`. With flatnix on the system only searching works, see [Known limits](#known-limits).
 
 ## Search in the Noctalia launcher
 
@@ -36,14 +36,14 @@ You need Noctalia 5 with plugin API 24 or newer. It was tested with 5.4.1.
 1. Install the package in your profile, so that it is not garbage collected while you use it:
 
    ```bash
-   nix profile add .#get-apps
+   nix profile add .#deferred-apps-search
    ```
 
 2. Link the plugin into the local plugins of Noctalia:
 
    ```bash
    mkdir -p ~/.local/share/noctalia/plugins
-   ln -s "$(dirname "$(dirname "$(command -v get-apps)")")/share/noctalia-plugin/get-apps" ~/.local/share/noctalia/plugins/get-apps
+   ln -s "$(dirname "$(dirname "$(command -v deferred-apps)")")/share/noctalia-plugin/deferred-apps-search" ~/.local/share/noctalia/plugins/deferred-apps-search
    ```
 
    The link points into your profile, so it stays right when you update the package.
@@ -51,7 +51,7 @@ You need Noctalia 5 with plugin API 24 or newer. It was tested with 5.4.1.
 3. Enable it:
 
    ```bash
-   noctalia msg plugins enable deferred-apps/get-apps
+   noctalia msg plugins enable deferred-apps/search
    ```
 
 Open the launcher and type `/get video editor`. Enter opens the question for a new app and starts a ready one. In the question, Enter means Cancel: press Tab first, or click, to accept.
@@ -59,20 +59,20 @@ Open the launcher and type `/get video editor`. Enter opens the question for a n
 To see the apps in the normal search too, without `/get`, add this to your `config.toml`:
 
 ```toml
-[shell.launcher.providers."deferred-apps/get-apps:apps"]
+[shell.launcher.providers."deferred-apps/search:apps"]
 global = true
 ```
 
 Messages such as "No app found" then appear in the normal search too.
 
-Step 3 makes Noctalia write a complete `enabled` list under `[plugins]` to `~/.local/state/noctalia/settings.toml`. That list wins over the one in your `config.toml`. If Nix manages your `config.toml`, add `"deferred-apps/get-apps"` to `plugins.enabled` there instead and skip step 3.
+Step 3 makes Noctalia write a complete `enabled` list under `[plugins]` to `~/.local/state/noctalia/settings.toml`. That list wins over the one in your `config.toml`. If Nix manages your `config.toml`, add `"deferred-apps/search"` to `plugins.enabled` there instead and skip step 3.
 
 ### Remove
 
 ```bash
-noctalia msg plugins disable deferred-apps/get-apps
-rm ~/.local/share/noctalia/plugins/get-apps
-nix profile remove get-apps
+noctalia msg plugins disable deferred-apps/search
+rm ~/.local/share/noctalia/plugins/deferred-apps-search
+nix profile remove deferred-apps-search
 ```
 
 If the list `enabled` was not in `~/.local/state/noctalia/settings.toml` before, delete that line too. Otherwise later changes to `plugins.enabled` in your `config.toml` have no effect.
@@ -85,7 +85,7 @@ rm -rf ~/.local/state/deferred-apps/get ~/.cache/deferred-apps/get
 
 ## Which nixpkgs
 
-Apps come from the `nixpkgs` entry of your flake registry. Set `GET_APPS_NIXPKGS` to a path or flake reference to use another one. The question shows the revision, and a warning if it is not pinned. Your overlays and your nixpkgs configuration are not used.
+Apps come from the `nixpkgs` entry of your flake registry. Set `DEFERRED_APPS_NIXPKGS` to a path or flake reference to use another one. The question shows the revision, and a warning if it is not pinned. Your overlays and your nixpkgs configuration are not used.
 
 The lookup happens before the question. While it runs, code in nixpkgs cannot build anything, use the network, or read files outside of nixpkgs. An unpinned nixpkgs is downloaded first.
 

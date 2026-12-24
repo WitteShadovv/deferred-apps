@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""get-apps: find an app from nixpkgs, download it and start it."""
+"""The app search: find an app from nixpkgs, download it and start it.
+
+`deferred-apps` hands its subcommands search, run and open to this program. The
+desktop files, the D-Bus service and the plugins call it directly.
+"""
 
 import os
 import sys
@@ -10,13 +14,12 @@ sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 ICONS = ""  # default.nix puts the directory with the icons here
 
 USAGE = """\
-usage: get-apps COMMAND
+usage: deferred-apps COMMAND
 
   search [--json] [--limit N] WORDS...   find apps by name or purpose, offline
-  pick [WORDS...]                        search in a window
-  open ATTRIBUTE                         ask in a window, download, start
-  run ATTRIBUTE [--yes] [--events]       download and start without a window
-  service                                results for GNOME and KRunner, on D-Bus
+  run APP [--yes] [--events]             download and start in the terminal
+  open APP                               ask in a window, download, start
+  open [--search WORDS...]               search in a window
 """
 
 
@@ -32,7 +35,7 @@ def main(arguments):
         return run.main(arguments)
 
     if ICONS:
-        os.environ.setdefault("GET_APPS_ICONS", ICONS)
+        os.environ.setdefault("DEFERRED_APPS_SEARCH_ICONS", ICONS)
     if command == "search":
         import search
 
@@ -41,11 +44,14 @@ def main(arguments):
         import service
 
         return service.main(arguments)
-    if command == "pick":
+    if command == "open" and arguments in (["-h"], ["--help"]):
+        print(USAGE, end="")
+        return 0
+    if command == "open" and (not arguments or arguments[0] == "--search"):
         import open as window
 
-        words = arguments[1:] if arguments[:1] == ["--"] else arguments
-        return window.pick(" ".join(words))
+        words = arguments[1:]
+        return window.pick(" ".join(words[1:] if words[:1] == ["--"] else words))
     if command == "open" and len(arguments) == 1:
         import open as window
 

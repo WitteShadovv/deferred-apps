@@ -1,0 +1,200 @@
+# The app search: find an app from nixpkgs, download it and start it
+#
+# The result has the "deferred-apps" command with the subcommands search, run and open,
+# and the files for GNOME, KRunner and Noctalia.
+#
+# zenity shows the question, the progress and errors. Its closure is large on its
+# own (about 900 MiB), but nearly all of it is GTK 4 and libadwaita, which a
+# desktop with one GNOME app has already. yad (GTK 3, 855 MiB) is not smaller,
+# and kdialog needs 1.6 GiB.
+#
+# Python is the full one: python3Minimal has no compiled standard library, and a
+# search would take ten times as long.
+#
+# The D-Bus service for GNOME and KRunner uses jeepney, which is written in Python and
+# needs no other library. It does not load GTK.
+#
+# Nix is not part of the closure. The command uses the Nix in PATH.
+{
+  pkgs,
+  lib,
+  runCommand,
+  runCommandLocal,
+  callPackage,
+  symlinkJoin,
+  python3,
+  zenity,
+  dbus,
+  glib,
+  desktop-file-utils,
+  gnome-shell,
+  kdePackages,
+}:
+
+let
+  icons = import ./icons.nix { inherit pkgs; };
+  python = "${python3}/bin/python3";
+  jeepney = "${python3.pkgs.jeepney}/${python3.sitePackages}";
+  # The same values as in service.py
+  busName = "io.github.witteshadovv.DeferredApps.Search";
+  busPath = "/io/github/witteshadovv/DeferredApps/Search";
+
+  # The interfaces as GNOME Shell and KRunner define them. Only their sources, so that
+  # the tests do not download a desktop.
+  interfaces = runCommandLocal "deferred-apps-search-interfaces" { } ''
+    mkdir "$out"
+    tar --extract --to-stdout --wildcards --file ${gnome-shell.src} \
+      '*/data/dbus-interfaces/org.gnome.ShellSearchProvider2.xml' >"$out/gnome.xml"
+    tar --extract --to-stdout --wildcards --file ${kdePackages.krunner.src} \
+      '*/src/data/org.kde.krunner1.xml' >"$out/krunner.xml"
+  '';
+
+  unit =
+    runCommand "deferred-apps-search-unit-tests"
+      {
+        nativeBuildInputs = [
+          dbus
+          python3
+        ];
+        DEFERRED_APPS_SEARCH_ICONS = icons;
+        DEFERRED_APPS_SEARCH_JEEPNEY = jeepney;
+        DEFERRED_APPS_SEARCH_GNOME_XML = "${interfaces}/gnome.xml";
+        DEFERRED_APPS_SEARCH_KRUNNER_XML = "${interfaces}/krunner.xml";
+        source = lib.fileset.toSource {
+          root = ./.;
+          fileset = lib.fileset.unions [
+            ./main.py
+            ./index.json
+            ./open.py
+            ./queries.json
+            ./run.py
+            ./search.py
+            ./service.py
+            ./tests
+          ];
+        };
+      }
+      ''
+        export HOME="$PWD/home"
+        mkdir "$HOME"
+        cp -r "$source" source
+        chmod -R u+w source
+        python3 -m unittest discover --start-directory source/tests --verbose
+        touch "$out"
+      '';
+
+  # The files that desktops read, and a bus that finds the service through them
+  installed =
+    runCommand "deferred-apps-search-installed-test"
+      {
+        nativeBuildInputs = [
+          dbus
+          desktop-file-utils
+          glib
+        ];
+        XDG_DATA_DIRS = "${files}/share";
+      }
+      ''
+        export HOME="$PWD/home" XDG_RUNTIME_DIR="$PWD"
+        mkdir "$HOME"
+        desktop-file-validate ${files}/share/applications/deferred-apps-search.desktop
+        if grep -rn '@[a-z]*@' ${files}/share; then
+          echo "FAIL: a placeholder is left"
+          exit 1
+        fi
+
+        # The command hands its subcommands on, and explains them without the search
+        ${command}/bin/deferred-apps --help | grep -E '^ +open '
+        ${command}/bin/deferred-apps search video editor | grep -F kdePackages.kdenlive
+        ${command}/bin/deferred-apps open --help | grep -F 'open APP'
+        if ${callPackage ../cli { }}/bin/deferred-apps search video 2>error; then exit 1; fi
+        grep -F search.enable error
+
+        provider=${files}/share/gnome-shell/search-providers/deferred-apps-search.ini
+        runner=${files}/share/krunner/dbusplugins/deferred-apps-search.desktop
+        value() { sed -n "s/^$2=//p" "$1"; }
+        test -f "${files}/share/applications/$(value "$provider" DesktopId)"
+        for file in "$runner" ${files}/share/applications/deferred-apps-search.desktop; do
+          test -f "$(value "$file" Icon)"
+        done
+
+        sed 's|<standard_session_servicedirs */>|<servicedir>${files}/share/dbus-1/services</servicedir>|' \
+          ${dbus}/share/dbus-1/session.conf >session.conf
+        cat >calls.sh <<'EOF'
+        set -euo pipefail
+        call() {
+          gdbus call --session --timeout 60 --dest "$1" --object-path "$2" --method "$3" "''${@:4}"
+        }
+        call "$1" "$2" org.gnome.Shell.SearchProvider2.GetInitialResultSet "['video', 'editor']" \
+          | tee /dev/stderr | grep -F kdePackages.kdenlive
+        call "$1" "$2" org.gnome.Shell.SearchProvider2.GetResultMetas "['kdePackages.kdenlive']" \
+          | tee /dev/stderr | grep -F "'icon': <('file', <'file:///nix/store/"
+        call "$3" "$4" org.kde.krunner1.Match "video editor" \
+          | tee /dev/stderr | grep -F "'kdePackages.kdenlive', 'Kdenlive', '/nix/store/"
+        EOF
+        dbus-run-session --config-file=session.conf -- bash calls.sh \
+          "$(value "$provider" BusName)" "$(value "$provider" ObjectPath)" \
+          "$(value "$runner" X-Plasma-DBusRunner-Service)" "$(value "$runner" X-Plasma-DBusRunner-Path)"
+        touch "$out"
+      '';
+
+  files = runCommand "deferred-apps-search-files" { } ''
+    program="$out/libexec/deferred-apps-search"
+    install -Dm644 ${./open.py} "$program/open.py"
+    install -Dm644 ${./run.py} "$program/run.py"
+    install -Dm644 ${./search.py} "$program/search.py"
+    install -Dm644 ${./service.py} "$program/service.py"
+    install -Dm644 ${./index.json} "$program/index.json"
+
+    # -I: ignore PYTHONPATH and the like, the command must not run foreign code
+    install -Dm755 ${./main.py} "$program/main.py"
+    substituteInPlace "$program/main.py" \
+      --replace-fail '#!/usr/bin/env python3' '#!${python} -I' \
+      --replace-fail 'ICONS = ""' 'ICONS = "${icons}"'
+    substituteInPlace "$program/open.py" \
+      --replace-fail 'ZENITY = "zenity"' 'ZENITY = "${lib.getExe zenity}"'
+    substituteInPlace "$program/service.py" \
+      --replace-fail 'JEEPNEY = ""' 'JEEPNEY = "${jeepney}"'
+    # The store is read-only, so Python cannot do this at the first start
+    ${python} -m compileall -q --invalidation-mode unchecked-hash "$program"
+
+    # The menu entry, which the search of GNOME needs as well, and what GNOME, KRunner
+    # and the bus read to find the service
+    install -Dm644 ${./desktop/deferred-apps-search.desktop} "$out/share/applications/deferred-apps-search.desktop"
+    install -Dm644 ${./desktop/search-provider.ini} "$out/share/gnome-shell/search-providers/deferred-apps-search.ini"
+    install -Dm644 ${./desktop/krunner.desktop} "$out/share/krunner/dbusplugins/deferred-apps-search.desktop"
+    install -Dm644 ${./desktop/dbus.service} "$out/share/dbus-1/services/${busName}.service"
+    install -Dm644 ${../docs/images/icon.svg} "$out/share/icons/hicolor/scalable/apps/deferred-apps-search.svg"
+    find "$out/share" -type f ! -name '*.svg' -exec sed -i \
+      -e "s|@command@|$program/main.py|" \
+      -e "s|@icon@|$out/share/icons/hicolor/scalable/apps/deferred-apps-search.svg|" \
+      -e "s|@name@|${busName}|" -e "s|@path@|${busPath}|" {} +
+
+    # Noctalia wants a directory with one directory per plugin
+    mkdir -p "$out/share"
+    cp -r ${./noctalia} "$out/share/noctalia-plugin"
+    chmod -R u+w "$out/share/noctalia-plugin"
+    # So the plugin works without deferred-apps in the PATH of Noctalia
+    substituteInPlace "$out/share/noctalia-plugin/deferred-apps-search/provider.luau" \
+      --replace-fail 'local PACKAGED = ""' "local PACKAGED = \"$program/main.py\""
+  '';
+  command = callPackage ../cli {
+    python3Minimal = python3; # the full one is here anyway
+    search = files;
+  };
+in
+symlinkJoin {
+  name = "deferred-apps-search";
+  paths = [
+    command
+    files
+  ];
+  passthru.tests = { inherit unit installed; };
+  meta = {
+    description = "Find an app from nixpkgs, download it and start it";
+    homepage = "https://github.com/WitteShadovv/deferred-apps";
+    license = lib.licenses.gpl3Plus;
+    mainProgram = "deferred-apps";
+    platforms = lib.platforms.linux;
+  };
+}

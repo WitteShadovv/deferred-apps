@@ -34,6 +34,13 @@ from dataclasses import dataclass, field
 STORE_DIR = "/nix/store"
 # And this with the directory of rescue.nix and the source of the launchers
 RESCUE_DIR = os.path.dirname(os.path.abspath(__file__))
+# The app search with its own subcommands. default.nix puts it here if it is installed
+SEARCH = ""
+SEARCH_COMMANDS = {
+    "search": "find an app in nixpkgs by name or purpose",
+    "run": "download and start an app in the terminal",
+    "open": "the same in a window",
+}
 
 JSON_SCHEMA = 1
 MANIFEST_SCHEMA = 1
@@ -3014,6 +3021,9 @@ def build_parser():
         "--online", action="store_true", help="also contact the binary caches"
     )
     json_flag(doctor)
+    if SEARCH:
+        for name, text in SEARCH_COMMANDS.items():
+            commands.add_parser(name, help=text)  # see main
     return parser
 
 
@@ -3022,6 +3032,14 @@ def main():
     if sys.argv[1:] == ["__names"]:
         print("\n".join(load_manifests().apps))
         return EXIT_OK
+    if sys.argv[1:] and sys.argv[1] in SEARCH_COMMANDS:
+        if not SEARCH:
+            raise CliError(
+                "the app search is not installed. "
+                "Set programs.deferredApps.search.enable = true.",
+                EXIT_USAGE,
+            )
+        os.execv(SEARCH, [SEARCH, *sys.argv[1:]])
     args = build_parser().parse_args()
     if args.command == "size" and args.all and args.names:
         raise CliError("give the names of apps, or --all", EXIT_USAGE)

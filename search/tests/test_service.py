@@ -1,10 +1,10 @@
 """Tests for service.py, on a private D-Bus session with stand-ins for Nix and zenity.
 
-    GET_APPS_JEEPNEY=/path/to/site-packages \\
-        python3 -m unittest discover -s get-apps/tests -p test_service.py
+    DEFERRED_APPS_SEARCH_JEEPNEY=/path/to/site-packages \\
+        python3 -m unittest discover -s search/tests -p test_service.py
 
-Without jeepney or dbus-daemon the tests are skipped. With GET_APPS_GNOME_XML and
-GET_APPS_KRUNNER_XML, the interfaces are compared with the files of these projects.
+Without jeepney or dbus-daemon the tests are skipped. With DEFERRED_APPS_SEARCH_GNOME_XML and
+DEFERRED_APPS_SEARCH_KRUNNER_XML, the interfaces are compared with the files of these projects.
 """
 
 import contextlib
@@ -22,13 +22,14 @@ from xml.etree import ElementTree
 
 HERE = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(HERE), str(HERE / "tests")]
-JEEPNEY = os.environ.get("GET_APPS_JEEPNEY", "")
+JEEPNEY = os.environ.get("DEFERRED_APPS_SEARCH_JEEPNEY", "")
 if JEEPNEY:
     sys.path.append(JEEPNEY)
 
-import search
 import test_open
 import test_run
+
+import search
 
 try:
     import jeepney
@@ -158,8 +159,8 @@ class ServiceTest(unittest.TestCase):
         self.service.LaunchSearch(["--yes", "x" * 1000], 0)
         commands = [command[3:] for command, _ in self.started]
         self.assertEqual(commands[:2], [["open", "gimp"]] * 2)
-        self.assertEqual(commands[2][:2], ["pick", "--"])
-        self.assertEqual(len(commands[2][2]), search.MAX_QUERY)
+        self.assertEqual(commands[2][:3], ["open", "--search", "--"])
+        self.assertEqual(len(commands[2][3]), search.MAX_QUERY)
 
     def test_only_apps_of_the_index(self):
         for attribute in HOSTILE_IDS:
@@ -222,8 +223,8 @@ class InterfaceTest(unittest.TestCase):
 
     def test_same_as_in_gnome_shell_and_krunner(self):
         for variable, name in (
-            ("GET_APPS_GNOME_XML", service.GNOME),
-            ("GET_APPS_KRUNNER_XML", service.KRUNNER),
+            ("DEFERRED_APPS_SEARCH_GNOME_XML", service.GNOME),
+            ("DEFERRED_APPS_SEARCH_KRUNNER_XML", service.KRUNNER),
         ):
             with self.subTest(name):
                 if not (file := os.environ.get(variable)):
@@ -243,7 +244,7 @@ class BusTest(test_run.Case):
         self.write("zenity", f"#!{sys.executable}\n{test_open.ZENITY}", 0o755)
         program = Path(self.path("program"))
         program.mkdir()
-        for name in ("get-apps", "open", "run", "search", "service"):
+        for name in ("main", "open", "run", "search", "service"):
             text = (HERE / f"{name}.py").read_text()
             for old, new in (
                 ('STORE_DIR = "/nix/store"', f"STORE_DIR = {self.store!r}"),
@@ -261,7 +262,7 @@ class BusTest(test_run.Case):
         self.write(
             f"services/{service.NAME}.service",
             f"[D-BUS Service]\nName={service.NAME}\n"
-            f"Exec={sys.executable} -I {self.path('program/get-apps.py')}"
+            f"Exec={sys.executable} -I {self.path('program/main.py')}"
             f" service --idle {self.IDLE}\n",
         )
         self.write("bus.conf", BUS.format(base=self.base))
@@ -464,7 +465,7 @@ class BusTest(test_run.Case):
         address = self.connection.sock.getpeername()
         address = address if isinstance(address, str) else "\0" + address[1:].decode()
         done = subprocess.run(
-            [sys.executable, "-I", self.path("program/get-apps.py"), "service"],
+            [sys.executable, "-I", self.path("program/main.py"), "service"],
             check=False,
             env={
                 **self.environment,
@@ -522,7 +523,7 @@ class IdleTest(BusTest):
         self.wait_until(lambda: "list" in self.windows())
         self.wait_until(lambda: not self.is_running(pid))
         time.sleep(0.3)
-        self.assertEqual(len(self.processes("get-apps.py pick")), 1)
+        self.assertEqual(len(self.processes("main.py open --search")), 1)
 
 
 if __name__ == "__main__":

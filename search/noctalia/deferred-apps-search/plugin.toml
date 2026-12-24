@@ -1,4 +1,4 @@
-id           = "deferred-apps/get-apps"
+id           = "deferred-apps/search"
 name         = "Get Apps"
 version      = "0.1.0"
 plugin_api   = 24
@@ -6,7 +6,7 @@ author       = "deferred-apps"
 license      = "GPL-3.0-or-later"
 description  = "Find an app from nixpkgs, download it and start it."
 tags         = ["launcher", "utility"]
-dependencies = ["get-apps"]
+dependencies = ["deferred-apps"]
 icon         = "package"
 
 [[launcher_provider]]

@@ -1,7 +1,7 @@
 -- Launcher provider of Get Apps: `/get video editor`
 --
 -- Searching is offline and never starts anything. Enter hands the app to
--- `get-apps open`, which asks before the first download.
+-- `deferred-apps open`, which asks before the first download.
 
 -- The Nix package puts the full path of its own command here
 local PACKAGED = ""
@@ -25,7 +25,7 @@ local function command(): string?
     if PACKAGED ~= "" and noctalia.commandExists(PACKAGED) then
         return PACKAGED
     end
-    return if noctalia.commandExists("get-apps") then "get-apps" else nil
+    return if noctalia.commandExists("deferred-apps") then "deferred-apps" else nil
 end
 
 -- A row that only says something. Its empty id makes onActivate do nothing.
@@ -74,8 +74,8 @@ function onQuery(text: string)
     latest = text
     local program = command()
     if program == nil then
-        note(text, "The command get-apps was not found",
-            "Install the get-apps package, then restart Noctalia", "alert-triangle")
+        note(text, "The command deferred-apps was not found",
+            "Turn on the app search of Deferred Apps, then restart Noctalia", "alert-triangle")
         return
     end
 
@@ -91,8 +91,8 @@ function onQuery(text: string)
         end
         local answer = if result.exitCode == 0 then noctalia.json.decode(result.stdout) else nil
         if type(answer) ~= "table" or type(answer.results) ~= "table" then
-            noctalia.log("get-apps search failed: " .. tostring(result.stderr))
-            note(text, "The search failed", "Run “get-apps search " .. words .. "” in a terminal", "alert-triangle")
+            noctalia.log("deferred-apps search failed: " .. tostring(result.stderr))
+            note(text, "The search failed", "Run “deferred-apps search " .. words .. "” in a terminal", "alert-triangle")
             return
         end
         if #answer.results == 0 then

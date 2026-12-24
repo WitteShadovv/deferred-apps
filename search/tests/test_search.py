@@ -1,8 +1,8 @@
 """Tests for search.py and index.json.
 
-    python3 -m unittest discover -s get-apps/tests -p test_search.py
+    python3 -m unittest discover -s search/tests -p test_search.py
 
-With GET_APPS_CHECK_NIXPKGS=/path/to/nixpkgs, every entry of the index is also
+With DEFERRED_APPS_SEARCH_CHECK_NIXPKGS=/path/to/nixpkgs, every entry of the index is also
 compared with that nixpkgs, and every free app must be on cache.nixos.org. This
 evaluates all packages and asks the cache about each of them, but downloads none.
 """
@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 import run
+
 import search
 
 SCRIPT = os.path.join(os.path.dirname(HERE), "search.py")
@@ -66,7 +67,8 @@ class Index(unittest.TestCase):
                     self.assertTrue(all(isinstance(w, str) and w for w in entry[key]))
 
     @unittest.skipUnless(
-        os.environ.get("GET_APPS_CHECK_NIXPKGS"), "GET_APPS_CHECK_NIXPKGS is not set"
+        os.environ.get("DEFERRED_APPS_SEARCH_CHECK_NIXPKGS"),
+        "DEFERRED_APPS_SEARCH_CHECK_NIXPKGS is not set",
     )
     def test_nixpkgs(self):
         index = search.load_index()
@@ -90,7 +92,7 @@ class Index(unittest.TestCase):
           ) (builtins.fromJSON names)
         """
         names = list(index)
-        path = os.path.realpath(os.environ["GET_APPS_CHECK_NIXPKGS"])
+        path = os.path.realpath(os.environ["DEFERRED_APPS_SEARCH_CHECK_NIXPKGS"])
         output = subprocess.run(
             [
                 "nix-instantiate",
@@ -134,7 +136,10 @@ class Index(unittest.TestCase):
         self.assertIn("will be fetched", cache)
         self.assertNotIn("know how to build", cache)
 
-    @unittest.skipUnless(os.environ.get("GET_APPS_ICONS"), "GET_APPS_ICONS is not set")
+    @unittest.skipUnless(
+        os.environ.get("DEFERRED_APPS_SEARCH_ICONS"),
+        "DEFERRED_APPS_SEARCH_ICONS is not set",
+    )
     def test_icons(self):
         for attribute in search.load_index():
             self.assertIsNotNone(search.icon(attribute), attribute)
@@ -274,7 +279,9 @@ class Command(unittest.TestCase):
         with tempfile.TemporaryDirectory() as icons:
             path = os.path.join(icons, "vlc.png")
             open(path, "w").close()
-            done = self.run_search("--json", "--limit=1", "vlc", GET_APPS_ICONS=icons)
+            done = self.run_search(
+                "--json", "--limit=1", "vlc", DEFERRED_APPS_SEARCH_ICONS=icons
+            )
             self.assertEqual(json.loads(done.stdout)["results"][0]["icon"], path)
 
     def test_words_like_options(self):

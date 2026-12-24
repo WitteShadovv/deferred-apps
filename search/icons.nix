@@ -4,14 +4,14 @@
 # download GTK, Qt and Python only to move the icons to another folder. The icons
 # are copied, so the result does not refer to the theme.
 #
-#   GET_APPS_ICONS=$(nix-build icons.nix --arg pkgs 'import <nixpkgs> { }')
+#   DEFERRED_APPS_SEARCH_ICONS=$(nix-build icons.nix --arg pkgs 'import <nixpkgs> { }')
 { pkgs }:
 
 let
   inherit (pkgs) lib;
   index = lib.importJSON ./index.json;
 in
-pkgs.runCommandLocal "get-apps-icons"
+pkgs.runCommandLocal "deferred-apps-search-icons"
   {
     theme = "${pkgs.papirus-icon-theme.src}/Papirus-Dark";
     # One "attribute icon-name" per line

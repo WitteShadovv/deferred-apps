@@ -1,6 +1,6 @@
-"""Tests of open.py and get-apps.py, with a fake zenity and a fake `run`.
+"""Tests of open.py and main.py, with a fake zenity and a fake `run`.
 
-Run with: python3 -m unittest discover -s get-apps/tests
+Run with: python3 -m unittest discover -s search/tests
 """
 
 import contextlib
@@ -123,7 +123,7 @@ class OpenTest(unittest.TestCase):
         for number in run.STOP_SIGNALS:
             self.addCleanup(signal.signal, number, signal.getsignal(number))
         self.addCleanup(signal.set_wakeup_fd, -1)
-        self.open = load("get_apps_open", "open.py")
+        self.open = load("search_window", "open.py")
 
         zenity = self.fake / "zenity"
         zenity.write_text(f"#!{sys.executable}\n{ZENITY}")
@@ -556,8 +556,8 @@ class PickTest(unittest.TestCase):
     """The search window. Each test gives the answers of its windows in order."""
 
     def setUp(self):
-        self.open = load("get_apps_open", "open.py")
-        self.addCleanup(sys.modules.pop, "get_apps_open")
+        self.open = load("search_window", "open.py")
+        self.addCleanup(sys.modules.pop, "search_window")
         self.windows = []
         self.opened = []
         self.answers = []
@@ -608,25 +608,27 @@ class PickTest(unittest.TestCase):
 
 
 class CommandTest(unittest.TestCase):
-    """get-apps.py, together with fake copies of the other modules."""
+    """main.py, together with fake copies of the other modules."""
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.home = Path(temporary.name)
-        source = (HERE / "get-apps.py").read_text()
-        (self.home / "get-apps.py").write_text(
+        source = (HERE / "main.py").read_text()
+        (self.home / "main.py").write_text(
             source.replace('ICONS = ""', 'ICONS = "/icons"')
         )
-        fake = "import os\ndef main(arguments):\n    print(NAME, arguments, 'GET_APPS_ICONS' in os.environ)\n    return 10\n"
+        fake = "import os\ndef main(arguments):\n    print(NAME, arguments, 'DEFERRED_APPS_SEARCH_ICONS' in os.environ)\n    return 10\n"
         for name in ("run", "search"):
             (self.home / f"{name}.py").write_text(fake.replace("NAME", repr(name)))
 
     def command(self, *arguments):
         result = subprocess.run(
-            [sys.executable, "-I", self.home / "get-apps.py", *arguments],
+            [sys.executable, "-I", self.home / "main.py", *arguments],
             check=False,
-            env={k: v for k, v in os.environ.items() if k != "GET_APPS_ICONS"},
+            env={
+                k: v for k, v in os.environ.items() if k != "DEFERRED_APPS_SEARCH_ICONS"
+            },
             capture_output=True,
             text=True,
         )
@@ -645,7 +647,8 @@ class CommandTest(unittest.TestCase):
 
     def test_usage(self):
         self.assertEqual(self.command("--help")[0], 0)
-        for arguments in ([], ["open"], ["open", "a", "b"], ["remove", "gimp"]):
+        self.assertEqual(self.command("open", "--help")[0], 0)
+        for arguments in ([], ["open", "a", "b"], ["remove", "gimp"]):
             with self.subTest(arguments):
                 self.assertEqual(self.command(*arguments), (2, ""))
 

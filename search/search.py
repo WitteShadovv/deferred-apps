@@ -3,7 +3,7 @@
 Only reads index.json and the state files of accepted apps. Never calls Nix and
 never uses the network.
 
-    get-apps search --json [--limit N] [--] WORDS...
+    deferred-apps search --json [--limit N] [--] WORDS...
 """
 
 import json
@@ -263,7 +263,7 @@ def rank(words, index, ready=frozenset()):
 
 
 def icon(attribute):
-    directory = os.environ.get("GET_APPS_ICONS")
+    directory = os.environ.get("DEFERRED_APPS_SEARCH_ICONS")
     if directory:
         for extension in ("svg", "png"):
             path = os.path.join(os.path.abspath(directory), f"{attribute}.{extension}")
@@ -305,12 +305,12 @@ def ready_attributes():
 
         return set(run.ready_attributes())
     except Exception as error:  # noqa: BLE001 - a broken state file must not break the search
-        print(f"get-apps: cannot read the accepted apps: {error}", file=sys.stderr)
+        print(f"deferred-apps: cannot read the accepted apps: {error}", file=sys.stderr)
         return set()
 
 
 def main(arguments):
-    usage = "usage: get-apps search --json [--limit N] [--] WORDS..."
+    usage = "usage: deferred-apps search --json [--limit N] [--] WORDS..."
     limit, words, as_json = DEFAULT_LIMIT, [], False
     arguments = list(arguments)
     while arguments:

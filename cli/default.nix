@@ -12,6 +12,8 @@
   lib,
   runCommand,
   python3Minimal,
+  # The files of ../search, which gives the command more subcommands
+  search ? null,
 }:
 
 runCommand "deferred-apps-cli"
@@ -32,6 +34,10 @@ runCommand "deferred-apps-cli"
       --replace-fail 'STORE_DIR = "/nix/store"' 'STORE_DIR = "${builtins.storeDir}"' \
       --replace-fail 'RESCUE_DIR = os.path.dirname(os.path.abspath(__file__))' \
         "RESCUE_DIR = \"$out/libexec/deferred-apps\""
+    ${lib.optionalString (search != null) ''
+      substituteInPlace "$out/bin/deferred-apps" \
+        --replace-fail 'SEARCH = ""' 'SEARCH = "${search}/libexec/deferred-apps-search/main.py"'
+    ''}
 
     # For `rescue`, also when the configuration does not have the module
     install -Dm644 ${./rescue.nix} "$out/libexec/deferred-apps/rescue.nix"
