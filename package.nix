@@ -1275,7 +1275,8 @@ let
         deferred-apps: App name collision detected!
         Multiple packages would create a wrapper with the same name:
         ${duplicates}
-        Fix: Remove one of them, or give it a name of its own with 'extraApps.<name>.package'.
+        Fix: Remove one of them, or give it a name of its own: with 'extraApps.<name>.package' in the
+        modules, with 'pnameOverride' in mkDeferredApp.
       '';
 
   # The same for .desktop files

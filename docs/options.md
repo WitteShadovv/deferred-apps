@@ -151,7 +151,7 @@ programs.deferredApps = {
 };
 ```
 
-If an app is also in `apps`, `packages`, `cliApps` or `cliPackages`, the `extraApps` entry of the same name changes only what it sets. For packages, that is the package's `pname`, which can differ from the attribute: for `pkgs.pinta` it is `Pinta`. If an entry only looks like a listed app, the rebuild warns, or stops if it does not work. With v0.3.0 this works for `apps` only: there, list a package either in `packages` or in `extraApps`, otherwise both create the same command and evaluation stops.
+If an app is also in `apps`, `packages`, `cliApps` or `cliPackages`, the `extraApps` entry of the same name changes only what it sets. For packages, that is the package's `pname`, which can differ from the attribute: for `pkgs.pinta` it is `Pinta`. If an entry only looks like a listed app, the rebuild warns, or stops if it does not work. With v0.3.0 this works for `apps` only: there, list a package either in `packages` or in `extraApps`. Otherwise it gets two launchers, and evaluation stops if both create the same command.
 
 `exe` is always looked up in the `bin` directory of the package. With v0.4.0 that is the output called `bin` if the package has one, with v0.3.0 the default output. An absolute path does not work. For a program in another output, pass that output as the package: `dig = { package = pkgs.bind.dnsutils; exe = "dig"; };`.
 
