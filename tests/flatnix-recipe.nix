@@ -407,6 +407,25 @@ in
     && manifest.outPath == plain appWithMan.out.outPath
   );
 
+  # The build of all apps has to contain them too
+  flatnix-module-recipe-build-all = mkCheck "flatnix-module-recipe-build-all" (
+    let
+      c = nixos {
+        imports = [ recipeOn ];
+        programs.deferredApps = {
+          packages = [ appWithMan ];
+          # A folder can have the name of an app
+          paths.manapp = app;
+        };
+      };
+    in
+    lib.mapAttrs (_: toString) c.system.build.deferredApps.entries == {
+      "apps/manapp" = toString appWithMan.out;
+      "apps/manapp^man" = toString appWithMan.man;
+      "folders/manapp" = toString app;
+    }
+  );
+
   flatnix-module-recipe-refuses-names = mkCheck "flatnix-module-recipe-refuses-names" (
     lib.all
       (

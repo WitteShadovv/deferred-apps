@@ -571,7 +571,9 @@ let
         })
         (
           lib.filter (output: package.${output}.outPath != (lib.getBin package).outPath) (
-            launchers.${name}.deferredFlatnixRecipe.appOutputs or [ ]
+            lib.optionals (
+              launchers.${name} ? deferredFlatnixRecipe
+            ) launchers.${name}.deferredFlatnixRecipe.appOutputs
           )
         );
 
@@ -793,13 +795,12 @@ in
       description = ''
         List of nixpkgs package names to create deferred launchers for.
 
-        These applications appear in your desktop launcher immediately,
+        These applications appear in your desktop launcher after the rebuild,
         but only download when you first click them.
 
         Supports nested packages with dot notation:
         - `python313Packages.numpy`
         - `haskellPackages.pandoc`
-        - `nodePackages.typescript`
 
         Executable names are automatically detected from package metadata.
         For example, "obs-studio" correctly launches "obs", and "discord"
@@ -1153,7 +1154,6 @@ in
 
         Supports nested packages with dot notation:
         - `haskellPackages.pandoc`
-        - `nodePackages.typescript`
 
         Note: For unfree CLI tools, you must set `allowUnfree = true`.
       '';

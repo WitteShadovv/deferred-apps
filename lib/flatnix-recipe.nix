@@ -142,6 +142,8 @@ let
         allowSubstitutes = false;
         passthru = {
           inherit (recipe) appPaths;
+          # Names of the outputs in appPaths, for system.build.deferredApps
+          appOutputs = lib.attrNames outputPaths;
           # Where flatnix itself takes Nix from: never a path that a user can
           # write to, and never PATH
           nixBin = dirOf spec.profileDefaults.tools.nixStore;

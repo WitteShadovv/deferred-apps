@@ -1153,6 +1153,13 @@ in
         mkdir -p "$HOME/.nix-profile"
         ln -s "$profile" "$HOME/.nix-profile/share"
         XDG_DATA_DIRS="$PWD/empty" menu error not-searched "$HOME/.nix-profile/share"
+        # The same if the manifest is in the home directory, as with useUserPackages of
+        # Home Manager
+        mkdir -p "$HOME/.local/share/deferred-apps"
+        cp -rL "$profile/deferred-apps/apps.d" "$HOME/.local/share/deferred-apps/"
+        XDG_DATA_DIRS="$PWD/empty" menu error not-searched "$HOME/.nix-profile/share"
+        chmod -R u+w "$HOME/.local/share/deferred-apps"
+        rm -r "$HOME/.local/share/deferred-apps"
 
         # A copy of the user comes first
         for line in NoDisplay=true Hidden=true NoDisplay=1 Hidden=1 TryExec=/no/such/program "OnlyShowIn=KDE;" \
