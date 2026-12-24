@@ -386,6 +386,29 @@ in
     grep -q "cannot connect" stderr || fail "error of Nix is hidden"
   '';
 
+  # A question must not hide a part of itself with the name of a package
+  cli-question =
+    mkCliCheck "cli-question"
+      {
+        packages = [
+          pkgs.python3
+          pkgs.util-linux
+        ];
+      }
+      ''
+        cat > ask.py <<'EOF'
+        import importlib.machinery, sys, types
+        loader = importlib.machinery.SourceFileLoader("cli", sys.argv[1])
+        cli = types.ModuleType("cli")
+        sys.modules["cli"] = cli
+        loader.exec_module(cli)
+        cli.confirm("Replace tool\x1b]0;evil\x07\x1b[2K\r?", "no terminal")
+        EOF
+        echo n | script -qec "python3 -B ask.py ${cli}/bin/deferred-apps" /dev/null > stdout
+        grep -qF 'Replace tool\r? [y/N]' stdout || fail "no question"
+        ! grep -q $'\x1b' stdout || fail "escape sequences reach the terminal"
+      '';
+
   # keepFor: status says how long, and fetching an app counts like starting it
   cli-keep-for =
     mkCliCheck "cli-keep-for"

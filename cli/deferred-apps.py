@@ -1224,7 +1224,7 @@ def confirm(question, refusal):
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise CliError(refusal, EXIT_USAGE)
     try:
-        return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+        return input(f"{clean(question)} [y/N] ").strip().lower() in ("y", "yes")
     except EOFError:
         return False
 
