@@ -1,0 +1,186 @@
+# The video, shot by shot. edit.py makes it from the recording.
+#
+# caption     the line below the picture. {launchers} is the measured size, other
+#             names in braces are in [facts]
+# from, to    moments that record.py marked, plus or minus seconds
+# view, move  where the camera is: a name from [views]. A move starts "at" a
+#             moment and takes "take" seconds of the video (0.9 if not given)
+# clock       shows the real seconds since this mark, until "clock-stop"
+# stopped     the remark below the clock when it has stopped
+# speed       4 plays four times as fast, 1 is the real speed
+# note        a short remark on the right, yellow if it is about faster or cut time
+#
+# Between two shots is a straight cut.
+
+# 1. The list. Most of the typing plays faster.
+[[shot]]
+name = "list"
+caption = "NixOS: list the apps you want."
+from = "list+0.7"
+to = "typed-audacity+0.1"
+view = "editor-top"
+
+[[shot]]
+name = "list-fast"
+caption = "NixOS: list the apps you want."
+from = "typed-audacity+0.1"
+to = "typed-vlc"
+view = "editor-top"
+move = [{ at = "typed-audacity+0.1", to = "editor", take = 1.3 }]
+speed = 4
+note = "4x faster"
+
+[[shot]]
+name = "list-end"
+caption = "NixOS: list the apps you want."
+from = "typed-vlc"
+to = "saved+1.2"
+view = "editor"
+
+# 2. The rebuild and the menu.
+[[shot]]
+name = "rebuild"
+caption = "Rebuild your system."
+from = "rebuild-0.8"
+to = "rebuild+0.9"
+view = "command"
+
+[[shot]]
+name = "rebuilt"
+caption = "Rebuild your system."
+from = "rebuilt-0.5"
+to = "rebuilt+1.4"
+view = "terminal"
+note = "wait cut out"
+
+[[shot]]
+name = "menu"
+caption = "Now they are all in your menu."
+from = "menu+1.1"
+to = "menu-open+3.1"
+view = "all"
+move = [{ at = "menu-open+0.4", to = "menu" }]
+
+[[shot]]
+name = "status-before"
+caption = "No app downloaded yet."
+from = "status-before-done-1"
+to = "status-before-done+1.4"
+view = "terminal"
+
+[[shot]]
+name = "sizes"
+caption = "8 launchers: {launchers}. Installed normally: {normal}."
+from = "status-before-done+1.4"
+to = "status-before-done+5.9"
+view = "table"
+
+# 3. The first launch. The download plays faster, the clock shows real seconds.
+[[shot]]
+name = "open"
+caption = "Open one. Only now does it download."
+from = "open-first+1.2"
+to = "click-first+2.3"
+view = "all"
+move = [{ at = "click-first+0.7", to = "notification" }]
+clock = "click-first"
+
+[[shot]]
+name = "download"
+caption = "Open one. Only now does it download."
+from = "click-first+2.3"
+to = "window-first-0.4"
+view = "notification"
+move = [{ at = "window-first-2.4", to = "all" }]
+clock = "click-first"
+speed = 2
+note = "2x faster"
+
+[[shot]]
+name = "opens"
+caption = "Then it opens by itself."
+from = "window-first-0.4"
+to = "ready-first+1.5"
+view = "all"
+move = [{ at = "ready-first+0.7", to = "canvas" }]
+clock = "click-first"
+clock-stop = "ready-first"
+stopped = "first launch, 50 Mbit/s"
+
+# 4. The app is really there.
+[[shot]]
+name = "draw"
+caption = "Use it like any other app."
+from = "draw+0.7"
+to = "drawn+0.7"
+view = "canvas"
+
+# 5. Closed and opened again, without a cut.
+[[shot]]
+name = "open-again"
+caption = "The second time, there is nothing to download."
+from = "close+0.35"
+to = "ready-second+1.2"
+view = "all"
+clock = "click-second"
+clock-stop = "ready-second"
+stopped = "second launch"
+
+# 6. What is on the disk now.
+[[shot]]
+name = "status-after"
+caption = "Only Pinta was downloaded."
+from = "status-after-done+0.3"
+to = "status-after-done+2.6"
+view = "terminal"
+
+[[shot]]
+name = "size-after"
+caption = "Only {download}: most libraries were already there."
+from = "status-after-done+2.6"
+to = "status-after-done+6.2"
+view = "table-after"
+
+# 7. The end.
+[card]
+name = "Deferred Apps"
+line = "Downloads when you first open it. Not before."
+limits = [
+  "The first start needs internet.",
+  "After an update or a cleanup, it downloads again.",
+]
+address = "github.com/WitteShadovv/deferred-apps"
+version = "for NixOS and Home Manager, shown with v0.4.0"
+seconds = 6.5
+
+# Measured for the apps in the list. README.md says how.
+[facts]
+normal = "7.9 GB"
+download = "38.1 MiB"
+
+# Left, top and width of the picture, in pixels of the recording (2560x1216).
+[views]
+all = [0, 0, 2560]
+editor-top = [460, 0, 1640]
+editor = [460, 323, 1640]
+command = [350, 130, 1200]
+terminal = [350, 130, 1860]
+table = [390, 252, 1280]
+table-after = [390, 252, 1180]
+menu = [0, 221, 1924]
+notification = [1560, 741, 1000]
+canvas = [470, 288, 1470]
+
+# Pictures for the documentation: left, top, width and height.
+[still.launcher]
+at = "menu-open+3"
+area = [0, 0, 1700, 1216]
+
+[still.notification]
+at = "click-first+5"
+area = [1700, 840, 860, 296]
+
+[webp]
+width = 1280
+fps = 30
+quality = 80

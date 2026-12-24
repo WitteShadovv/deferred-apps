@@ -116,7 +116,7 @@ We started the three in turn, 500 to 620 times each, in three series. The table 
 
 The two versions were measured at different times, so the difference between them may be due to the load. The `apps` test used a local copy of nixpkgs as `flakeRef`, so it does not include looking up a flake over the network.
 
-The [demo recording](media/README.md#about-the-current-recording) is the only first launch with a real download that we have timed: 12 to 44 seconds for 40 MB in seven recordings, in a virtual machine.
+The [demo recordings](media/README.md#about-the-current-recording) are the only first launches with a real download that we have timed, for 40 MB in a virtual machine: 10.0 to 11.6 seconds in three recordings limited to 50 Mbit/s, and 12 to 44 seconds in seven earlier ones without a limit.
 
 ## flatnix recipe mode
 

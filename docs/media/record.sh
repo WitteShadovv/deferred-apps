@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Record the demo again: docs/media/record.sh [output directory]
+# Make the demo video again: docs/media/record.sh [output directory]
 # See docs/media/README.md.
 set -euo pipefail
 
@@ -15,13 +15,16 @@ fi
 if [ -n "${DEMO_DEFERRED_APPS:-}" ]; then
   args+=(--argstr deferredApps "$DEMO_DEFERRED_APPS")
 fi
-if [ -n "${DEMO_APP:-}" ]; then
-  args+=(--argstr app "$DEMO_APP")
-fi
 
-for attr in vm info tools; do
+for attr in vm info tools font; do
   nix-build "$here/vm.nix" -A "$attr" -o "$out/$attr" \
     --max-jobs "${DEMO_JOBS:-2}" --cores "${DEMO_JOBS:-2}" "${args[@]}"
 done
+export PATH="$out/tools/bin:$PATH" PYTHONDONTWRITEBYTECODE=1
 
-PATH="$out/tools/bin:$PATH" python3 "$here/record.py" "$out"
+if [ -z "${DEMO_EDIT_ONLY:-}" ]; then
+  for number in $(seq "${DEMO_TAKES:-3}"); do
+    python3 "$here/record.py" "$out" "$out/take-$number"
+  done
+fi
+python3 "$here/edit.py" "$out" "$out"/take-*
