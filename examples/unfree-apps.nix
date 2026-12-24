@@ -24,19 +24,16 @@
 
   programs.deferredApps = {
     enable = true;
-    iconTheme.enable = false;
     packages = with pkgs; [
       discord
       spotify
     ];
 
-    # Garbage collection keeps an app once you have opened it. In v0.3.0 this
-    # keeps the version you opened first, also after updates; v0.4.0 (not released
-    # yet) moves on to the new version. To release it, delete its link in
-    # ~/.local/share/deferred-apps/gcroots/.
+    # Garbage collection keeps an app once you have opened it. To release it, delete
+    # its link in ~/.local/share/deferred-apps/gcroots/.
     gcRoot = true;
 
-    # Needs v0.4.0: garbage collection also keeps the build recipes, about 20 MiB.
-    # keepDrv = true;
+    # Garbage collection also keeps the build recipes, about 20 MiB.
+    keepDrv = true;
   };
 }

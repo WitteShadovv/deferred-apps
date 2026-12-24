@@ -2,9 +2,7 @@
 
 The options live under `programs.deferredApps` and are the same in the NixOS and the Home Manager module. Some experimental ones are on their own pages: [`flatnix.*`](flatnix.md), and, only for NixOS, [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md) and [`paths` and `pathSettings.*`](deferred-folders.md) (v0.4.0).
 
-The latest release is v0.3.0. Options marked **v0.4.0** need the next release, which is not out yet; until then they are in the [development branch](../README.md#v030-and-v040). Those described as **experimental** can still change.
-
-With v0.3.0, also set `iconTheme.enable = false` unless you want [the full icon theme](#icons), which adds about 1 GB. The examples on this page leave it out, because it is the default in v0.4.0.
+The latest release is v0.4.0. Options marked **v0.4.0** do not exist in [v0.3.0](../README.md#v030-and-v040). Those described as **experimental** can still change.
 
 - [All options](#all-options)
 - [`packages` or `apps`](#packages-or-apps)
@@ -92,7 +90,7 @@ Use `packages` unless you have a reason not to.
 | Download notification | only when it downloads | only when it downloads or the lookup is slow; v0.3.0: every launch, unless `gcRoot` is on and the root exists |
 | Works with `keepDrv`, `updates` | yes | no |
 
-Either defer an app or install it normally, not both: the installed one is used. With v0.4.0, the rebuild warns about that, also if an option such as `programs.firefox.enable` installs it. The Home Manager module only looks at `home.packages`, not at what NixOS installs. Left out are `extraApps` entries that are a second app on purpose: with `flakeRef`, with `createTerminalCommand = false`, or with a `package` under another name.
+Either defer an app or install it normally, not both: the installed one is used. The rebuild warns about that, also if an option such as `programs.firefox.enable` installs it. The Home Manager module only looks at `home.packages`, not at what NixOS installs. Left out are `extraApps` entries that are a second app on purpose: with `flakeRef`, with `createTerminalCommand = false`, or with a `package` under another name.
 
 Basic use of `apps`:
 
@@ -123,7 +121,7 @@ programs.deferredApps = {
 };
 ```
 
-Without a network, v0.4.0 uses the version of the flake that Nix has cached. The automated tests only check this with a simulated Nix; we have not tried it on a real system.
+Without a network, it uses the version of the flake that Nix has cached. The automated tests only check this with a simulated Nix; we have not tried it on a real system.
 
 ## Per-app settings
 
@@ -273,18 +271,18 @@ Wrappers from `cliPackages` and `cliApps` do not need the theme.
 
 ## Notifications
 
-When a download starts, a notification says "Starting {app}..." and "Downloading application (first run only)...". `{app}` becomes the app's name. With v0.3.0 this is the name in your configuration, for example `obs-studio`. With v0.4.0 it is the name in the menu, `Obs Studio`, which you can change with [`desktopName`](#desktop-entries); terminal, logs and commands keep `obs-studio`. Also with v0.4.0:
+When a download starts, a notification says "Starting {app}..." and "Downloading application (first run only)...". `{app}` becomes the app's name. That is the name in the menu, such as `Obs Studio`, which you can change with [`desktopName`](#desktop-entries); terminal, logs and commands keep `obs-studio`. Then:
 
 - The same notification then shows the size and the progress, and says when the app is ready. After 30 seconds without progress it says that, too, or that Nix is building the app on your computer.
 - If a launch fails, a notification names the reason and the log file.
 - `showNotification = false` turns all notifications off, also those about failures.
 - `notificationDetail = "generic"` leaves out the name and icon of the app, for example because others can see your screen. Logs, the Nix store and network traffic still show it.
 
-With v0.3.0 there is only the first notification. With `apps` it appears on every launch, so its text is not accurate there.
+v0.3.0 only has the first notification, and for `apps` it appears on every launch.
 
 The modules always add `libnotify`, which provides `notify-send`. If the command is missing, the wrapper skips the notification.
 
-GNOME Shell shows no popup for notifications with low urgency, only an entry in the notification list. KDE Plasma shows a popup unless you turned that off for low-priority notifications. So the first notification of a download has normal urgency, like those about failures. The updates with the size and the progress have low urgency, and so has everything about a download that you start in a terminal. The notification of v0.3.0 has low urgency. We read this in the source of GNOME Shell 51.1 and Plasma and have not tested it on either desktop, also not if the popup stays on the screen when its text changes.
+GNOME Shell shows no popup for notifications with low urgency, only an entry in the notification list. KDE Plasma shows a popup unless you turned that off for low-priority notifications. So the first notification of a download has normal urgency, like those about failures. The updates with the size and the progress have low urgency, and so has everything about a download that you start in a terminal. We read this in the source of GNOME Shell 51.1 and Plasma and have not tested it on either desktop, also not if the popup stays on the screen when its text changes.
 
 ## Garbage collection
 
@@ -293,9 +291,9 @@ By default nothing protects a downloaded app from `nix-collect-garbage`. The nex
 With `gcRoot = true`, the first launch creates a link in `~/.local/share/deferred-apps/gcroots/` (or below `$XDG_DATA_HOME` if you set it) that protects the package. Two things to know:
 
 - **Nothing removes the links for you** when you remove an app from your configuration.
-- **With v0.3.0, `packages` do not update the link.** After an update it still points to the old version: the old version keeps using disk space, and the new one is not protected. The download notification for the new version is skipped too. v0.4.0 replaces the link at the next launch of the app.
+- **With v0.3.0, `packages` do not update the link.** After an update it still points to the old version: the old version keeps using disk space, and the new one is not protected. The download notification for the new version is skipped too. Since v0.4.0, the next launch of the app replaces the link.
 
-With v0.4.0, `deferred-apps clean --stale` removes the links that have no use any more; see [the command](cli.md#free-space). To clear all of them with any version:
+`deferred-apps clean --stale` removes the links that have no use any more; see [the command](cli.md#free-space). To clear all of them with any version:
 
 ```bash
 rm -rf ~/.local/share/deferred-apps/gcroots/
@@ -409,9 +407,9 @@ The notification has normal urgency. In GNOME it moves to the notification list 
 
 ## Terminal commands
 
-The command is the program's name in lower case: `obs-studio` gives `obs`. With v0.4.0, a name with capital letters also works as it is, such as `Telegram`. If two apps would create the same command, evaluation stops with an error that names them; set `createTerminalCommand = false` for one of them. If a package is also installed in the normal way, v0.4.0 lets that one win over its wrapper.
+The command is the program's name in lower case: `obs-studio` gives `obs`. A name with capital letters also works as it is, such as `Telegram`. If two apps would create the same command, evaluation stops with an error that names them; set `createTerminalCommand = false` for one of them. If a package is also installed in the normal way, that one wins over its wrapper.
 
-Each package gets one command. The name comes from the package's `meta.mainProgram`; if that is not set, the package name is used, which can be wrong. Nothing warns you during the rebuild, and the launch fails after the download. v0.4.0 then lists the programs that the package has; v0.3.0 only says "No such file or directory". `android-tools` is such a package: it contains `adb` and `fastboot`, but no program called `android-tools`. Name the programs you want instead of listing the package in `packages`:
+Each package gets one command. The name comes from the package's `meta.mainProgram`; if that is not set, the package name is used, which can be wrong. Nothing warns you during the rebuild, and the launch fails after the download. The error then lists the programs that the package has. `android-tools` is such a package: it contains `adb` and `fastboot`, but no program called `android-tools`. Name the programs you want instead of listing the package in `packages`:
 
 ```nix
 programs.deferredApps.extraApps = {
@@ -420,7 +418,7 @@ programs.deferredApps.extraApps = {
 };
 ```
 
-These also get launcher entries. With v0.4.0, `cliOnly = true` leaves those out.
+These also get launcher entries. `cliOnly = true` leaves those out.
 
 ## Use an app elsewhere in the configuration
 

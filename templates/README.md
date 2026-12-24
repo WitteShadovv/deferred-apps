@@ -1,8 +1,6 @@
 # Templates
 
-Starting points for `nix flake init`. They pin v0.3.0, the latest release.
-
-The templates themselves are newer than v0.3.0. Until v0.4.0 is [released](../README.md#v030-and-v040), the commands below use the development branch. After that, leave `/development` out.
+Starting points for `nix flake init`. They pin v0.4.0, the latest release.
 
 Each one defers Blender, OBS Studio and GIMP. Edit the list in `deferred-apps.nix` before you switch.
 
@@ -27,7 +25,7 @@ To keep them on, set `nix.settings.experimental-features = [ "nix-command" "flak
 In the directory of your configuration:
 
 ```bash
-nix flake init -t github:WitteShadovv/deferred-apps/development
+nix flake init -t github:WitteShadovv/deferred-apps
 ```
 
 This adds one file, `deferred-apps.nix`. Then change your `flake.nix` in three places:
@@ -35,7 +33,7 @@ This adds one file, `deferred-apps.nix`. Then change your `flake.nix` in three p
 ```nix
 # 1. In `inputs`:
 deferred-apps = {
-  url = "github:WitteShadovv/deferred-apps/v0.3.0";
+  url = "github:WitteShadovv/deferred-apps/v0.4.0";
   inputs.nixpkgs.follows = "nixpkgs";
 };
 
@@ -53,7 +51,7 @@ If you use Home Manager as a NixOS module, you can import both lines from 3 in `
 
 ```bash
 mkdir ~/nixos && cd ~/nixos
-nix flake init -t github:WitteShadovv/deferred-apps/development#nixos
+nix flake init -t github:WitteShadovv/deferred-apps#nixos
 cp /etc/nixos/configuration.nix /etc/nixos/hardware-configuration.nix .
 ```
 
@@ -73,7 +71,7 @@ The `configuration.nix` in the template is a placeholder: until you replace it, 
 
 ```bash
 mkdir ~/home && cd ~/home
-nix flake init -t github:WitteShadovv/deferred-apps/development#home-manager
+nix flake init -t github:WitteShadovv/deferred-apps#home-manager
 ```
 
 **On a stable release, change both inputs in `flake.nix` now**, for example to `github:NixOS/nixpkgs/nixos-26.11` and `github:nix-community/home-manager/release-26.11`. The template follows nixos-unstable and the matching Home Manager branch.
@@ -86,9 +84,9 @@ nix run github:nix-community/home-manager -- switch --flake .#myuser
 
 Outside NixOS, read the comment in `home.nix` about menu entries. We have not tested other distributions.
 
-## Options that need v0.4.0
+## A newer version
 
-The [options page](../docs/options.md) marks options that v0.3.0 does not have. To try them before the release, write `github:WitteShadovv/deferred-apps/development` in the `deferred-apps` input. That branch can change at any time; `flake.lock` keeps the revision you got.
+To update, change the version in the `deferred-apps` input and read the [release notes](../CHANGELOG.md). To try changes before a release, write `github:WitteShadovv/deferred-apps/development` there. That branch can change at any time; `flake.lock` keeps the revision you got.
 
 ## Undo
 

@@ -18,7 +18,7 @@
     ];
 
     # The launchers have their own icons. `true` would also install the
-    # whole Papirus icon theme, up to about 1 GB. It is the default in v0.3.0.
+    # whole Papirus icon theme, up to about 1 GB.
     iconTheme.enable = false;
   };
 }

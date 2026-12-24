@@ -1,8 +1,7 @@
 # The `deferred-apps` command
 
 An optional command that shows which deferred apps are downloaded, downloads them
-ahead of time, and helps to free space again. It needs v0.4.0, which is
-[not released yet](../README.md#v030-and-v040).
+ahead of time, and helps to free space again. It needs v0.4.0.
 
 ```console
 $ deferred-apps status
@@ -17,7 +16,7 @@ Together 36.3 MiB. Sizes include dependencies, which can be shared.
 package. Everything else is removed by the next garbage collection, unless something
 else on your system uses it.
 
-The experimental options of v0.4.0 add these states:
+The experimental options add these states:
 
 | State | Meaning |
 |-------|---------|
@@ -45,7 +44,7 @@ Set `programs.deferredApps.cli.enable = true`, in NixOS or Home Manager. To try 
 without changing your configuration:
 
 ```console
-$ nix run github:WitteShadovv/deferred-apps/development#deferred-apps -- status
+$ nix run github:WitteShadovv/deferred-apps#deferred-apps -- status
 ```
 
 ## Commands
@@ -100,7 +99,7 @@ you use Deferred Apps. It does not need the module, root or a configuration. The
 output looks like this, with made-up numbers:
 
 ```console
-$ nix run github:WitteShadovv/deferred-apps/development#savings
+$ nix run github:WitteShadovv/deferred-apps#savings
 NAME        WOULD FREE  ADVICE
 blender     1.1 GiB     defer if you rarely open it
 obs-studio  350.0 MiB   defer if you rarely open it

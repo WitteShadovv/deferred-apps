@@ -2,17 +2,17 @@
 
 What Deferred Apps does not do, and what can go wrong. This is a small project with one maintainer, for Linux on x86_64 and aarch64. CI checks evaluation and the generated files on both. Only on x86_64, it also downloads and launches small test programs in a virtual machine. No test launches a real desktop app.
 
-This page describes v0.4.0, which is [not released yet](../README.md#v030-and-v040), and says where v0.3.0 is different.
+This page describes v0.4.0 and names the most important [differences to v0.3.0](../README.md#v030-and-v040).
 
 ## First launch and network
 
-- **The first launch waits for the whole download.** Blender 5.3.1 is 994 MB on an empty store and about 710 MB next to [a GNOME- or KDE-like set of packages](measurements.md#apps). A [notification](options.md#notifications) shows the size and the progress. v0.3.0 shows no progress, nothing at all in a terminal, and on GNOME its notification should only be in the notification list, without a popup.
-- **A click can start a long build.** If your caches do not have the package, for example because Hydra has not built that revision, Nix builds it on your machine. A terminal shows the names of the builds. The notification on the desktop only mentions a build once nothing has moved for 30 seconds. With `confirmDownload = "ask"`, the question does. v0.3.0 shows the build in a terminal only.
-- **A download can stand still for minutes.** After 30 seconds without progress, the notification and the terminal say so. By default, Nix gives up after 5 minutes without data. Unpacking a very large package on a slow disk may look the same; we have not tested that. v0.3.0 does not say anything.
+- **The first launch waits for the whole download.** Blender 5.3.1 is 994 MB on an empty store and about 710 MB next to [a GNOME- or KDE-like set of packages](measurements.md#apps). A [notification](options.md#notifications) shows the size and the progress.
+- **A click can start a long build.** If your caches do not have the package, for example because Hydra has not built that revision, Nix builds it on your machine. A terminal shows the names of the builds. The notification on the desktop only mentions a build once nothing has moved for 30 seconds. With `confirmDownload = "ask"`, the question does.
+- **A download can stand still for minutes.** After 30 seconds without progress, the notification and the terminal say so. By default, Nix gives up after 5 minutes without data. Unpacking a very large package on a slow disk may look the same; we have not tested that.
 - **A second click starts the app twice.** It waits for the same download, then both copies start, unless the app itself prevents that.
 - **An app you have not opened yet does not start offline.** Neither does one whose package was updated or garbage collected since. If an app must work offline, install it normally, or [download it ahead of time](../README.md#faq) with `deferred-apps fetch`.
 - **Updates are downloaded when you open the app**, not during the rebuild. The experimental [`updates = "background"`](options.md#updates-in-the-background) (v0.4.0) starts the old version meanwhile and tells you so. That version may have known security holes.
-- **Problems appear later.** If a package no longer builds, or a vendor removed a file, the rebuild still succeeds and the first launch fails. On NixOS with v0.4.0, you can [build all apps at once](options.md#build-all-apps-at-once) to find out earlier.
+- **Problems appear later.** If a package no longer builds, or a vendor removed a file, the rebuild still succeeds and the first launch fails. On NixOS, you can [build all apps at once](options.md#build-all-apps-at-once) to find out earlier.
 
 ## Disk and evaluation
 
@@ -28,7 +28,7 @@ This page describes v0.4.0, which is [not released yet](../README.md#v030-and-v0
 - **File associations are often missing.** The wrapper only knows the file types of packages that define their desktop entry in nixpkgs. For all others, such as Blender, OBS Studio and GIMP, [list them yourself](options.md#desktop-entries). v0.3.0 has no file associations.
 - **Only a generated entry is installed.** The package's own desktop files with their translations, man pages, shell completions, D-Bus services, udev rules and systemd units are missing, also after the download. Right-click actions are only there if they are known without a download or you set them.
 - **The window may not match the entry.** The generated entry is named after the package unless you set [`desktopId`](options.md#desktop-entries). If the app identifies itself differently, a Wayland desktop may show its window with a generic icon or as a second dock item. OBS Studio is a candidate: the generated entry is `obs-studio.desktop`, while the app uses `com.obsproject.Studio`. We read this in the source and have not tested it. A launcher pin from a normal install of OBS Studio does not carry over.
-- **Default category.** Unless the category of the app is known, its entry lands under `Utility`, with v0.3.0 under the deprecated value `Application`. Set `extraApps.<name>.categories`.
+- **Default category.** Unless the category of the app is known, its entry lands under `Utility`. Set `extraApps.<name>.categories`.
 - **Not every app has an icon in Papirus**; see [Icons](options.md#icons).
 
 ## Security
@@ -58,7 +58,7 @@ This is also a way to do the slow part right after a rebuild. The result stays u
 
 ## When a launch fails
 
-**v0.4.0** says why. In a terminal, the reason and the messages of Nix are printed. If you started the app from the desktop, a notification shows the reason, and the messages are in `~/.local/state/deferred-apps/log/<name>.log`. The log holds the last download only. Its first line says in fixed words how that launch ended, or `started` if the app has started since.
+The launcher says why. In a terminal, the reason and the messages of Nix are printed. If you started the app from the desktop, a notification shows the reason, and the messages are in `~/.local/state/deferred-apps/log/<name>.log`. The log holds the last download only. Its first line says in fixed words how that launch ended, or `started` if the app has started since.
 
 | Message | What to do |
 |---|---|

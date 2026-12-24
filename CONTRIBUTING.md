@@ -168,7 +168,7 @@ A release candidate works the same way, with a version such as `0.4.0-rc.1`; it 
 - `scripts/check-templates.sh`: the version it writes into a test flake
 - `SUPPORT.md`, and the placeholders in `.github/ISSUE_TEMPLATE/`
 
-`nix flake init -t` reads the default branch. So for v0.4.0, the first release with templates, also remove `/development` from the commands in `README.md` and `templates/README.md`; both reach `main` in the same merge. After the tag is pushed, run `./scripts/check-templates.sh`: it fetches the new release like a user would. Before that, test the working tree:
+`nix flake init -t` reads the default branch, so the templates name the new release as soon as `main` has them: push the tag right after that merge. After the tag is pushed, run `./scripts/check-templates.sh`: it fetches the new release like a user would. Before that, test the working tree:
 
 ```bash
 ./scripts/check-templates.sh --override-input deferred-apps "path:$PWD"

@@ -2,7 +2,7 @@
 
 Measured on 2026-12-23 on x86_64-linux with nixpkgs revision `23bf3288d87fd6d46b0f2ef6e7050b770839f5d6`, a commit of 2026-12-16 and the head of `nixos-unstable` on the day we measured. MB is 10^6 bytes. Other revisions give other numbers.
 
-"v0.4.0" means the development branch on that day; that version is [not released yet](../README.md#v030-and-v040).
+"v0.4.0" means the development branch on that day, shortly before the release.
 
 ## Apps
 

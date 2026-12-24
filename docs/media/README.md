@@ -66,7 +66,7 @@ The rebuild itself also downloads something: icons and build tools. The video do
 
 ## About the current recording
 
-- Recorded on 2026-12-24 with the code that becomes v0.4.0 (not released yet) and the nixpkgs pinned in `flake.lock` (`23bf3288d87f`). The video has 1280x720 pixels and 30 frames per second, plays once and stops on the last frame.
+- Recorded on 2026-12-24 with code from shortly before the release of v0.4.0 and the nixpkgs pinned in `flake.lock` (`23bf3288d87f`). The video has 1280x720 pixels and 30 frames per second, plays once and stops on the last frame.
 - The first launch of Pinta 3.1.2 took 10.4 seconds from the click to the drawn window, the second one 2.0 seconds.
 - On Xfce the progress is text only. Other desktops may show a bar as well.
 

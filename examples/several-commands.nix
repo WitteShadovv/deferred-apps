@@ -13,20 +13,18 @@
 {
   programs.deferredApps = {
     enable = true;
-    iconTheme.enable = false;
 
     extraApps = {
       adb = {
         package = pkgs.android-tools;
         exe = "adb";
-        # Without this, both get a menu entry too, without an icon. Needs v0.4.0,
-        # which is not released yet.
-        # cliOnly = true;
+        # Without this, both get a menu entry too, without an icon.
+        cliOnly = true;
       };
       fastboot = {
         package = pkgs.android-tools;
         exe = "fastboot";
-        # cliOnly = true;
+        cliOnly = true;
       };
     };
   };
