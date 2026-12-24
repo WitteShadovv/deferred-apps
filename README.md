@@ -219,14 +219,15 @@ These examples pin the latest release. The import also downloads the nixpkgs rev
 
 let
   deferred-apps = import (fetchTarball {
-    url = "https://github.com/WitteShadovv/deferred-apps/archive/refs/tags/v0.3.0.tar.gz";
-    sha256 = "17afqfj95bbpy55vgs20m27p6x0irkyn74l1qka1yc7hwkzc3y3i";
+    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.4.0/deferred-apps-v0.4.0.tar.gz";
+    sha256 = "06wlf87wmylv84sj1f6zn82rmd8h4jhkw279x4nqjscsnkvmk8c5";
   });
 in {
   imports = [ deferred-apps.nixosModules.default ];
   programs.deferredApps = {
     enable = true;
     packages = with pkgs; [ blender obs-studio gimp ];
+    iconTheme.enable = false;
   };
 }
 ```
@@ -243,14 +244,15 @@ in {
 
 let
   deferred-apps = import (fetchTarball {
-    url = "https://github.com/WitteShadovv/deferred-apps/archive/refs/tags/v0.3.0.tar.gz";
-    sha256 = "17afqfj95bbpy55vgs20m27p6x0irkyn74l1qka1yc7hwkzc3y3i";
+    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.4.0/deferred-apps-v0.4.0.tar.gz";
+    sha256 = "06wlf87wmylv84sj1f6zn82rmd8h4jhkw279x4nqjscsnkvmk8c5";
   });
 in {
   imports = [ deferred-apps.homeManagerModules.default ];
   programs.deferredApps = {
     enable = true;
     packages = with pkgs; [ blender obs-studio gimp ];
+    iconTheme.enable = false;
   };
 }
 ```
