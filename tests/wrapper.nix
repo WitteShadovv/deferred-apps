@@ -2432,6 +2432,22 @@ in
     nothing_running
   '';
 
+  # The answer to a click may not swallow the message, which comes only once
+  wrapper-click-stall = mkClickCheck "wrapper-click-stall" { } ''
+    sed -i 's|^_deferred_STALL_AFTER=30|_deferred_STALL_AFTER=1|; s|^_deferred_ANSWER_TIME=10|_deferred_ANSWER_TIME=6|' wrapper
+    start_server
+    start_first
+    click_again
+    answered
+    grep -q "No progress" "$NOTIFICATIONS" && fail "this should test a click before the message"
+    eventually grep -q "No progress for 1 seconds" "$NOTIFICATIONS"
+    go
+    end_first
+    [ "$first_status" = 0 ] || fail "first click: $first_status"
+    [ "$(grep -c "No progress" stderr-first)" = 1 ] || fail "should say it once"
+    nothing_running
+  '';
+
   # Everything but a plain click on the menu entry waits, and then starts the app
   wrapper-click-waits = mkClickCheck "wrapper-click-waits" { } ''
     start_server

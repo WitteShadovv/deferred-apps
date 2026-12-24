@@ -578,6 +578,8 @@ show_stall() {
     text="$_deferred_PERCENT% done. $text"
   fi
   [ "$text" != "$_deferred_STALLED" ] || return 0
+  # Says it later, or nobody would see it
+  ! is_answering || return 0
   _deferred_STALLED="$text"
   say "$text"
   update_status "$text"
