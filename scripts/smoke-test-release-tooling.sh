@@ -64,6 +64,17 @@ prepare_and_check "$candidate"
 expect_note "$candidate" '- Smoke test: in the candidate.'
 git tag "$candidate"
 
+# The documentation must not call the final release unreleased
+printf '%s is not released yet.\n' "$version" > docs/smoke-test.md
+git add --all
+git commit --quiet --message 'old documentation'
+if ./scripts/prepare-release.sh --version "$version" > /dev/null 2>&1; then
+  fail 'a release was prepared that the documentation calls unreleased'
+fi
+[[ -z $(git status --porcelain) ]] || fail 'a refused preparation changed files'
+git rm --quiet docs/smoke-test.md
+git commit --quiet --message 'new documentation'
+
 # The final release needs no further change. Its notes hold those of the
 # candidate, also when it is prepared again later because of another change.
 prepare_and_check "$version"

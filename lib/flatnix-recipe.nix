@@ -218,7 +218,7 @@ let
             _deferred_ICON="@icon@"
             _deferred_LAUNCH="@launch@"
           ''
-          (builtins.readFile ../wrappers/flatnix.sh)
+          (import ./read-script.nix { inherit lib; } ../wrappers/flatnix.sh)
         ]
       );
     in

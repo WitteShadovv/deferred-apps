@@ -2174,6 +2174,7 @@ def config_block(apps):
     lines = [
         "programs.deferredApps = {",
         "  enable = true;",
+        "  iconTheme.enable = false; # v0.3.0 would install about 1 GB of icons",
         "  packages = with pkgs; [",
     ]
     names = {}

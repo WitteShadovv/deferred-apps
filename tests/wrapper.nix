@@ -507,6 +507,35 @@ in
   # SCRIPT STRUCTURE
   # ===========================================================================
 
+  # Launchers have the same code as ../wrappers, only without the comments
+  wrapper-comments =
+    let
+      read = import ../lib/read-script.nix { inherit lib; };
+      short = name: pkgs.writeText name (read (../wrappers + "/${name}"));
+    in
+    pkgs.runCommand "check-wrapper-comments" { } ''
+      ${lib.concatMapStrings
+        (name: ''
+          "$BASH" --pretty-print ${../wrappers + "/${name}"} > full
+          "$BASH" --pretty-print ${short name} > short
+          [ -s full ] && diff -B full short || { echo "FAIL: ${name} has other code"; exit 1; }
+          if grep -v "# shellcheck " ${short name} | grep "^[[:space:]]*#"; then
+            echo "FAIL: ${name} has comments"; exit 1
+          fi
+        '')
+        [
+          "prelude.sh"
+          "common.sh"
+          "open.sh"
+          "update.sh"
+          "package.sh"
+          "pname.sh"
+          "flatnix.sh"
+        ]
+      }
+      touch $out
+    '';
+
   wrapper-shebang-package = mkShebangCheck "wrapper-shebang-package" (packageApp { });
   wrapper-shebang-pname = mkShebangCheck "wrapper-shebang-pname" (pnameApp { });
 

@@ -61,6 +61,16 @@
 let
   inherit (pkgs) runCommand writeText makeDesktopItem;
 
+  # Read once, not for every app
+  scripts = lib.genAttrs [
+    "prelude"
+    "common"
+    "open"
+    "update"
+    "package"
+    "pname"
+  ] (name: import ./lib/read-script.nix { inherit lib; } (./wrappers + "/${name}.sh"));
+
   # ===========================================================================
   # Input Validation
   # ===========================================================================
@@ -907,17 +917,18 @@ let
         lib.concatStringsSep "\n" (
           [
             "#!/bin/sh"
-            (builtins.readFile ./wrappers/prelude.sh)
+            "# With comments: https://github.com/WitteShadovv/deferred-apps/tree/main/wrappers"
+            scripts.prelude
             (lib.concatLines (
               lib.mapAttrsToList (name: toShellAssignment "_deferred_${name}") wrapperConfig
               ++ [ ''_deferred_ICON="@icon@"'' ]
             ))
-            (builtins.readFile ./wrappers/common.sh)
+            scripts.common
           ]
-          ++ lib.optional asksToOpen (builtins.readFile ./wrappers/open.sh)
-          ++ lib.optional updatesInBackground (builtins.readFile ./wrappers/update.sh)
+          ++ lib.optional asksToOpen scripts.open
+          ++ lib.optional updatesInBackground scripts.update
           ++ [
-            (builtins.readFile (if hasPackage then ./wrappers/package.sh else ./wrappers/pname.sh))
+            (if hasPackage then scripts.package else scripts.pname)
           ]
         )
       );
