@@ -155,12 +155,12 @@ in
       default = { };
       example = lib.literalExpression "{ texlive = pkgs.texliveFull; }";
       description = ''
-        Experimental. Folders that show the content of a package and download it
-        when a program first opens something in them. The attribute name is the
-        name of the folder in {option}`programs.deferredApps.pathSettings.parent`.
+        Folders that show the content of a package and download it when a program
+        first opens something in them. The attribute name is the name of the
+        folder in {option}`programs.deferredApps.pathSettings.parent`.
 
-        The reading program waits for the whole download without any message, and
-        gets an error if the download fails.
+        The program waits for the download without a message. If the download
+        fails, it gets an error.
       '';
     };
 
@@ -176,7 +176,7 @@ in
         default = 4 * 60 * 60;
         description = ''
           Seconds after which a download is given up and the waiting programs get
-          an error. The next attempt keeps the store paths that were complete.
+          an error. The next attempt keeps what was already downloaded.
         '';
       };
 
@@ -184,9 +184,8 @@ in
         type = lib.types.ints.unsigned;
         default = 60 * 60;
         description = ''
-          Seconds without any use after which a folder is unmounted. Garbage
-          collection can delete its content from then on, unless `gcRoot` is set,
-          and an updated package takes its place. `0` never unmounts.
+          Seconds without use after which a folder is unmounted. Garbage collection
+          can then delete its content unless `gcRoot` is set. `0` never unmounts.
         '';
       };
 
@@ -194,10 +193,7 @@ in
         type = lib.types.bool;
         default = cfg.gcRoot;
         defaultText = lib.literalExpression "config.programs.deferredApps.gcRoot";
-        description = ''
-          Whether to protect downloaded folders from garbage collection also while
-          they are not in use.
-        '';
+        description = "Whether to protect unused folders from garbage collection.";
       };
 
       keepDrv = lib.mkOption {
@@ -205,9 +201,9 @@ in
         default = cfg.keepDrv;
         defaultText = lib.literalExpression "config.programs.deferredApps.keepDrv";
         description = ''
-          Whether to keep what is needed to build the packages, and build a package
-          that no binary cache delivers. Unfree packages need this, so `"unfree"` does
-          it for them only.
+          Keep the build recipes of all packages (`true`), of none (`false`) or only
+          of unfree ones (`"unfree"`). A package that no binary cache has can then
+          be built when the folder is first read.
         '';
       };
     };

@@ -1,33 +1,19 @@
 # SELinux and restricted access to the Nix daemon
 
-**Experimental.** The service is tested in virtual machines only, and its options can still change.
+The Nix daemon downloads deferred apps for the user who starts them. Some users may not talk to it:
 
-Deferred apps are downloaded by the Nix daemon, on behalf of the user who starts
-them. Two kinds of users may not talk to it:
+- logins confined by SELinux with [nixos-selinux](https://github.com/WitteShadovv/nixos-selinux) (`user_u`, `staff_u`), unless `security.selinux.nixForConfinedLogins` is on
+- users that `nix.settings.allowed-users` leaves out
 
-- logins confined by SELinux with
-  [nixos-selinux](https://github.com/WitteShadovv/nixos-selinux) (`user_u`,
-  `staff_u`), unless `security.selinux.nixForConfinedLogins` is on;
-- users that `nix.settings.allowed-users` leaves out.
-
-They see the launchers, can start apps that are already in the store, but cannot
-download anything. Unconfined logins on an SELinux host are not affected.
+They see the launchers and can start apps that are already in the store. They cannot download anything.
 
 ## What to do
 
-1. **Install the apps normally** that these users need, with
-   `environment.systemPackages`. They work offline, need no extra service, and on
-   nixos-selinux get the labels of installed software.
-2. **The fetch service** described below, if the download has to be deferred.
-3. `security.selinux.nixForConfinedLogins = true` gives the users the daemon.
-   This undoes much of their confinement: builds run outside of it.
+1. Install the apps these users need with `environment.systemPackages`. This is the simplest way and works offline.
+2. Use the fetch service below if the download has to be deferred.
+3. `security.selinux.nixForConfinedLogins = true` gives confined users the daemon. This undoes much of their confinement, because builds run outside of it.
 
-On nixos-selinux, the rebuild warns if confined logins have deferred apps that
-they cannot download. The fetch service counts as a remedy for `user_u` and
-`staff_u` only: its policy does not let other confined logins, such as `guest_u`,
-connect. If these users do not need the apps, silence it with
-`programs.deferredApps.silenceConfinedLoginWarning = true`. The warning exists in
-the NixOS module only, not in the Home Manager one.
+On nixos-selinux, the NixOS module warns at the rebuild if confined logins have deferred apps that they cannot download. The fetch service only solves this for `user_u` and `staff_u`, since other confined logins such as `guest_u` may not connect to it. To silence the warning set `programs.deferredApps.silenceConfinedLoginWarning = true`.
 
 ## The fetch service
 
@@ -40,108 +26,48 @@ programs.deferredApps = {
 };
 ```
 
-A user can then run `deferred-apps-fetch gimp`, and start the app. The name is the
-launcher's: the `pname` of the package, or the key in `extraApps`.
+A user runs `deferred-apps-fetch gimp` and can then start the app. The name is the `pname` of the package or the key in `extraApps`.
 
-Only the download of an app on the list can be requested, by name. The list is
-what the configuration has in package mode: `packages`, `cliPackages`, and
-entries of `extraApps` with `package`. Not covered:
+Users can only request apps from `packages`, `cliPackages` and entries of `extraApps` with `package`. The service does not cover:
 
-- `apps` and `cliApps`, whose store path is only known after evaluating a flake;
-- packages that no configured binary cache has, such as most unfree ones. The
-  service never builds. Install them normally.
+- `apps` and `cliApps`
+- packages that no configured binary cache has, such as most unfree ones, because the service never builds
+- [flatnix's recipe mode](flatnix.md), which needs the Nix daemon at every launch
 
-It does not help with [flatnix's recipe mode](flatnix.md) either: that mode asks the
-Nix daemon at every launch, so these users cannot start such apps. The rebuild does not warn about this.
+The [`deferred-apps` command](cli.md) needs the Nix daemon too, so these users can only use `deferred-apps-fetch`.
 
-The optional [`deferred-apps` command](cli.md) needs the Nix daemon too and does not
-know this service. These users can only use `deferred-apps-fetch`.
+With `gcRoot = true`, the service keeps the app with a root in `/var/lib/deferred-apps-fetch/gcroots`. A switch removes the root if the app was updated, removed from the list or no longer has `gcRoot`. Delete `/var/lib/deferred-apps-fetch` after you turn the service off. [`keepFor`](options.md#keep-apps-as-long-as-you-use-them) has no effect here, and the rebuild warns about it.
 
-With `gcRoot = true` (global or per app), the service keeps the app with a
-system-wide root in `/var/lib/deferred-apps-fetch/gcroots`. The root goes away at
-the next switch when the app is removed from the list, updated, or no longer has
-`gcRoot`, also if a download of it is still running then. After disabling the service, delete `/var/lib/deferred-apps-fetch` to let
-these apps be collected.
-[`keepFor`](options.md#keep-apps-as-long-as-you-use-them) (v0.4.0) has no effect here:
-the service does not know when an app is started. The rebuild warns about it.
+### How it works
 
-### How it works, and why there is no polkit rule
+systemd listens on `/run/deferred-apps/fetch.sock` and starts one instance of the service for each connection. The service reads one line and compares it with the names in the registry, a file in the Nix store. If a name matches, it asks the Nix daemon for the store path from the registry.
 
-systemd listens on `/run/deferred-apps/fetch.sock` and starts one instance of a
-service for each connection. The service reads one line, compares it with the
-names in the registry (a file in the Nix store), and asks the Nix daemon for the
-store path recorded there. The user's text is never used as anything but one side
-of that comparison until it has matched.
-
-The obvious alternative is a template unit, `deferred-fetch@NAME.service`, and a
-polkit rule that lets users start it. That is dangerous: polkit asks the same
-question for *transient* units. As long as the template is on disk, systemd
-refuses to create a transient unit with its name. If the template is missing
-while the rule is still in effect, any user can run
-
-```
-systemd-run --unit=deferred-fetch@x.service COMMAND
-```
-
-and `COMMAND` runs as root. This was confirmed in a VM. The two files can come
-apart through a mistake in the configuration, or possibly for a moment during a
-switch that disables the feature. With a socket there is no rule to be left over:
-users never get any right over units, and if a part is missing, the connection
-fails.
-
-Other properties:
-
-- It runs as the unprivileged user `deferred-apps-fetch`, without capabilities,
-  without network access, and with a read-only file system except for its state
-  directory. That user is added to those who may connect to the Nix daemon, but is
-  not a trusted user, so the daemon still checks signatures.
-- The daemon does the download, so its proxy settings, substituters and SELinux
-  domain apply.
-- Tools have fixed store paths. Names are limited to 128 letters, digits and
-  `._+-`.
-- A switch applies a changed list, group or limit at once. Downloads that are
-  already running continue, unless the service is disabled.
-- Requests for the same app wait for each other. A download that exceeds
-  `systemFetch.timeout` (one hour) is stopped. At most 16 requests are open at a
-  time, 4 for each user (`maxRequests`, `maxRequestsPerUser`), and a request that
-  names no app within 10 seconds is dropped. The lock files are out of reach for
-  other users, who could otherwise block an app by holding its lock.
-- Nix's messages go to the journal
-  (`journalctl -u 'deferred-apps-fetch@*'`), not to the user.
+- It runs as the unprivileged user `deferred-apps-fetch`. It has no capabilities and no network access, and it can only write to its state directory.
+- This user may connect to the Nix daemon but is not a trusted user. The daemon still checks signatures.
+- The daemon does the download with its own proxy settings, substituters and SELinux domain.
+- Users get no rights over systemd units. A polkit rule for a template unit would let them run any command as root with `systemd-run` whenever the unit file is missing.
+- A download stops after `systemFetch.timeout`, one hour by default. At most 16 requests can be open and 4 for each user (`maxRequests`, `maxRequestsPerUser`).
+- A switch applies a changed list, group or limit at once. Running downloads continue unless you turn the service off.
+- Nix's messages go to the journal: `journalctl -u 'deferred-apps-fetch@*'`.
 
 ### What it does not protect against
 
-- Users can fill the disk and use bandwidth, within the listed apps and their
-  dependencies.
-- Someone who may use the service can find out whether an app is on the list. The
-  registry is in the world-readable Nix store anyway.
-- Several users together can occupy all places for a while. Others then have to
-  try again.
-- It does not confine or sandbox the app. It runs with the rights of the user who
-  starts it.
+- Users can fill the disk and use bandwidth with the listed apps and their dependencies.
+- Every user can find out which apps are on the list, because the registry is in the Nix store.
+- Several users together can use up all requests for a while.
+- The app is not sandboxed. It runs with the rights of the user who starts it.
 
 ### On nixos-selinux
 
-Confined logins may not connect to the socket of an ordinary, unconfined service.
-With `systemFetch` enabled, the module therefore adds a few rules to the policy
-(through `security.selinux.policy.extraRules`): a domain for the service,
-`deferred_apps_fetch_t`, a type for its socket, and permission for `user_t` and
-`staff_t` domains to connect to it. The domain itself is unconfined, like that of
-the Nix daemon; what limits the service are the systemd settings above. The
-policy is only written for the default flavor, `fedora`.
+Confined logins may not connect to the socket of an unconfined service. With `systemFetch` on, the module adds rules to the policy through `security.selinux.policy.extraRules`. They define the domain `deferred_apps_fetch_t` and a type for its socket, and let `user_t` and `staff_t` domains connect. The domain itself is unconfined, like that of the Nix daemon. The systemd settings above limit the service. The policy is only written for the default flavor `fedora`.
 
-Downloaded apps keep the label the daemon gives new store paths, `nix_store_t`.
-Confined users may execute it unless the boolean `user_exec_content` (or
-`staff_exec_content`) is off. deferred-apps does not change labels, because that
-would let confined system services execute the app too. On a host with the
-boolean off, install the apps normally.
+Downloaded apps keep the label `nix_store_t`. Confined users may execute it unless the boolean `user_exec_content` or `staff_exec_content` is off. Install the apps normally on such a host.
 
 ## Tests
 
-```
+```bash
 nix build .#vmTests.system-fetch -L     # plain NixOS, restrictive allowed-users
 nix build ./tests/selinux -L            # nixos-selinux in enforcing mode
 ```
 
-The second one is a flake of its own, so that nixos-selinux does not become an
-input of deferred-apps. It is run by hand.
+The second one is a flake of its own and is run by hand.

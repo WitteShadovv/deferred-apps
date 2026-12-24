@@ -7,7 +7,7 @@ body:
     id: problem
     attributes:
       label: What are you trying to do, and what gets in the way?
-      description: The situation matters more than the solution. There may already be a way.
+      description: Describe the situation. There may already be a way.
     validations:
       required: true
   - type: textarea
@@ -21,11 +21,11 @@ body:
     id: today
     attributes:
       label: How do you work around it today?
-      description: Another tool that solves this is worth a link.
+      description: If another tool solves this, please add a link.
   - type: checkboxes
     id: help
     attributes:
       label: Would you like to work on it?
-      description: Not expected. If yes, please wait for an answer here before you write a lot of code.
+      description: Please wait for an answer here before you write a lot of code.
       options:
         - label: I would like to try it myself
