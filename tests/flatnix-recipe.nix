@@ -159,28 +159,35 @@ let
 
   # NIX_BIN, RECIPE and the store of the script are rewritten to directories of
   # the test, everything else is what gets installed
-  runtimeLauncher = recipes.useRecipe {
-    name = "guiapp";
-    package = app;
-    options = {
-      gcRoot = true;
-      showNotification = false;
-    };
-    recipe = {
-      outPath = "/@test@/recipe";
-      appPaths = [ "/@test@/store/app" ];
-      nixBin = "/@test@/nix";
-    };
-    launcher =
-      (import ../package.nix {
-        inherit pkgs lib;
-        iconThemePackage = pkgs.emptyDirectory;
-      }).mkDeferredApp
-        { package = app; };
-  };
+  mkRuntimeLauncher =
+    args:
+    recipes.useRecipe (
+      {
+        name = "guiapp";
+        package = app;
+        options = {
+          gcRoot = true;
+          showNotification = false;
+        };
+        recipe = {
+          outPath = "/@test@/recipe";
+          appPaths = [ "/@test@/store/app" ];
+          nixBin = "/@test@/nix";
+        };
+        launcher =
+          (import ../package.nix {
+            inherit pkgs lib;
+            iconThemePackage = pkgs.emptyDirectory;
+          }).mkDeferredApp
+            { package = args.package or app; };
+      }
+      // args
+    );
+  runtimeLauncher = mkRuntimeLauncher { };
 
-  mkRuntimeCheck =
-    name: script:
+  mkRuntimeCheck = mkLauncherCheck runtimeLauncher;
+  mkLauncherCheck =
+    runtimeLauncher: name: script:
     pkgs.runCommand "check-${name}" { nativeBuildInputs = [ pkgs.python3 ]; } ''
       export HOME="$PWD/home" CALLS="$PWD/calls" T="$PWD"
       ROOTS="$HOME/.local/share/deferred-apps/gcroots"
@@ -260,6 +267,126 @@ let
 
       ${script}
       touch "$out"
+    '';
+
+  # ===========================================================================
+  # flatnix.ask
+  # ===========================================================================
+
+  askingApp = mkApp "guiapp" {
+    desktopItem = pkgs.makeDesktopItem {
+      name = "guiapp";
+      desktopName = "Gui & App";
+      exec = ''guiapp --name "a b" %F'';
+    };
+    outputs = [
+      "out"
+      "man"
+    ];
+  };
+  # What the launcher contains, before the tests replace the paths
+  askingLauncher =
+    options:
+    mkRuntimeLauncher {
+      ask = true;
+      package = askingApp;
+      inherit options;
+      recipe = {
+        outPath = "/@test@/recipe";
+        appPaths = map builtins.unsafeDiscardStringContext [
+          "${askingApp.man}"
+          "${askingApp}"
+        ];
+        nixBin = "/@test@/nix";
+      };
+    };
+  notificationServer = lib.getExe (pkgs.python3.withPackages (python: [ python.dbus-next ]));
+
+  # The real notify-send, and a stand-in for the notification server on a D-Bus of its own
+  mkAskCheck =
+    name: options: script:
+    mkLauncherCheck (askingLauncher options) name ''
+      export NOTIFICATIONS="$PWD/notifications" XDG_RUNTIME_DIR="$PWD/run"
+      ANSWERS="$HOME/.local/state/deferred-apps/sandbox" ANSWER="$HOME/.local/state/deferred-apps/sandbox/guiapp"
+      mkdir -m 700 run
+      # Starts without a sandbox
+      cat > program <<'FAKE'
+      #!${pkgs.runtimeShell} -p
+      printf -v args '<%s>' "$@"; printf 'DIRECT%s\n' "$args"
+      ${pkgs.coreutils}/bin/env > "$T/seen"
+      children=""
+      read -r children < "/proc/$$/task/$$/children" || true
+      printf '%s' "$children" > "$T/children"
+      FAKE
+      chmod +x program
+      sed -i -e "s|^declare -a _deferred_APP_PATHS=.*|_deferred_APP_PATHS=('$PWD/store/app')|" \
+        -e "s|^_deferred_PROGRAM=.*|_deferred_PROGRAM='$PWD/program'|" launcher launcher-desktop
+
+      eventually() {
+        for ((try = 0; try < 400; try++)); do
+          "$@" && return
+          sleep 0.05
+        done
+        cat server-errors "$NOTIFICATIONS" 2>/dev/null || true
+        fail "waited too long for: $*"
+      }
+      # Usage: start_server [<variable>=<value>...]
+      start_server() {
+        : > "$NOTIFICATIONS"
+        DBUS_SESSION_BUS_ADDRESS=$(${pkgs.dbus}/bin/dbus-daemon \
+          --config-file=${pkgs.dbus}/share/dbus-1/session.conf --fork --print-address)
+        export DBUS_SESSION_BUS_ADDRESS
+        env "$@" ${notificationServer} ${./notification-server.py} 2> server-errors &
+        server=$!
+        eventually grep -qx ready "$NOTIFICATIONS"
+      }
+      # Usage: user Click|Dismiss <id> [<action>]
+      user() {
+        ${pkgs.dbus}/bin/dbus-send --session --print-reply --dest=org.freedesktop.Notifications \
+          /org/freedesktop/Notifications "org.freedesktop.Notifications.$1" \
+          "uint32:$2" ''${3:+string:"$3"} > /dev/null
+      }
+      # Start in the background, as from the desktop
+      click() {
+        : > out
+        "$@" > out 2> err < /dev/null &
+        launcher=$!
+      }
+      questions() { grep -c "actions=on-" "$NOTIFICATIONS" || true; }
+      has_questions() { [ "$(questions)" = "$1" ]; }
+      # Wait for question number $1. Results: its ID and the names of the buttons
+      question() {
+        eventually has_questions "$1"
+        line=$(grep "actions=on-" "$NOTIFICATIONS" | tail -n 1)
+        id=$(sed 's/^notify \([0-9]*\) .*/\1/' <<< "$line")
+        on=$(sed 's/.*actions=\([^,]*\),.*/\1/' <<< "$line")
+        off=$(sed 's/.*,\(off-[^,]*\),.*/\1/' <<< "$line")
+      }
+      # started <output of the launcher>
+      started() {
+        local status=0
+        wait "$launcher" || status=$?
+        [ "$status" = 0 ] || fail "exit status $status"
+        [ "$(cat out)" = "$1" ] || fail "wanted $1"
+      }
+      not_started() {
+        local status=0
+        wait "$launcher" || status=$?
+        [ "$status" = 1 ] || fail "exit status $status"
+        [ ! -s out ] || fail "something was started"
+      }
+      nothing_stored() {
+        [ -z "$(find "$ANSWERS" -mindepth 1 2>/dev/null)" ] || fail "stored: $(find "$ANSWERS" -mindepth 1 -ls)"
+      }
+      no_notify_send() { ! grep -qz notify-send /proc/[0-9]*/cmdline 2>/dev/null; }
+      quick() { sed -i "s/^_deferred_QUESTION_TIMEOUT=.*/_deferred_QUESTION_TIMEOUT=2/" launcher launcher-desktop; }
+      # Usage: terminal <input> <launcher> <arguments>...  The output of all is in `out`
+      terminal() {
+        status=0
+        printf '%s' "$1" | TERM=xterm timeout 60 ${pkgs.util-linux}/bin/script -qec "''${*:2}" /dev/null > out 2> err || status=$?
+      }
+
+      ${script}
     '';
 in
 {
@@ -837,5 +964,461 @@ in
     FAKE_UNCACHED=1 expect 'SANDBOXED<x>' ./launcher x
     grep -q "nix-store -r $T/app.drv" calls || fail "did not test a build"
     ! grep "user settings reach" calls || fail "the user's Nix settings were used"
+  '';
+
+  # ===========================================================================
+  # LAUNCHER WITH flatnix.ask
+  # ===========================================================================
+
+  flatnix-ask-structure =
+    let
+      plain = builtins.unsafeDiscardStringContext;
+    in
+    pkgs.runCommand "check-flatnix-ask-structure" { nativeBuildInputs = [ pkgs.shellcheck-minimal ]; }
+      ''
+        cd ${askingLauncher { }}
+        # The words of EXEC_WORDS can start with "="
+        shellcheck -e SC2016,SC2191 libexec/*
+        for launch in "" -desktop; do
+          # Without the option, no code leads out of the sandbox
+          if grep -e PROGRAM -e ANSWER -e "^start_" ${runtimeLauncher}/libexec/deferred-guiapp$launch; then exit 1; fi
+          [ "$(tail -n 1 ${runtimeLauncher}/libexec/deferred-guiapp$launch)" = 'main "$@"' ]
+          # What starts without it comes from the configuration, and is assigned once
+          grep -qxF "_deferred_PROGRAM=${plain "${askingApp}"}/bin/guiapp" libexec/deferred-guiapp$launch
+          [ "$(grep -c "_deferred_PROGRAM=" libexec/deferred-guiapp$launch)" = 1 ]
+          grep -qxF "_deferred_EXEC_WORDS=(=--name '=a b' F)" libexec/deferred-guiapp$launch
+        done
+        grep -q '"sandboxQuestion":true' share/deferred-apps/apps.d/guiapp.json
+        if grep -r sandboxQuestion ${runtimeLauncher}/share; then exit 1; fi
+        touch $out
+      '';
+
+  # The question is there, but neither the app nor flatnix is in the closure
+  flatnix-ask-closure = mkClosureCheck "flatnix-ask-closure" (askingLauncher { }) {
+    forbiddenPatterns = [
+      "/[0-9a-z]+-guiapp-1[.]0"
+      "[.]drv$"
+      "python"
+    ];
+    requiredPatterns = [ "util-linux" ];
+  };
+
+  flatnix-ask-sandbox = mkAskCheck "flatnix-ask-sandbox" { showNotification = true; } ''
+    start_server
+    click ./launcher 'a  b'
+    question 1
+    grep -q "urgency=1 timeout=0 transient=False actions=$on,In a sandbox,$off,Without a sandbox How should Gui & App run? | " \
+      "$NOTIFICATIONS" || fail "wrong question: $line"
+    ! grep -e " -r " -e nix-build calls || fail "downloaded before the answer"
+    nothing_stored
+    user Click "$id" "$on"
+    started 'SANDBOXED<a  b>'
+    [ "$(cat "$ANSWER")" = on ] || fail "not stored"
+    [ "$(stat -c %a "$ANSWER" "$ANSWERS")" = $'600\n700' ] || fail "others can read or change it"
+    [ "$(ls -A "$ANSWERS")" = guiapp ] || fail "left something behind"
+    eventually no_notify_send
+
+    # From now on without a question
+    : > calls
+    expect 'SANDBOXED<x>' ./launcher x
+    expect 'SANDBOXED<--file-forwarding><--><app><@@u><x><@@>' ./launcher-desktop x
+    [ "$(questions)" = 1 ] || fail "asked again"
+
+    # If the sandbox does not work, nothing starts
+    FAKE_REFUSED=1 refuse "no working flatnix sandbox" ./launcher
+    rm "$ANSWER"
+    export FAKE_REFUSED=1
+    click ./launcher
+    question 2
+    user Click "$id" "$on"
+    not_started
+    grep -q "no working flatnix sandbox" err || fail "wrong message"
+    [ ! -e seen ] || fail "started without a sandbox"
+  '';
+
+  flatnix-ask-no-sandbox = mkAskCheck "flatnix-ask-no-sandbox" { showNotification = true; } ''
+    start_server
+    click ./launcher 'a  b' ""
+    question 1
+    user Click "$id" "$off"
+    started 'DIRECT<a  b><>'
+    [ "$(cat "$ANSWER")" = off ] || fail "not stored"
+    [ "$(stat -c %a "$ANSWER")" = 600 ] || fail "others can read or change it"
+    grep -q "nix-store -r $T/store/app" calls || fail "no download"
+    ! grep nix-build calls || fail "built a sandbox for nothing"
+    grep -q "Starting Gui & App... | Downloading" "$NOTIFICATIONS" || fail "nobody hears about the download"
+
+    # Later: no question, no download
+    : > calls
+    FAKE_OFFLINE=1 expect 'DIRECT<x>' ./launcher x
+    [ "$(questions)" = 1 ] || fail "asked again"
+    ! grep -e " -r " calls || fail "downloaded again"
+
+    # Neither does notify-send stay behind as a child of the app
+    rm "$ANSWER"
+    click ./launcher x
+    question 2
+    user Click "$id" "$off"
+    started 'DIRECT<x>'
+    [ ! -s children ] || fail "the app has a child of the launcher"
+
+    # The app has the environment of the user, and nothing of the launcher
+    PATH="$T/evil:$PATH" NIX_CONFIG=mine name=mine key=mine fd=mine number=mine BASH_ENV="$T/none" ./launcher > out 2> err
+    for variable in "PATH=$T/evil:$PATH" NIX_CONFIG=mine name=mine key=mine fd=mine number=mine; do
+      grep -qxF "$variable" seen || fail "changed $variable"
+    done
+    ! grep -e _deferred_ -e NIX_USER_CONF_FILES seen || fail "passed on a variable of the launcher"
+
+    # Failures start nothing
+    rm store/app
+    DEFERRED_APPS_OFFLINE=1 refuse "downloads are turned off" ./launcher
+    FAKE_OFFLINE=1 refuse "Could not download guiapp" ./launcher
+    expect 'DIRECT<>' ./launcher
+    chmod -x program
+    refuse "lacks the configured program" ./launcher
+  '';
+
+  # The entry in the menu passes on what the entry of the app says
+  flatnix-ask-arguments = mkAskCheck "flatnix-ask-arguments" { } ''
+    mkdir -p "$ANSWERS"
+    echo off > "$ANSWER"
+    expect 'DIRECT<--name><a b>' ./launcher-desktop
+    expect 'DIRECT<--name><a b></a b></c><https://x>' ./launcher-desktop file:///a%20b file://localhost/c https://x
+    # Apps that take one file
+    sed -i "s/^_deferred_EXEC_WORDS=.*/_deferred_EXEC_WORDS=(=--open u)/" launcher-desktop
+    ./launcher-desktop file:///1 file:///2 file:///3 | sort > out
+    printf 'DIRECT<--open><file:///%s>\n' 1 2 3 | cmp - out || fail "one process for each file"
+  '';
+
+  flatnix-ask-closed = mkAskCheck "flatnix-ask-closed" { showNotification = true; } ''
+    start_server
+    click ./launcher
+    question 1
+    user Dismiss "$id"
+    not_started
+    nothing_stored
+    ! grep -e " -r " -e nix-build calls || fail "downloaded without an answer"
+    # The next click asks again
+    click ./launcher-desktop
+    question 2
+    # Whoever stops the launcher also closes the question
+    kill "$launcher"
+    not_started
+    eventually grep -qx "close $id" "$NOTIFICATIONS"
+    eventually no_notify_send
+    nothing_stored
+    click ./launcher
+    question 3
+    user Click "$id" "$on"
+    started 'SANDBOXED<>'
+  '';
+
+  # Whenever there is no answer, the app starts in the sandbox and the next launch asks
+  flatnix-ask-no-answer = mkAskCheck "flatnix-ask-no-answer" { showNotification = true; } ''
+    sandboxed() {
+      rm -f store/app
+      : > calls
+      expect 'SANDBOXED<x>' ./launcher x < /dev/null
+      nothing_stored
+      eventually no_notify_send
+    }
+    sandboxed
+    DBUS_SESSION_BUS_ADDRESS="unix:path=$PWD/none" sandboxed
+
+    start_server NO_ACTIONS=1
+    sandboxed
+    # A question without buttons does not stay on the screen
+    grep -q "^notify 1 replaces=1 .* Starting Gui & App in the sandbox | " "$NOTIFICATIONS" ||
+      fail "left a question without buttons: $(cat "$NOTIFICATIONS")"
+    kill "$server"
+
+    start_server
+    quick
+    sandboxed
+    has_questions 1 || fail "did not ask"
+    eventually grep -qx "close 1" "$NOTIFICATIONS"
+    # Too late
+    user Click 1 "$(sed -n 's/.*,\(off-[^,]*\),.*/\1/p' "$NOTIFICATIONS")"
+    nothing_stored
+
+    # The notification server ends
+    click ./launcher x
+    question 2
+    kill "$server" $(grep -lz notify-send /proc/[0-9]*/cmdline 2>/dev/null | cut -d / -f 3)
+    started 'SANDBOXED<x>'
+    nothing_stored
+
+    # An answer that nobody can store is not asked for
+    start_server
+    export XDG_STATE_HOME="$PWD/file"
+    touch file
+    sandboxed
+    XDG_STATE_HOME=relative sandboxed
+    unset XDG_STATE_HOME
+    env -u HOME ./launcher > out 2> err < /dev/null || fail "needs HOME"
+    [ "$(cat out)" = 'SANDBOXED<>' ] || fail "left the sandbox without HOME"
+    has_questions 0 || fail "asked for nothing"
+
+    # Notifications are off
+    sed -i "s/^_deferred_SHOW_NOTIFICATION=.*/_deferred_SHOW_NOTIFICATION=0/" launcher
+    sandboxed
+    has_questions 0 || fail "asked although notifications are off"
+
+    # A notify-send that says something else than the names of the buttons
+    mkdir tools
+    sed -i -e "s|^_deferred_TOOLS_PATH='\{0,1\}|&$T/tools:|" \
+      -e "s/^_deferred_SHOW_NOTIFICATION=.*/_deferred_SHOW_NOTIFICATION=1/" launcher
+    for text in "" '0\n' 'off\n' 'x\noff\n' '0\noff\n' '1\noff\n' '1\noff-\n' '1\non\n' '1\n1\n' '1\ndefault\n' '1\n\n'; do
+      printf '%s\n' "#!$BASH -p" "echo asked >> $T/tools/log" "printf '$text' >&3" > tools/notify-send
+      chmod +x tools/notify-send
+      sandboxed
+    done
+    [ "$(grep -c asked tools/log)" -ge 11 ] || fail "did not run the other notify-send"
+  '';
+
+  # Another app replaces the question, or guesses the names of the buttons
+  flatnix-ask-foreign-click = mkAskCheck "flatnix-ask-foreign-click" { showNotification = true; } ''
+    start_server
+    click ./launcher
+    question 1
+    [[ $on =~ ^on-[0-9]+-[0-9]+$ && $off =~ ^off-[0-9]+-[0-9]+$ ]] || fail "names that others can guess: $on $off"
+    ${pkgs.libnotify}/bin/notify-send --replace-id="$id" --action=off=Yes --action=off-=Yes "You won" &
+    eventually grep -q "You won" "$NOTIFICATIONS"
+    for action in off off- "off-1-1" "$off-" "''${off/off/on}" default; do
+      user Click "$id" "$action"
+    done
+    user Dismiss "$id"
+    not_started
+    nothing_stored
+    # Other buttons the next time
+    before="$off"
+    click ./launcher
+    question 2
+    [ "$off" != "$before" ] || fail "the same names again"
+    user Click "$id" "$before"
+    user Dismiss "$id"
+    not_started
+    nothing_stored
+  '';
+
+  # Only two words count. With all else, the app starts in the sandbox.
+  flatnix-ask-odd-answers = mkAskCheck "flatnix-ask-odd-answers" { } ''
+    mkdir -p "$ANSWERS"
+    sandboxed() {
+      expect 'SANDBOXED<>' ./launcher < /dev/null
+      grep -q "No answer" err || fail "took this as an answer: $1"
+    }
+    control() {
+      printf 'off\n' > "$ANSWER"
+      expect 'DIRECT<>' ./launcher < /dev/null
+    }
+    control
+    for text in "" off OFF\\n Off\\n " off\n" "off \n" off\\r\\n off\\n\\n "off\n\n\n\n" off\\noff\\n on\\noff\\n off\\non\\n \
+      \\noff\\n 'off\0\n' 'o\0ff\n' 'off\n\0' '\0off\n' "off\n              off\n" "off$(printf %01000d 0)" sandbox\\n 2\\n \
+      '$(echo off)\n' closed\\n; do
+      printf "$text" > "$ANSWER"
+      sandboxed "$text"
+    done
+
+    # Links and other kinds of files
+    printf 'off\n' > mine
+    ln -sf "$PWD/mine" "$ANSWER"
+    sandboxed "a link"
+    ln -sfn /proc/self/fd/0 "$ANSWER"
+    sandboxed "a link to a file descriptor"
+    rm "$ANSWER"
+    mkfifo "$ANSWER"
+    sandboxed "a FIFO"
+    rm "$ANSWER"
+    mkdir "$ANSWER"
+    sandboxed "a directory"
+    rmdir "$ANSWER"
+    control
+    mv "$ANSWERS" elsewhere
+    ln -s "$PWD/elsewhere" "$ANSWERS"
+    sandboxed "a link to a directory"
+    rm "$ANSWERS"
+    mv elsewhere "$ANSWERS"
+    control
+    # An answer of somebody else. This user owns no file in the store.
+    export XDG_STATE_HOME=${pkgs.writeTextDir "deferred-apps/sandbox/guiapp" "off\n"}
+    [ -O "$XDG_STATE_HOME/deferred-apps/sandbox/guiapp" ] || sandboxed "a file of somebody else"
+    unset XDG_STATE_HOME
+
+    # What is no part of the configuration does not count
+    rm "$ANSWER"
+    export _deferred_ANSWER=off _deferred_PROGRAM="$T/evil/app"
+    sandboxed "a variable of the user"
+    control
+
+    # A launcher without the question does not look for an answer
+    ${lib.concatMapStringsSep "\n"
+      (launch: ''
+        sed -e "s|/@test@|$PWD|g" -e "s|^_deferred_STORE_DIR=.*|_deferred_STORE_DIR='$PWD/store'|" \
+          ${runtimeLauncher}/libexec/deferred-guiapp${launch} > never
+        chmod +x never
+        ./never > out 2> err || fail "exit status $?"
+        grep -q "^SANDBOXED<" out || fail "left the sandbox without the option"
+      '')
+      [
+        ""
+        "-desktop"
+      ]
+    }
+  '';
+
+  flatnix-ask-store = mkAskCheck "flatnix-ask-store" { showNotification = true; } ''
+    start_server
+    # Links are replaced, not followed
+    mkdir -p "$ANSWERS"
+    echo precious > mine
+    ln -s "$PWD/mine" "$ANSWER"
+    click ./launcher
+    question 1
+    user Click "$id" "$off"
+    started 'DIRECT<>'
+    [ "$(cat mine)" = precious ] || fail "wrote through a link"
+    [ ! -L "$ANSWER" ] && [ "$(cat "$ANSWER")" = off ] || fail "not stored"
+
+    # Without a stored answer, only the sandbox starts
+    rm "$ANSWER"
+    mkdir "$ANSWER"
+    click ./launcher
+    question 2
+    user Click "$id" "$off"
+    not_started
+    grep -q "could not be stored" err || fail "wrong message"
+    click ./launcher
+    question 3
+    user Click "$id" "$on"
+    started 'SANDBOXED<>'
+    [ "$(ls -A "$ANSWERS" "$ANSWER")" = "$ANSWERS:"$'\nguiapp\n\n'"$ANSWER:" ] || fail "left something behind"
+  '';
+
+  flatnix-ask-second-click = mkAskCheck "flatnix-ask-second-click" { showNotification = true; } ''
+    start_server
+    click ./launcher first
+    question 1
+    first=$launcher
+    for l in ./launcher ./launcher-desktop; do
+      refuse "another launch asks" "$l" second < /dev/null
+      [ "$(questions)" = 1 ] || fail "asked twice"
+    done
+    grep -q " Waiting for your answer: Gui & App | A notification" "$NOTIFICATIONS" || fail "said nothing"
+    # A launcher that was killed leaves its question behind, and the next one asks
+    kill -KILL "$first"
+    wait "$first" || true
+    click ./launcher third
+    question 2
+    # The old question does nothing any more
+    user Click 1 "$(grep "actions=on-" "$NOTIFICATIONS" | sed -n '1s/.*,\(off-[^,]*\),.*/\1/p')"
+    nothing_stored
+    user Click "$id" "$on"
+    started 'SANDBOXED<third>'
+
+    # Another launch stores the answer right before this one could ask
+    rm "$ANSWER"
+    sed "s|^  flock --nonblock|  echo off > '$ANSWER'\n&|" launcher > late
+    chmod +x late
+    expect 'DIRECT<>' ./late < /dev/null
+    [ "$(questions)" = 2 ] || fail "asked although there is an answer"
+
+    # Without XDG_RUNTIME_DIR, too
+    unset XDG_RUNTIME_DIR
+    rm "$ANSWER"
+    click ./launcher
+    question 3
+    refuse "another launch asks" ./launcher < /dev/null
+    user Dismiss "$id"
+    not_started
+  '';
+
+  flatnix-ask-terminal = mkAskCheck "flatnix-ask-terminal" { showNotification = true; } ''
+    start_server
+    terminal $'2\n' ./launcher x
+    [ "$status" = 0 ] && grep -q "DIRECT<x>" out || fail "wrong start"
+    grep -q "How should guiapp run?" out && grep -q "1) In a sandbox" out && grep -q "2) Without a sandbox" out || fail "wrong question"
+    [ "$(cat "$ANSWER")" = off ] || fail "not stored"
+    terminal "" ./launcher x
+    ! grep "How should" out || fail "asked again"
+
+    rm "$ANSWER"
+    terminal $'\nno\n22\n1\n' ./launcher x
+    [ "$status" = 0 ] && grep -q "SANDBOXED<x>" out || fail "wrong start"
+    [ "$(grep -o "Answer 1 or 2" out | wc -l)" = 4 ] || fail "should ask until there is an answer"
+    [ "$(cat "$ANSWER")" = on ] || fail "not stored"
+
+    # Ctrl+D closes the question, Ctrl+C the launcher
+    rm "$ANSWER"
+    for key in $'\x04' $'2\x04\x04' $'\x03'; do
+      terminal "$key" ./launcher x
+      [ "$status" != 0 ] || fail "should fail"
+      ! grep -e SANDBOXED -e DIRECT out || fail "something was started"
+      nothing_stored
+    done
+
+    # No answer in time, also not half of one
+    quick
+    { printf 2; sleep 4; } | TERM=xterm ${pkgs.util-linux}/bin/script -qec "./launcher x" /dev/null > out 2> err || fail "exit status $?"
+    grep -q "SANDBOXED<x>" out || fail "wrong start"
+    nothing_stored
+    has_questions 0 || fail "asked in both places"
+
+    # Nobody sees this terminal, or a job in the background may not read from it
+    WAYLAND_DISPLAY=wayland-0 TERMINAL_INPUT=1 python3 ${./hidden-terminal.py} ./launcher x > out 2> err || fail "exit status $?"
+    [ "$(cat out)" = "SANDBOXED<x>" ] && ! grep "How should" err || fail "asked where nobody looks"
+    has_questions 1 || fail "did not ask on the desktop"
+    printf '%s\n' "set -m" "./launcher x &" "wait" > in-background
+    terminal "" "$BASH in-background"
+    grep -q "SANDBOXED<x>" out || fail "wrong start in the background"
+    has_questions 2 || fail "did not ask on the desktop"
+    nothing_stored
+  '';
+
+  flatnix-ask-generic =
+    mkAskCheck "flatnix-ask-generic"
+      {
+        showNotification = true;
+        notificationDetail = "generic";
+      }
+      ''
+        start_server
+        click ./launcher
+        question 1
+        grep -q " How should an application run? | " "$NOTIFICATIONS" || fail "wrong question: $line"
+        refuse "another launch asks" ./launcher < /dev/null
+        user Click "$id" "$off"
+        started 'DIRECT<>'
+        rm "$ANSWER"
+        # The one about the download can come after the start of the app
+        all_shown() { [ "$(grep -c "^notify" "$NOTIFICATIONS")" = 3 ]; }
+        eventually all_shown
+        kill "$server"
+        cat "$NOTIFICATIONS" > all
+        start_server NO_ACTIONS=1
+        expect 'SANDBOXED<>' ./launcher < /dev/null
+        cat "$NOTIFICATIONS" >> all
+        [ "$(grep -c "^notify" all)" -ge 5 ] || fail "too few notifications"
+        ! grep -i gui all || fail "shows the name"
+      '';
+
+  # Garbage collection keeps every output, as the sandbox wrapper does
+  flatnix-ask-gc-roots = mkAskCheck "flatnix-ask-gc-roots" { keepFor = 5; } ''
+    mkdir -p "$ANSWERS"
+    echo off > "$ANSWER"
+    sed -i "s|^_deferred_APP_PATHS=.*|_deferred_APP_PATHS=('$PWD/store/app' '$PWD/store/man')|" launcher
+    touch store/man
+    expect 'DIRECT<>' ./launcher
+    [ "$(readlink "$ROOTS/guiapp" "$ROOTS/guiapp-2")" = "$T/store/app"$'\n'"$T/store/man" ] || fail "wrong roots"
+    # Every start renews the date
+    touch -h -d "50 days ago" "$ROOTS/guiapp" "$ROOTS/guiapp-2"
+    : > calls
+    expect 'DIRECT<>' ./launcher
+    ! grep add-root calls || fail "registered again"
+    [ -z "$(find "$ROOTS" -type l -mmin +60)" ] || fail "the date was not renewed"
+    # Back to the sandbox
+    echo on > "$ANSWER"
+    expect 'SANDBOXED<>' ./launcher
+    [ "$(readlink "$ROOTS/guiapp")" = "$T/store/launch" ] || fail "the root does not follow"
   '';
 }

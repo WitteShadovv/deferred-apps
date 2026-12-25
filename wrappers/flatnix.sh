@@ -9,6 +9,7 @@
 #   #!<bash> -p
 #   _deferred_NAME='value'   the configuration of the app
 #   flatnix.sh               this file
+#   ask-sandbox.sh           only with flatnix.ask
 #   main "$@"
 #
 # Rules for this file:

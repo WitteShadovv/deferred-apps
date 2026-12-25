@@ -731,6 +731,7 @@ in
           "package.sh"
           "pname.sh"
           "flatnix.sh"
+          "ask-sandbox.sh"
         ]
       }
       touch $out
