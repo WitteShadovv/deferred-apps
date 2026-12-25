@@ -624,6 +624,7 @@ update_status() {
 }
 
 show_progress() {
+  local pause=$((SECONDS - _deferred_LAST_UPDATE))
   if [ "$1" = "$_deferred_PERCENT" ] && [ -z "$_deferred_STALLED" ]; then
     return 0
   fi
@@ -633,8 +634,8 @@ show_progress() {
     printf '\r\033[K%s: %s%%' "$_deferred_PNAME" "$1" >&2
     _deferred_BAR_SHOWN=1
   fi
-  if [ -n "$_deferred_STALLED" ] ||
-    [ $((SECONDS - _deferred_LAST_UPDATE)) -ge "$_deferred_PROGRESS_PAUSE" ]; then
+  # Less than 0 if the clock was set back
+  if [ -n "$_deferred_STALLED" ] || [ "$pause" -ge "$_deferred_PROGRESS_PAUSE" ] || [ "$pause" -lt 0 ]; then
     _deferred_STALLED=""
     update_status "$1% done${_deferred_DOWNLOAD_SIZE:+, download size: $_deferred_DOWNLOAD_SIZE}"
   fi

@@ -552,6 +552,22 @@ let
     $CC -shared -fPIC -o "$out" slow.c
   '';
 
+  # For bash, the clock is an hour behind once the file $CLOCK_BACK exists
+  clockBack = pkgs.runCommandCC "clock-back.so" { } ''
+    echo '#include <stdlib.h>
+    #include <sys/time.h>
+    #include <time.h>
+    #include <unistd.h>
+    int gettimeofday(struct timeval *restrict now, void *restrict zone) {
+      struct timespec time;
+      clock_gettime(CLOCK_REALTIME, &time);
+      now->tv_sec = time.tv_sec - (access(getenv("CLOCK_BACK"), F_OK) == 0 ? 3600 : 0);
+      now->tv_usec = time.tv_nsec / 1000;
+      return 0;
+    }' > clock.c
+    $CC -shared -fPIC -o "$out" clock.c
+  '';
+
   notificationServer = lib.getExe (pkgs.python3.withPackages (python: [ python.dbus-next ]));
 
   mkRuntimeCheck =
@@ -2568,7 +2584,13 @@ in
     eventually grep -q "70% done, " "$NOTIFICATIONS"
     ! grep -qx "close $id" "$NOTIFICATIONS" || fail "the Stop button is gone"
 
-    touch go700 go800
+    # Also if the clock was set back after the click
+    touch -d "1 hour" "''${DOWNLOAD%.download}.notice"
+    sleep 2.1
+    touch go700
+    eventually grep -q "80% done, " "$NOTIFICATIONS"
+
+    touch go800
     end_first
     [ "$first_status" = 0 ] || fail "first click: $first_status"
     [ ! -e "''${DOWNLOAD%.download}.shown" ] || fail "left a file behind"
@@ -3850,6 +3872,38 @@ in
     env --default-signal=PIPE ./wrapper > stdout 2> stderr || status=$?
     [ "$status" = 141 ] || fail "changed the signal for the app: $status"
     exec 8>&-
+  '';
+
+  # For example by the time server, once there is a network
+  wrapper-clock-set-back = mkRuntimeCheck "wrapper-clock-set-back" (packageApp { }) ''
+    sed 's|^_deferred_PROGRESS_PAUSE=2|_deferred_PROGRESS_PAUSE=1|' wrapper > impatient
+    cat impatient > wrapper
+    {
+      echo '@nix {"action":"start","id":21,"type":100}'
+      echo '@nix {"action":"result","fields":[100,1000],"id":1,"type":106}'
+      for percent in 40 50; do
+        echo "until $PWD/go$percent"
+        echo '@nix {"action":"result","fields":['$percent'0,0,0,0],"id":21,"type":105}'
+      done
+      echo "until $PWD/end"
+    } > log
+    export FAKE_LOG="$PWD/log" CLOCK_BACK="$PWD/back"
+    LD_PRELOAD=${clockBack} "$BASH" -c 'touch back; [ "$SECONDS" -lt -3000 ]' || fail "this should test another clock"
+    rm back
+    LD_PRELOAD=${clockBack} ./wrapper > stdout 2> stderr &
+    wrapper=$!
+    eventually called "Download size"
+    sleep 1.1
+    touch go40
+    eventually called "40% done"
+    touch back
+    sleep 1.1
+    touch go50
+    eventually grep -q "^50$" "$XDG_RUNTIME_DIR/deferred-apps/fake.download"
+    sleep 0.5
+    called "50% done" || fail "the notification stays at 40%"
+    touch end
+    wait "$wrapper" || fail "exit status $?"
   '';
 
   # Every pause is longer than the limit, which is shortened to a second
