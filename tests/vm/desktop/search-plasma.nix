@@ -32,7 +32,7 @@ pkgs.testers.runNixOSTest {
     ${plasma.helpers}
 
     KRUNNER = (240, 0, 800, 560)
-    CENTER = (240, 100, 800, 600)
+    CENTER = (365, 45, 550, 665)
 
 
     ${search.helpers}
@@ -61,8 +61,10 @@ pkgs.testers.runNixOSTest {
 
 
     def question() -> None:
-        wait_for("question", lambda: zenity("question"), timeout=5 * MINUTE)
-        wait_for("text of the question", lambda: "Download and start" in text(CENTER))
+        """Wait for the question, and until its button works."""
+        wait_for("question", lambda: state() == "waiting", timeout=5 * MINUTE)
+        # Only in the answer of nixpkgs. The text on the button is hard to read for OCR.
+        wait_for("website", lambda: "kde.org" in text(CENTER))
 
 
     with subtest("KRunner shows an app that is not installed, below the installed ones"):
@@ -75,17 +77,21 @@ pkgs.testers.runNixOSTest {
 
     with subtest("A click opens the question, and nothing is downloaded"):
         click(*place(KRUNNER, "KCalc"))
-        wait_for("sign of life", lambda: zenity("progress"))
-        seen("lookup")
+        wait_for("sign of life", lambda: app_windows() == ["deferred-apps-search"])
+        assert state() == "lookup"
+        machine.screenshot("lookup")
         question()
         seen("question")
         assert not is_downloaded() and not downloads(), downloads()
 
-    with subtest("Enter in the question means Cancel"):
-        machine.send_key("ret")
-        wait_for("end of the question", lambda: not app_windows())
+    with subtest("Enter in the question does nothing, and Escape closes it"):
+        for _ in range(3):
+            machine.send_key("ret")
         machine.sleep(3)
-        assert not is_downloaded() and not downloads() and not app_windows(), downloads()
+        assert state() == "waiting" and app_windows() == ["deferred-apps-search"]
+        machine.send_key("esc")
+        wait_for("end of the question", lambda: not app_windows())
+        assert nothing_left() and not is_downloaded() and not downloads(), downloads()
 
     with subtest("Accepting downloads the app and opens it"):
         set_rate(200_000)
@@ -96,7 +102,7 @@ pkgs.testers.runNixOSTest {
         question()
         machine.send_key("tab")
         machine.send_key("ret")
-        wait_for("progress", lambda: zenity("progress"))
+        wait_for("progress", lambda: state() == "download")
         seen("progress")
         set_rate(100_000_000)
         wait_for("app", lambda: app_windows() == ["org.kde.kcalc"], timeout=5 * MINUTE)
@@ -114,7 +120,7 @@ pkgs.testers.runNixOSTest {
         wait_for("app", app_windows)
         assert app_windows() == ["org.kde.kcalc"], windows()
 
-    with subtest("The menu entry asks what to search for and shows a list"):
+    with subtest("The menu entry shows a list to search in"):
         machine.send_key("alt-f4")
         wait_for("closed window", lambda: not app_windows())
         machine.send_key("meta_l")
@@ -123,14 +129,16 @@ pkgs.testers.runNixOSTest {
         wait_for("entry in the menu", lambda: "Get" in text(FIRST_RESULT))
         seen("menu")
         machine.send_key("ret")
-        wait_for("field", lambda: zenity("entry"))
-        wait_for("window", lambda: "What do you need" in text(CENTER))
-        machine.send_chars("calculator\n")
-        wait_for("list", lambda: zenity("list"))
-        wait_for("text of the list", lambda: "Apps for" in text(CENTER))
+        wait_for("list", lambda: "On This Computer" in text(CENTER))
         seen("list")
+        machine.send_chars("calculator")
+        wait_for("results", lambda: "Qalculate" in text(CENTER))
+        seen("results")
+        # The first one clears the field
+        machine.send_key("esc")
         machine.send_key("esc")
         wait_for("closed window", lambda: not app_windows())
+        assert nothing_left()
 
     machine.fail("journalctl -b -o cat | grep -F 'deferred-apps: '")
   '';
