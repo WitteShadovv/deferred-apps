@@ -15,6 +15,7 @@ _deferred_apps() {
     'savings:show what deferring installed apps would free'
     'fetch:download apps now'
     'stop:stop the download of an app you opened'
+    'sandbox:show or change whether an app runs in the sandbox'
     'clean:remove GC roots'
     'rescue:build a system without an app that fails'
     'doctor:look for problems'
@@ -37,6 +38,8 @@ _deferred_apps() {
       _arguments '--all[all apps]' '--updates[only updates of apps you use]' '*:app:_deferred_apps_names' ;;
     stop)
       _arguments '--all[all apps]' '*:app:_deferred_apps_names' ;;
+    sandbox)
+      _arguments '1:app:_deferred_apps_names' '2:answer:(on off ask)' ;;
     clean)
       _arguments '--stale[links without a use]' '--all[all links]' '--yes[do not ask]' '*:app:_deferred_apps_names' ;;
     rescue)
