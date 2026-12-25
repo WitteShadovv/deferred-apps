@@ -572,7 +572,7 @@ class OpenTest(Case):
         self.program("run", {**PLAN, "sandbox": box}, {"exit": 10})
         self.assertEqual(self.start(), 130)
         text = "Runs in the sandbox of flatnix, without internet, sound or access to your files."
-        self.assertIn(text, self.texts("ask"))
+        self.assertIn(text, self.texts("question"))
 
     def test_cancelled_is_no_error(self):
         self.program(
