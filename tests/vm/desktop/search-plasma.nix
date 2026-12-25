@@ -65,6 +65,8 @@ pkgs.testers.runNixOSTest {
         wait_for("question", lambda: state() == "waiting", timeout=5 * MINUTE)
         # Only in the answer of nixpkgs. The text on the button is hard to read for OCR.
         wait_for("website", lambda: "kde.org" in text(CENTER))
+        # The button is off for a moment, so that a double click does not press it
+        machine.sleep(1)
 
 
     with subtest("KRunner shows an app that is not installed, below the installed ones"):

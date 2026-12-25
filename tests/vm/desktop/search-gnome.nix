@@ -66,6 +66,8 @@ pkgs.testers.runNixOSTest {
         wait_for("focus", lambda: focused() == ["Get Apps", "deferred-apps-search"])
         # Only in the answer of nixpkgs. The text on the button is hard to read for OCR.
         wait_for("website", lambda: "gnome.org" in machine.get_screen_text())
+        # The button is off for a moment, so that a double click does not press it
+        machine.sleep(1)
 
 
     def click_on(actor: str) -> None:
