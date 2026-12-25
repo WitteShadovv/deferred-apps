@@ -7,6 +7,8 @@
 #   - links, programs and settings that an app could plant in the home directory
 #     do not lead to a start without a sandbox
 #   - what flatnix does not sandbox is not started
+#   - with flatnix.ask, the answer decides if the app gets the sandbox. An app in the
+#     sandbox cannot change the answer.
 #
 # See ../vm/first-launch.nix for how the apps are kept out of the machine.
 {
@@ -35,7 +37,12 @@ let
     pname = "vmtest-tool";
     desktopEntry = false;
   };
+  asking = mkApp {
+    pname = "vmtest-ask";
+    appId = "org.example.VmTestAsk";
+  };
   apps = [
+    asking
     calculator
     split
     split.bin
@@ -65,6 +72,8 @@ let
     $CC -shared -fPIC -o "$out/plugin.so" plugin.c
   '';
 
+  notificationServer = lib.getExe (pkgs.python3.withPackages (python: [ python.dbus-next ]));
+
   plain = builtins.unsafeDiscardStringContext;
 in
 pkgs.testers.runNixOSTest {
@@ -85,8 +94,15 @@ pkgs.testers.runNixOSTest {
 
     programs.deferredApps = {
       enable = true;
-      flatnix.enable = true;
-      packages = [ tool ];
+      flatnix = {
+        enable = true;
+        ask = [ "vmtest-ask" ];
+      };
+      cli.enable = true;
+      packages = [
+        tool
+        asking
+      ];
       cliPackages = [ split ];
       extraApps.gnome-calculator = {
         package = calculator;
@@ -130,6 +146,7 @@ pkgs.testers.runNixOSTest {
     APP = "${plain calculator.outPath}"
     SPLIT = ["${plain split.outPath}", "${plain split.bin.outPath}"]
     TOOL = "${plain tool.outPath}"
+    ASKING = "${plain asking.outPath}"
     HOME = "/home/alice"
     ROOT = f"{HOME}/.local/share/deferred-apps/gcroots/gnome-calculator"
     ENTRY = "/run/current-system/sw/share/applications/gnome-calculator.desktop"
@@ -185,7 +202,7 @@ pkgs.testers.runNixOSTest {
         closure = machine.succeed("nix-store -qR /run/current-system").split()
         assert any(p.endswith("-deferred-recipe-gnome-calculator") for p in closure), closure
         assert not [p for p in closure if p.endswith(".drv")]
-        for path in [APP, *SPLIT, TOOL]:
+        for path in [APP, *SPLIT, TOOL, ASKING]:
             assert path not in closure, path
             machine.fail(f"test -e {path}")
 
@@ -240,6 +257,85 @@ pkgs.testers.runNixOSTest {
         must_refuse("vmtest-tool", "vmtest-tool has no working flatnix sandbox")
         machine.succeed(f"nix-store --check-validity {TOOL}")
         # The terminal launches and downloads above
+        plugin_must_not_run()
+
+    ANSWER = f"{HOME}/.local/state/deferred-apps/sandbox/vmtest-ask"
+    NOTIFICATIONS = f"{HOME}/notifications"
+
+
+    def answers() -> str:
+        return machine.succeed(f"cat {ANSWER} 2>/dev/null || echo none").strip()
+
+
+    # Launch from the desktop and answer with the button `answer`, or close the question.
+    # The app writes its report to `report`.
+    def ask(answer: str, report: str) -> str:
+        machine.succeed(f"rm -f {report}; truncate -s 0 {NOTIFICATIONS}")
+        entry = "/run/current-system/sw/share/applications/vmtest-ask.desktop"
+        env = f"XDG_DATA_HOME={HOME}/.local/share"
+        machine.succeed(alice(f"${pkgs.glib.bin}/bin/gio launch {entry} {URI}", env))
+        machine.wait_until_succeeds(f"grep -q actions=on- {NOTIFICATIONS}", timeout=60)
+        line = machine.succeed(f"grep actions=on- {NOTIFICATIONS}")
+        assert "How should Vmtest-ask run?" in line or "How should vmtest-ask run?" in line, line
+        shown = line.split()[1]
+        buttons = line.split("actions=")[1].split(",")
+        call = "busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications"
+        if answer == "close":
+            machine.succeed(alice(f"{call} Dismiss u {shown}"))
+            machine.wait_until_fails("pgrep -f '[d]eferred-vmtest-ask'", timeout=60)
+            machine.fail(f"test -e {report}")
+            return ""
+        button = next(b for b in buttons if b.startswith(answer + "-"))
+        machine.succeed(alice(f"{call} Click us {shown} {button}"))
+        machine.wait_until_succeeds(f"grep -q END {report}", timeout=60)
+        return machine.succeed(f"cat {report}")
+
+
+    INSIDE = f"{HOME}/.var/app/org.example.VmTestAsk/data/report"
+    OUTSIDE = f"{HOME}/.local/share/report"
+
+    with subtest("flatnix.ask: no app without an answer"):
+        machine.succeed(
+            alice(
+                "systemd-run --user --unit=notifications --setenv=NOTIFICATIONS=$HOME/notifications"
+                " --setenv=DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS"
+                " ${notificationServer} ${../notification-server.py}"
+            )
+        )
+        machine.wait_until_succeeds(f"grep -q ready {NOTIFICATIONS}", timeout=60)
+        ask("close", INSIDE)
+        machine.fail(f"test -e {ASKING}")
+        assert answers() == "none"
+
+    with subtest("flatnix.ask: without a sandbox"):
+        out = ask("off", OUTSIDE)
+        assert "SANDBOX no" in out and "SECRET visible" in out, out
+        assert "FILE opened-from-outside" in out, out
+        assert answers() == "off"
+        machine.fail("ls /nix/store | grep deferred-launch-vmtest-ask")
+        out = machine.succeed(alice("vmtest-ask again"))
+        assert "SANDBOX no" in out and "ARGS again" in out, out
+        plugin_must_not_run()
+
+    with subtest("flatnix.ask: in the sandbox, which the app cannot leave"):
+        assert "asks at the next launch" in machine.succeed(alice("deferred-apps sandbox vmtest-ask ask"))
+        out = ask("on", INSIDE)
+        check_sandboxed(out, "org.example.VmTestAsk")
+        assert "FILE opened-from-outside" in out and "ANSWERS hidden" in out, out
+        assert answers() == "on"
+        check_sandboxed(machine.succeed(alice("vmtest-ask")), "org.example.VmTestAsk")
+        assert answers() == "on"
+        # Nobody can answer
+        machine.succeed(alice("deferred-apps sandbox vmtest-ask ask; systemctl --user stop notifications"))
+        check_sandboxed(machine.succeed(alice("vmtest-ask")), "org.example.VmTestAsk")
+        assert answers() == "none"
+
+    with subtest("flatnix.ask: in a terminal"):
+        for key, sandbox, answer in [("2", "no", "off"), ("1", "yes", "on")]:
+            machine.succeed(alice("deferred-apps sandbox vmtest-ask ask"))
+            out = machine.succeed(alice(f"echo {key} | script -qec vmtest-ask /dev/null"))
+            assert "How should vmtest-ask run?" in out and f"SANDBOX {sandbox}" in out, out
+            assert answers() == answer
         plugin_must_not_run()
 
     with subtest("A changed home directory does not lead out of the sandbox"):

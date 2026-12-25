@@ -151,6 +151,41 @@ in
         touch $out
       '';
 
+  # flatnix.ask changes these launchers only. Their closure stays free of the apps.
+  ask =
+    let
+      c = nixos {
+        imports = [ withApps ];
+        programs.deferredApps.flatnix.ask = [
+          "firefox"
+          "vlc"
+        ];
+      };
+      plain = builtins.unsafeDiscardStringContext;
+      asks = name: (find c name).deferred.sandboxQuestion or false;
+    in
+    assert works c;
+    assert
+      lib.filter asks appNames == [
+        "firefox"
+        "vlc"
+      ];
+    assert (find c "signal-desktop").drvPath == (find onNixos "signal-desktop").drvPath;
+    pkgs.runCommand "check-ask"
+      {
+        closure = closureCheck "ask-closure" (map (find c) appNames) apps;
+      }
+      ''
+        cd ${find c "firefox"}
+        for launcher in libexec/*; do
+          grep -qxF "_deferred_PROGRAM=${plain "${pkgs.firefox}"}/bin/firefox" "$launcher"
+          grep -qxF "_deferred_EXEC_WORDS=(=--name =firefox U)" "$launcher"
+        done
+        cd ${find c "vlc"}
+        grep -qxF "_deferred_PROGRAM=${plain "${pkgs.vlc}"}/bin/vlc" libexec/deferred-vlc
+        touch $out
+      '';
+
   refuses-fhs = check "refuses-fhs" (
     !installs (nixos {
       imports = [ recipeOn ];
