@@ -507,6 +507,15 @@ class OpenTest(unittest.TestCase):
             locks = list((self.fake / "state").rglob("open-*.lock"))
         self.assertEqual(len(locks), 1)
 
+    def test_icon_is_removed_at_the_end_of_the_session(self):
+        icon = self.fake / "x.svg"
+        icon.touch()
+        with self.window.icon_theme(str(icon)) as (changes, name):
+            directory = Path(changes["XDG_DATA_DIRS"].split(":")[0])
+            self.assertEqual(directory.parent, self.fake)
+            self.assertTrue((directory / "icons" / f"{name}.svg").exists())
+        self.assertFalse(directory.exists())
+
     def test_direction_characters_are_removed(self):
         text = self.question(
             name="view\u202ere", description="Safe \u202egro.live\u2066"

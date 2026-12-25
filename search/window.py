@@ -187,7 +187,9 @@ def icon_theme(path):
     if not path or not os.path.isfile(path):
         yield {}, "package-x-generic"
         return
-    with tempfile.TemporaryDirectory(prefix="deferred-apps-") as directory:
+    # Even if this process is killed, nothing in there outlives the session
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or None
+    with tempfile.TemporaryDirectory(prefix="deferred-apps-", dir=runtime) as directory:
         name = "deferred-apps-picked"
         os.mkdir(os.path.join(directory, "icons"))
         link = os.path.join(directory, "icons", name + os.path.splitext(path)[1])
