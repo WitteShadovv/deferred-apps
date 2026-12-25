@@ -21,7 +21,9 @@
 if [ -z "${BASH_VERSION:-}" ]; then
   exec bash "$0" "$@"
 fi
-# Bash starts in POSIX mode when it is called "sh"
+# Bash starts in POSIX mode when it is called "sh". Leaving that mode removes
+# POSIXLY_CORRECT. The app gets it back if the user has exported it.
+_deferred_POSIXLY_CORRECT="${POSIXLY_CORRECT@a}"
 set +o posix
 
 set -euo pipefail

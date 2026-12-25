@@ -14,7 +14,8 @@
 #   roots/                           links that protect paths of the system
 #   checked                          when all archives were last read
 #   work/                            unfinished downloads: their metadata, nar/, and in
-#                                    <hash>.source where they come from
+#                                    <hash>.source where they come from. <hash>.damaged
+#                                    exists if every download of it was damaged
 #
 # Paths that the running system contains are not archived. The links in roots/ keep them,
 # also when a later system does not contain them any more, until the archives have
@@ -379,7 +380,22 @@ correct_size() {
 drop_download() {
   rm -f -- "${WORK:?}/nar/${1:?}.nar" "${WORK:?}/${1:?}.narinfo"
   DAMAGED["$1"]=$((${DAMAGED["$1"]:-0} + 1))
-  [ "${DAMAGED["$1"]}" -lt 3 ] || RETRY=""
+  if [ "${DAMAGED["$1"]}" -ge 3 ]; then
+    RETRY=""
+    : >"$WORK/$1.damaged" || true
+  fi
+}
+
+# Were all downloads of it damaged, in this run or in one of the last day? Everybody can
+# start this service with a request, so a request is no reason to try again so soon.
+#
+# Usage: is_hopeless <hash>
+is_hopeless() {
+  local age
+  [ "${DAMAGED["$1"]:-0}" -lt 3 ] || return 0
+  [ -n "$REQUESTED" ] && [ -e "$WORK/$1.damaged" ] || return 1
+  age=$(($(date +%s) - $(stat -c %Y -- "$WORK/$1.damaged")))
+  [ "$age" -ge 0 ] && [ "$age" -lt 86400 ]
 }
 
 # Check signatures and contents of store paths in a binary cache on this computer. A small
@@ -406,7 +422,7 @@ fetch_archives() {
 
   RETRY=1
   for hash in "${WANTED[@]}"; do
-    if [ "${DAMAGED["$hash"]:-0}" -ge 3 ]; then
+    if is_hopeless "$hash"; then
       PROBLEM="a downloaded file is damaged"
       RETRY=""
       return 1
@@ -501,13 +517,13 @@ fetch_archives() {
   for hash in "${WANTED[@]}"; do
     mv -fT -- "$WORK/nar/$hash.nar" "$DIR/nar/$hash.nar" || return 1
     mv -fT -- "$WORK/$hash.narinfo" "$DIR/$hash.narinfo" || return 1
-    rm -f -- "${WORK:?}/${hash:?}.source"
+    rm -f -- "${WORK:?}/${hash:?}.source" "${WORK:?}/${hash:?}.damaged"
   done
   sync -- "$DIR/nar" "$DIR" || return 1
   RETRY="" PROBLEM=""
 }
 
-# Did a launcher ask for a check?
+# Did a launcher, or somebody else, ask for a check?
 is_requested() {
   [ "${LISTEN_FDS:-}" = 1 ] && read -r -t 0 -u 3
 }
@@ -745,6 +761,8 @@ keep_all() {
 umask 022
 delay="$RETRY_AFTER"
 declare -A DAMAGED=()
+REQUESTED=""
+! is_requested || REQUESTED=1
 while ! keep_all; do
   sleep "$delay"
   delay=$((delay * 2 < 900 ? delay * 2 : 900))

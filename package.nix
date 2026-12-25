@@ -289,6 +289,11 @@ let
       if result == "" then name else result
     );
 
+  # Nix knows the store path of a content-addressed package only after the build. Until
+  # then, and for every package that depends on it, `outPath` is a placeholder.
+  hasStorePath =
+    pkg: builtins.match "/[0-9a-z]{52}" (builtins.unsafeDiscardStringContext pkg.outPath) == null;
+
   # Extract mainProgram from a package derivation
   getMainProgramFromPackage = pkg: plainName (pkg.meta.mainProgram or (getPnameFromPackage pkg));
 
@@ -739,7 +744,10 @@ let
       # Multi-output packages can keep their executables in the "bin" output, so
       # use the same output as lib.getExe. An output picked by the user is kept.
       pkgDrvPath = builtins.unsafeDiscardStringContext package.drvPath;
-      pkgOutPath = builtins.unsafeDiscardStringContext (lib.getBin package).outPath;
+      pkgOutPath =
+        assert lib.assertMsg (hasStorePath (lib.getBin package))
+          "deferred-apps: '${validatedPname}' is content-addressed or depends on such a package. Its store path is not known before it is built, so it cannot be deferred.";
+        builtins.unsafeDiscardStringContext (lib.getBin package).outPath;
 
       # "" if it is unknown. An app by name has none: what a launch looks up can
       # differ from the package here.
@@ -1377,6 +1385,7 @@ in
     getDescriptionFromPackage
     isDerivationUnfree
     # For the modules
+    hasStorePath
     keepsRecipe
     getPackage
     findPackage

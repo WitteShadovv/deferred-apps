@@ -79,6 +79,16 @@ if [[ "$check_only" != '1' ]] && git rev-parse --quiet --verify "refs/tags/$tag"
   exit 1
 fi
 
+# The hash is that of the commit, without the files that do not count for it
+if [[ "$check_only" != '1' && "$ref" == 'HEAD' ]]; then
+  changes=$(git -C "$repo_root" status --porcelain -- \
+    . ':(exclude)README.md' ':(exclude)CHANGELOG.md' ':(exclude)changelog.d')
+  if [[ -n "$changes" ]]; then
+    printf 'Commit these changes first, or the hash does not cover them:\n%s\n' "$changes" >&2
+    exit 1
+  fi
+fi
+
 # The documentation is edited by hand, see CONTRIBUTING.md. A candidate is not the release.
 if [[ "$tag" != *-* ]] &&
   git grep -nE "${tag//./\\.}[^.]{0,40}not released yet" "$ref" -- >&2; then

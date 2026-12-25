@@ -206,6 +206,12 @@ in
         paths.app = unfree;
         pathSettings.keepDrv = false;
       })
+      # As with ca-derivations, before the build
+      && mentions "paths.app is content-addressed" (messages {
+        paths.app = pkgs.hello // {
+          outPath = "/1flkvin5jk3wlymgxdq1g3dv2vygywaza3kz397acjrph065fxj8";
+        };
+      })
       # By default, the system keeps what is needed to build it
       && messages { paths.app = unfree; } == [ ]
       &&
