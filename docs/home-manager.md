@@ -15,7 +15,7 @@ There is also a [template](../templates/README.md#home-manager) for the standalo
       inputs.nixpkgs.follows = "nixpkgs";
     };
     deferred-apps = {
-      url = "github:WitteShadovv/deferred-apps/v0.5.0";
+      url = "github:WitteShadovv/deferred-apps/v0.5.1";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -63,7 +63,7 @@ On other distributions the menu entries only show up if `XDG_DATA_DIRS` of your 
       inputs.nixpkgs.follows = "nixpkgs";
     };
     deferred-apps = {
-      url = "github:WitteShadovv/deferred-apps/v0.5.0";
+      url = "github:WitteShadovv/deferred-apps/v0.5.1";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
