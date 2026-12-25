@@ -69,7 +69,7 @@ To look at a script before you change your configuration, build one for the pack
 ```bash
 nix build --impure -o hello-wrapper --expr '
   let
-    f = builtins.getFlake "github:WitteShadovv/deferred-apps/v0.5.1";
+    f = builtins.getFlake "github:WitteShadovv/deferred-apps/v0.6.0";
     s = builtins.currentSystem;
   in f.lib.${s}.mkDeferredApp {
     package = f.inputs.nixpkgs.legacyPackages.${s}.hello;

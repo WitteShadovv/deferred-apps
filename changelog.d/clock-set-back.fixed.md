@@ -1,1 +1,0 @@
-- The progress in the notification goes on if the clock is set back during a download.
