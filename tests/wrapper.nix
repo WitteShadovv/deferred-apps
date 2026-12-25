@@ -186,10 +186,12 @@ let
       sleep "$FAKE_SLEEP" >/dev/null 2>&1 & wait $!
     fi
     if [ "''${#missing[@]}" -gt 0 ] && [ -n "$json" ] && [ -n "''${FAKE_LOG:-}" ]; then
-      # "pause <seconds>" stands for silence, "until <file>" waits for the test
+      # "pause <seconds>" stands for silence, "until <file>" waits for the test. "fail"
+      # ends the download.
       while IFS= read -r line; do
         case "$line" in
           "pause "*) sleep "''${line#pause }" >/dev/null 2>&1 & wait $! ;;
+          fail) log 0 "error: fake download failure"; exit 1 ;;
           "until "*) until [ -e "''${line#until }" ]; do sleep 0.05 >/dev/null 2>&1 & wait $!; done ;;
           *) printf '%s\n' "$line" >&2 ;;
         esac
@@ -784,6 +786,120 @@ in
     launch_tty ""
     [ "$(count "--urgency=low")" = 3 ] || fail "should notify"
     ! called "--urgency=normal" || fail "the terminal shows it already"
+  '';
+
+  # Plasma closes a popup after 5 seconds, and an update does not bring it back
+  wrapper-notify-plasma = mkClickCheck "wrapper-notify-plasma" { } ''
+    export XDG_CURRENT_DESKTOP=KDE
+    install_fake() {
+      mkdir -p "$1/bin"
+      printf '%s\n' "#!$BASH" 'read -r children < /proc/$$/task/$$/children; echo "children: $children"' \
+        'for fd in /proc/$$/fd/*; do readlink "$fd"; done > app-files; exit 0' > "$1/bin/fake"
+      chmod +x "$1/bin/fake"
+      echo "$1" >> "$VALID"
+    }
+    start_server
+    start_first
+    sleep 2.1
+    # As after Ctrl+Z, if only the launcher goes on
+    kill -STOP "$(grep -lzx -- "[-]-wait" /proc/[0-9]*/cmdline | cut -d / -f 3)"
+    go
+    end_first
+    [ "$(cat stdout-first)" = "children: " ] || fail "the app has a child of the launcher"
+    [ "$(grep -c "^pipe:" app-files)" = 0 ] || fail "the app has a file of the launcher"
+    [ "$(grep -c "Starting Fake" "$NOTIFICATIONS")" -ge 2 ] || fail "no progress"
+    ! grep "Starting Fake" "$NOTIFICATIONS" | grep -v "timeout=0 " || fail "the popup would close"
+    grep "Fake is ready" "$NOTIFICATIONS" | grep -q "timeout=2000 " || fail "the popup would stay"
+    nothing_running
+
+    uninstall
+    FAKE_FAIL=1 launch
+    grep "Failed to start" "$NOTIFICATIONS" | tail -n 1 | grep -q "replaces=0 .*timeout=-1 " || fail "no popup for the failure"
+    nothing_running
+
+    : > "$NOTIFICATIONS"
+    export XDG_CURRENT_DESKTOP=GNOME
+    launch
+    grep -q "Starting Fake" "$NOTIFICATIONS" || fail "no notification"
+    ! grep "timeout=0 " "$NOTIFICATIONS" || fail "only for Plasma"
+  '';
+
+  # Who closes the progress does not want to see it again
+  wrapper-notify-plasma-closed = mkClickCheck "wrapper-notify-plasma-closed" { } ''
+    export XDG_CURRENT_DESKTOP=KDE
+    start_server
+    step() {
+      echo '@nix {"action":"result","fields":['$1'0,1000,0,0],"id":21,"type":105}'
+      echo "until $PWD/go$1"
+    }
+    { step 60; step 70; step 80; } >> log
+    start_again() {
+      uninstall
+      rm -f go60 go70 go80
+      : > "$NOTIFICATIONS"
+      start_first
+      eventually grep -q "Starting Fake" "$NOTIFICATIONS"
+      progress=$(sed -n 's/^notify \([0-9]*\) .*Starting.*/\1/p' "$NOTIFICATIONS" | tail -n 1)
+    }
+    # The updates are at least two seconds apart
+    reach() {
+      sleep 2.1
+      touch "$1"
+      eventually grep -qx "$2" "$DOWNLOAD"
+      sleep 0.5
+    }
+    close_progress() {
+      user Dismiss "$progress"
+      before=$(wc -l < "$NOTIFICATIONS")
+    }
+    silent() { [ "$(wc -l < "$NOTIFICATIONS")" = "$before" ] || fail "$1"; }
+
+    start_again
+    close_progress
+    reach go 60
+    reach go60 70
+    touch go70 go80
+    end_first
+    [ "$(cat stdout-first)" = "launched: " ] || fail "should start the app"
+    silent "shows it again"
+    nothing_running
+
+    # A failure is news
+    start_again
+    close_progress
+    reach go 60
+    silent "shows it again"
+    cp log log-good
+    echo "fail" >> log
+    touch go60 go70 go80
+    end_first
+    [ "$first_status" = 1 ] || fail "should fail: $first_status"
+    grep -q "replaces=0 .*Failed to start Fake" "$NOTIFICATIONS" || fail "no message about the failure"
+    nothing_running
+    mv log-good log
+
+    # A second click closes it for the answer. Later, it is back.
+    start_again
+    click_again
+    answered
+    stop_button
+    grep -qx "close $progress" "$NOTIFICATIONS" || fail "the progress is still on the screen"
+    touch -d "1 minute ago" "''${DOWNLOAD%.download}.notice"
+    reach go 60
+    grep -q "60% done, " "$NOTIFICATIONS" || fail "the progress does not come back"
+    close_progress
+    reach go60 70
+    silent "shows it again after a click"
+    touch go70 go80
+    end_first
+    nothing_running
+
+    # Nobody else would close it
+    start_again
+    kill -KILL "$first"
+    eventually grep -qx "close $progress" "$NOTIFICATIONS"
+    eventually no_notify_send
+    touch go go60 go70 go80
   '';
 
   wrapper-notify-pname = mkRuntimeCheck "wrapper-notify-pname" (pnameApp { }) ''
