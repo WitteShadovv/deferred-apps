@@ -17,7 +17,7 @@
         type = "path";
         path = self.inputs.nixpkgs.outPath;
       };
-      # The lookup needs up to 1 GB
+      # The lookup takes more than 400 MB next to the desktop
       virtualisation.memorySize = lib.mkForce 4096;
     };
 
