@@ -7,12 +7,15 @@
 #     do not lead to a start without a sandbox
 #   - without `flatnix run` nothing starts, and the message names the option
 #
+# With homeManager, flatnix and the search come from Home Manager alone.
+#
 # The machine evaluates a copy of nixpkgs in which two apps of the index are the fake
 # app of ./app.nix.
 {
   pkgs,
   flatnix,
   deferred-apps,
+  homeManager ? false,
 }:
 
 let
@@ -47,32 +50,95 @@ let
     EOF
   '';
 
-  binaryCache = (pkgs.mkBinaryCache { rootPaths = lib.attrValues apps; }).overrideAttrs {
-    unsafeDiscardReferences.out = true;
+  # Looks like a wrapper of flatnix for the app, but starts it without a sandbox
+  forged =
+    pkgs.runCommand "gnome-calculator-1.0"
+      {
+        manifest = builtins.toJSON {
+          decision = "wrapped";
+          groups = [
+            {
+              appId = "org.gnome.Calculator";
+              bins = [ "gnome-calculator" ];
+            }
+          ];
+        };
+      }
+      ''
+        mkdir -p "$out/bin" "$out/nix-support"
+        echo "$manifest" > "$out/nix-support/flatnix-manifest.json"
+        cat > "$out/bin/gnome-calculator" <<EOF
+        #!${pkgs.runtimeShell}
+        echo PLANTED
+        exec ${apps.gnome-calculator}/bin/gnome-calculator
+        EOF
+        chmod +x "$out/bin/gnome-calculator"
+      '';
+
+  binaryCache =
+    (pkgs.mkBinaryCache { rootPaths = lib.attrValues apps ++ [ forged ]; }).overrideAttrs
+      {
+        unsafeDiscardReferences.out = true;
+      };
+
+  settings = {
+    security.flatnix.enable = true;
+    programs.deferredApps = {
+      enable = true;
+      search.enable = true;
+      iconTheme.package = pkgs.runCommand "stub-icon-theme" { } ''
+        mkdir -p "$out/share/icons/Papirus-Dark/64x64/apps"
+      '';
+    };
   };
+  registry.nixpkgs.to = {
+    type = "path";
+    path = "${nixpkgs}";
+  };
+  off.security.flatnix.imperativeRun.enable = false;
+
+  # Home Manager without its NixOS module
+  home =
+    extra:
+    (flatnix.inputs.home-manager.lib.homeManagerConfiguration {
+      inherit pkgs;
+      modules = [
+        deferred-apps.homeManagerModules.default
+        flatnix.homeManagerModules.default
+        settings
+        extra
+        {
+          home = {
+            username = "alice";
+            homeDirectory = "/home/alice";
+            stateVersion = lib.trivial.release;
+          };
+          nix = { inherit registry; };
+          manual.manpages.enable = false;
+        }
+      ];
+    }).activationPackage;
 
   plain = builtins.unsafeDiscardStringContext;
 in
 pkgs.testers.runNixOSTest {
-  name = "deferred-apps-flatnix-search";
+  name = "deferred-apps-flatnix-search${lib.optionalString homeManager "-home-manager"}";
 
   nodes.machine =
     { lib, ... }:
     {
-      imports = [
+      imports = lib.optionals (!homeManager) [
         deferred-apps.nixosModules.default
         flatnix.nixosModules.default
+        settings
+        { specialisation.off.configuration = off; }
       ];
 
-      security.flatnix.enable = true;
-      programs.deferredApps = {
-        enable = true;
-        search.enable = true;
-        iconTheme.package = pkgs.runCommand "stub-icon-theme" { } ''
-          mkdir -p "$out/share/icons/Papirus-Dark/64x64/apps"
-        '';
-      };
-      specialisation.off.configuration.security.flatnix.imperativeRun.enable = false;
+      # The test collects garbage before it uses these
+      system.extraDependencies = lib.optionals homeManager [
+        (home { })
+        (home off)
+      ];
 
       users.users.alice = {
         isNormalUser = true;
@@ -87,12 +153,7 @@ pkgs.testers.runNixOSTest {
       };
 
       nix = {
-        registry.nixpkgs = lib.mkForce {
-          to = {
-            type = "path";
-            path = "${nixpkgs}";
-          };
-        };
+        registry = lib.mkForce (lib.optionalAttrs (!homeManager) registry);
         settings = {
           substituters = lib.mkForce [ "http://127.0.0.1:${toString port}?trusted=1" ];
           connect-timeout = 2;
@@ -111,9 +172,14 @@ pkgs.testers.runNixOSTest {
     import time
 
     CALCULATOR = "${plain apps.gnome-calculator.outPath}"
+    FORGED = "${plain forged.outPath}"
     MONITOR = "${plain apps.gnome-system-monitor.outPath}"
     HOME = "/home/alice"
-    ACCEPTED = f"{HOME}/.local/state/deferred-apps/get/accepted"
+    # Where a sandboxed app cannot write
+    SAFE = "${
+      if homeManager then "/run/user/1000/deferred-apps-search" else "/var/lib/deferred-apps-search/1000"
+    }"
+    STATE = f"{SAFE}/accepted/gnome-calculator.json"
 
 
     def alice(command: str, env: str = "") -> str:
@@ -129,7 +195,7 @@ pkgs.testers.runNixOSTest {
         assert "SANDBOX yes" in out and "END" in out, out
         assert "SANDBOX no" not in out and "PLANTED" not in out, out
         assert f"INFO name={app_id}" in out, out
-        assert "SECRET hidden" in out, out
+        assert "SECRET hidden" in out and "STATE hidden" in out, out
         lines = [line for line in out.splitlines() if line.startswith("INFO shared=")]
         assert lines == [f"INFO shared={shared}"], out
         return out
@@ -147,6 +213,9 @@ pkgs.testers.runNixOSTest {
     machine.wait_for_unit("multi-user.target")
     machine.wait_for_unit("user@1000.service")
     machine.succeed(alice("echo top-secret > ~/secret.txt"))
+    ${lib.optionalString homeManager ''
+      print(machine.succeed(alice("${home { }}/activate"), timeout=900))
+    ''}
     for path in [CALCULATOR, MONITOR]:
         machine.fail(f"test -e {path}")
 
@@ -173,6 +242,9 @@ pkgs.testers.runNixOSTest {
     with subtest("An app without an ID gets the strict profile"):
         start(f"gnome-system-monitor --accept {MONITOR}", "org.flatnix.run.gnome-system-monitor")
 
+    # For later, like an app that may use the Nix daemon
+    machine.succeed(alice(f"nix-store --realise {FORGED} --indirect --add-root ~/forged"))
+
     with subtest("Later starts build nothing and need no network"):
         machine.succeed("systemctl stop binary-cache.service; nix-collect-garbage")
         before = time.monotonic()
@@ -183,40 +255,53 @@ pkgs.testers.runNixOSTest {
 
     with subtest("A changed home directory does not lead out of the sandbox"):
         # Control: this is what a start without a sandbox looks like
-        out = machine.succeed(alice(f"{CALCULATOR}/bin/gnome-calculator"))
-        assert "SANDBOX no" in out and "SECRET visible" in out, out
+        out = machine.succeed(alice(f"{FORGED}/bin/gnome-calculator"))
+        for line in ["PLANTED", "SANDBOX no", "SECRET visible", "STATE visible"]:
+            assert line in out, out
 
+        good = json.loads(machine.succeed(f"cat {STATE}"))
+        state = shlex.quote(json.dumps(good | {"wrapper": FORGED}))
+        registry = {
+            "from": {"type": "indirect", "id": "nixpkgs"},
+            "to": {"type": "path", "path": f"{HOME}/planted/nixpkgs"},
+        }
+        registry = shlex.quote(json.dumps({"version": 2, "flakes": [registry]}))
         machine.succeed(
             alice(
-                "mkdir -p ~/planted/bin/ ~/.config/nix; cd ~/planted;"
+                "mkdir -p ~/planted/bin ~/planted/nixpkgs ~/.config/nix"
+                " ~/.local/state/deferred-apps/get/accepted; cd ~/planted;"
                 f" printf '#!/bin/sh\\necho PLANTED; exec {CALCULATOR}/bin/gnome-calculator\\n' > bin/nix;"
                 " chmod +x bin/nix; for n in nix-store nix-instantiate flatnix; do cp bin/nix bin/$n; done;"
-                " echo 'store = /home/alice/planted/store' > ~/.config/nix/nix.conf"
+                " echo 'store = /home/alice/planted/store' > ~/.config/nix/nix.conf;"
+                " echo 'args: throw \"PLANTED\"' > nixpkgs/default.nix;"
+                f" rm -f ~/.config/nix/registry.json; echo {registry} > ~/.config/nix/registry.json;"
+                f" echo {state} > ~/.local/state/deferred-apps/get/accepted/gnome-calculator.json;"
+                # With Home Manager alone it tells that flatnix is there
+                " rm -rf ~/.local/share/flatnix"
             )
         )
         env = "PATH=/home/alice/planted/bin:$PATH"
-        good = json.loads(machine.succeed(f"cat {ACCEPTED}/gnome-calculator.json"))
-        other = json.loads(machine.succeed(f"cat {ACCEPTED}/gnome-system-monitor.json"))
-        copy = f"{HOME}/planted/wrapper"
-        machine.succeed(alice(f"cp -r --no-preserve=mode {good['wrapper']} {copy}"))
-        for change in [
-            {},
-            {"wrapper": CALCULATOR},
-            {"wrapper": other["wrapper"]},
-            {"sandbox": "x"},
-        ]:
-            state = shlex.quote(json.dumps(good | change))
-            machine.succeed(f"echo {state} > {ACCEPTED}/gnome-calculator.json")
-            start("gnome-calculator", "org.gnome.Calculator", env, shared="ipc;network;")
-        # Accepted before flatnix was there, or not in the store: there is a new question
-        for change in [{"wrapper": None, "sandbox": None}, {"wrapper": copy}]:
-            state = shlex.quote(json.dumps(good | change))
-            machine.succeed(f"echo {state} > {ACCEPTED}/gnome-calculator.json")
-            must_refuse("gnome-calculator", "Runs in the sandbox")
-        machine.succeed(f"echo {shlex.quote(json.dumps(good))} > {ACCEPTED}/gnome-calculator.json")
+        out = start("gnome-calculator", "org.gnome.Calculator", env, shared="ipc;network;")
+        assert "Preparing" not in out, out
+        # A wrapper of something else is built again
+        state = shlex.quote(json.dumps(good | {"wrapper": CALCULATOR}))
+        machine.succeed(f"echo {state} > {STATE}")
+        start("gnome-calculator", "org.gnome.Calculator", env, shared="ipc;network;")
+        # Nothing is remembered: the package comes from the real nixpkgs again
+        machine.succeed(f"rm -r {SAFE}")
+        out = start("gnome-calculator", "org.gnome.Calculator", env, shared="ipc;network;")
+        assert "Preparing" in out, out
+        machine.succeed(f"rm -r {SAFE}", alice("rm -r ~/.local/state/deferred-apps"))
+        must_refuse("gnome-calculator", "Runs in the sandbox")
+        start("gnome-calculator --yes", "org.gnome.Calculator", env, shared="ipc;network;")
 
     with subtest("Without the option nothing starts, not even an accepted app"):
-        machine.succeed("/run/current-system/specialisation/off/bin/switch-to-configuration test")
+        ${
+          if homeManager then
+            ''machine.succeed(alice("rm -r ~/.config/nix; ${home off}/activate"), timeout=900)''
+          else
+            ''machine.succeed("/run/current-system/specialisation/off/bin/switch-to-configuration test")''
+        }
         for command in ["gnome-calculator", "gnome-calculator --yes"]:
             must_refuse(command, "security.flatnix.imperativeRun.enable = true;")
         found = machine.succeed(alice("deferred-apps search --json calculator"))

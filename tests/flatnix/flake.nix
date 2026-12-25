@@ -4,6 +4,8 @@
 #   nix flake check ./tests/flatnix             evaluation and small builds
 #   nix build ./tests/flatnix#vmTests.recipe -L first launch in a VM (needs KVM)
 #   nix build ./tests/flatnix#vmTests.search -L an app from the search in a VM
+#   nix build ./tests/flatnix#vmTests.search-home-manager -L the same without the
+#     NixOS modules of flatnix and deferred-apps
 #
 # recipe mode uses an internal attribute of flatnix, so the lock pins the
 # revision it was tested with. Update it with `nix flake update` here.
@@ -42,6 +44,7 @@
         vmTests = {
           recipe = import ./vm.nix (args system);
           search = import ./search.nix (args system);
+          search-home-manager = import ./search.nix (args system // { homeManager = true; });
         };
       });
     };

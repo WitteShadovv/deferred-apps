@@ -106,4 +106,5 @@ Recipe mode works the same way with flatnix's Home Manager module in the same co
 nix flake check ./tests/flatnix                 # evaluation, real apps, recipes
 nix build ./tests/flatnix#vmTests.recipe -L     # first launch in a VM, needs KVM
 nix build ./tests/flatnix#vmTests.search -L     # an app from the search in a VM
+nix build ./tests/flatnix#vmTests.search-home-manager -L   # with Home Manager alone
 ```

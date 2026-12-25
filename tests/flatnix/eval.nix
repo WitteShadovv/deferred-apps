@@ -220,7 +220,13 @@ in
       off.security.flatnix.imperativeRun.enable = false;
       package = c: lib.findFirst (p: lib.getName p == "deferred-apps-search") null (packagesOf c);
       system = nixos on;
-      user = home on;
+      user = home {
+        imports = [ on ];
+        nix.registry.nixpkgs.to = {
+          type = "path";
+          path = "/nix/store/of-home-manager";
+        };
+      };
       refused = nixos {
         imports = [
           on
@@ -257,7 +263,10 @@ in
       run() { "$1" run --print-wrapper /nonexistent#app 2>&1 || true; }
       run ${command user} | grep -F 'No such file or directory'
       run ${command userRefused} | grep -F security.flatnix.imperativeRun.enable
-      grep -rF 'FLATNIX = "${command user}"' $(dirname $(readlink -f ${package user}/share/applications/*.desktop))/../../libexec
+      program=$(dirname $(readlink -f ${package user}/share/applications/*.desktop))/../../libexec/deferred-apps-search
+      grep -F 'FLATNIX = "${command user}"' $program/sandbox.py
+      grep -F "CONFIG = \"$(realpath $program)/config\"" $program/sandbox.py
+      grep -F /nix/store/of-home-manager $program/config/nix/registry.json
       touch $out
     '';
 
