@@ -220,6 +220,20 @@ class StateTest(unittest.TestCase):
                 self.list()
                 self.assertIn("The List of Apps Could Not Be Read", self.texts())
 
+    def test_mistakes_without_a_terminal(self):
+        closed = mock.Mock()
+        closed.write.side_effect = BrokenPipeError
+        failed = mock.Mock()
+        with (
+            mock.patch("sys.stderr", closed),
+            mock.patch.object(search, "search", side_effect=OSError("gone")),
+        ):
+            self.list()
+            gui.Loop(failed).failed(OSError, OSError("x"), None)
+        closed.write.assert_called()
+        self.assertIn("The List of Apps Could Not Be Read", self.texts())
+        failed.assert_called_once()
+
     def test_offline(self):
         self.list()
         banner = self.window.page.banner

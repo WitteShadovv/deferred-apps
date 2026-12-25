@@ -40,8 +40,9 @@ needs_window = unittest.skipIf(WHY, WHY)
 
 # Writes events, sleeps, and notes a SIGTERM. $FAKE/run and $FAKE/run-yes (with
 # consent) are programs for it: a JSON list of events, numbers (seconds), {"exit": N} and
-# "deaf" for a process that ignores SIGTERM from then on, or "quiet" for one that closes
-# its output as run.py does before it becomes the app
+# "deaf" for a process that ignores SIGTERM from then on, "slow" for one that needs a
+# second to stop, or "quiet" for one that closes its output as run.py does before it
+# becomes the app
 RUN = """\
 import json, os, signal, sys, time
 from pathlib import Path
@@ -49,7 +50,9 @@ fake = Path(os.environ["FAKE"])
 arguments = sys.argv[1:]
 with open(fake / "runs", "a") as log:
     log.write(json.dumps(arguments) + "\\n")
+delay = 0
 def stopped(*_):
+    time.sleep(delay)
     (fake / "stopped").touch()
     os._exit(143)
 signal.signal(signal.SIGTERM, stopped)
@@ -58,6 +61,8 @@ for step in json.loads((fake / ("run-yes" if "--accept" in arguments else "run")
         time.sleep(step)
     elif step == "deaf":
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    elif step == "slow":
+        delay = 1
     elif step == "quiet":
         os.close(1)
     elif "exit" in step:
@@ -457,6 +462,84 @@ class OpenTest(Case):
         self.assertIn("Details", self.texts("error"))
         self.assertNotIn("the log", self.texts("error"))
         self.assertIn("No network.\nthe log", self.errors)
+
+    def test_error_is_shown_without_a_terminal(self):
+        # The terminal was closed, or its log is on a full disk
+        error = {"event": "error", "code": "offline", "message": "No network."}
+        self.program("run", {"event": "lookup"}, error, {"exit": 1})
+        reader, writer = os.pipe()
+        os.close(reader)
+        for number in (writer, os.open("/dev/full", os.O_WRONLY)):
+            (self.fake / "windows").unlink(missing_ok=True)
+            stream = open(number, "w", buffering=1)  # noqa: SIM115
+            # Without the message the window would wait forever
+            timer = threading.Timer(10, os.kill, (os.getpid(), signal.SIGTERM))
+            timer.start()
+            with contextlib.redirect_stderr(stream):
+                status = opener.open_app("gimp")
+            timer.cancel()
+            with contextlib.suppress(OSError):
+                stream.close()
+            self.assertEqual(status, 1)
+            self.assertIn("No network.", self.texts("error"))
+
+    def test_the_end_of_an_older_process_does_not_hide_an_error(self):
+        error = {"event": "error", "code": "offline", "message": "No network."}
+        self.program("run", "slow", {"event": "lookup"}, 0.3, error, {"exit": 1})
+        self.answers(
+            list=["pick gimp", "pick gimp", "close"],
+            lookup=["back", None],
+            error="wait 2 then close",
+        )
+        self.assertEqual(self.pick(), 1)
+        self.assertEqual(self.states(), [*["list", "lookup"] * 2, "error"])
+
+    def test_a_mistake_during_the_lookup_can_be_read(self):
+        self.program("run", "slow", {"event": "lookup"}, 30)
+        self.answers(error=["wait 2 then press Try Again then close", "close"])
+        with (
+            contextlib.redirect_stderr(io.StringIO()),
+            mock.patch.object(opener.Session, "on_events", side_effect=TypeError("oh")),
+            mock.patch.object(opener, "Run", side_effect=opener.Run) as started,
+        ):
+            self.assertEqual(opener.open_app("gimp"), 1)
+        self.assertIn("Something went wrong in this window.", self.texts("error"))
+        self.assertEqual(started.call_count, 2)
+        self.assertEqual(self.processes(), [])
+
+    def test_files_that_cannot_be_written_are_an_error_in_the_window(self):
+        (self.fake / "deferred-apps").write_text("not a directory")
+        self.assertEqual(self.start(), 1)
+        self.assertIn("Kdenlive could not be started.", self.texts("error"))
+        self.assertIn("deferred-apps", self.errors)
+        (self.fake / "windows").unlink()
+        self.answers(list=["pick gimp", "close"], error="back")
+        self.assertEqual(self.pick(), 130)
+        self.assertEqual(self.states(), ["list", "error", "list"])
+        self.assertIn("GIMP could not be started.", self.texts("error"))
+        self.assertEqual(self.lines("runs"), [])
+
+    def test_try_again_after_the_files_can_be_written(self):
+        self.program("run", PLAN, {"exit": 10})
+        self.answers(error="press Try Again", question="close")
+        real, calls = opener.take_lock, []
+
+        def take_lock(attribute):
+            calls.append(attribute)
+            if len(calls) == 1:
+                raise PermissionError(13, "Permission denied")
+            return real(attribute)
+
+        with mock.patch.object(opener, "take_lock", take_lock):
+            self.assertEqual(self.start(), 130)
+        self.assertEqual(calls, ["kdePackages.kdenlive"] * 2)
+        self.assertEqual(self.windows(), ["error", "question"])
+
+    def test_process_that_cannot_be_started(self):
+        with mock.patch.object(opener, "run_command", lambda *_: ["/nowhere/x"]):
+            self.assertEqual(self.start(), 1)
+        self.assertIn("Kdenlive could not be started.", self.texts("error"))
+        self.assertIn("/nowhere/x", self.errors)
 
     def test_try_again(self):
         self.program("run", PLAN, {"exit": 10})

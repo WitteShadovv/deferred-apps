@@ -9,14 +9,14 @@ the file `answers` in the directory, a JSON object with one action for each stat
     progress  Cancel                       (the same)
     error     a message                    (the same)
 
-"type gimp then enter" is two actions. A list is for the first time, the second time
-and so on. Without an action,
-a question is accepted, and a list or an error is closed. The file `windows` gets one
+"type gimp then enter" is two actions, and "wait 2" waits for two seconds. A list is for
+the first time, the second time and so on. Without an action, a question is accepted, and a list or an error is closed. The file `windows` gets one
 JSON object for each state: {"state": ..., "texts": [...], "focus": ...}.
 """
 
 import json
 import os
+import time
 
 DEFAULTS = {"question": "accept", "error": "close", "list": "close"}
 
@@ -50,6 +50,7 @@ class Robot:
         self.last = None
         self.count = {}
         self.waiting = []
+        self.since = 0
         self.stop = None
 
     # What is there
@@ -104,6 +105,8 @@ class Robot:
             self.window.pages.pop()
         elif action == "escape":
             self.window.escape()
+        elif action == "wait":
+            return time.monotonic() - self.since >= float(argument)
         elif action == "close":
             self.window.close()
         else:
@@ -127,6 +130,7 @@ class Robot:
             if self.last is None or state != self.last[0]:
                 self.count[state] = self.count.get(state, 0) + 1
                 self.waiting = self.answer(state)
+                self.since = time.monotonic()
             self.last = key
             focus = type(self.window.get_focus()).__name__
             with open(os.path.join(self.directory, "windows"), "a") as log:

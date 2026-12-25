@@ -168,9 +168,11 @@ class Run:
 def print_error(message, details=""):
     # Messages of Nix can contain anything, also commands for the terminal
     details = run.printable(run.ANSI_RE.sub("", str(details or ""))).strip()
-    print(f"deferred-apps: {one_line(message)}", file=sys.stderr)
-    if details:
-        print(details, file=sys.stderr)
+    # The terminal may be closed by now, and the window must go on without it
+    with contextlib.suppress(OSError):
+        print(f"deferred-apps: {one_line(message)}", file=sys.stderr)
+        if details:
+            print(details, file=sys.stderr)
 
 
 def starts_quietly(work):
@@ -255,6 +257,7 @@ class Session:
         self.plan = None  # what the card shows
         self.flags = []
         self.work = None
+        self.cancelled = None  # the process that Cancel was pressed for
         self.ending = set()
         self.watches = {}
         self.timers = []
@@ -285,13 +288,12 @@ class Session:
     def pick(self, attribute):
         if self.app is not None or self.closing:
             return  # two clicks
-        entry = run.index_entry(attribute)
-        lock = take_lock(attribute)
-        if lock is None:
-            name = one_line(entry["name"], 80)
-            self.window.tell(f"There is another window for {name} already.")
+        run.index_entry(attribute)
+        self.open(attribute)
+        if not self.take_lock():
+            if self.card is None:
+                self.forget_app()
             return
-        self.open(attribute, lock)
         self.begin()
         if run.accepted_app(attribute) is None:
             self.show_card()
@@ -308,10 +310,11 @@ class Session:
 
     def cancel(self):
         self.card.cancelling()
+        self.cancelled = self.work
         self.drop_work()
 
     def retry(self):
-        if self.work is None:
+        if self.work is None and (self.lock is not None or self.take_lock()):
             self.card.looking_up()
             self.begin()
 
@@ -329,11 +332,22 @@ class Session:
 
     # The picked app
 
-    def open(self, attribute, lock):
+    def open(self, attribute, lock=None):
         self.app = search.result(attribute)
         self.name = one_line(self.app["name"], 80)
         self.lock = lock
         self.plan, self.flags = None, []
+
+    def take_lock(self):
+        """Returns False if the app cannot be started now, and says why."""
+        try:
+            self.lock = take_lock(self.app["attribute"])
+        except OSError as error:
+            self.cannot_start(error)
+            return False
+        if self.lock is None:
+            self.window.tell(f"There is another window for {self.name} already.")
+        return self.lock is not None
 
     def show_card(self):
         self.forget_timers()
@@ -344,7 +358,7 @@ class Session:
     def forget_app(self):
         self.unlock()
         self.forget_timers()
-        self.app = self.plan = None
+        self.app = self.plan = self.cancelled = None
         self.status = 130
 
     def unlock(self):
@@ -367,8 +381,12 @@ class Session:
         try:
             self.work = work = work or Run(self.app["attribute"], *self.flags)
         except OSError as error:
-            self.show_error(f"{self.name} could not be started.", str(error))
+            self.cannot_start(error)
             return
+        self.watch(work)
+
+    def watch(self, work):
+        self.unwatch(work)
         self.watches[work] = self.gui.watch(
             work.descriptor, lambda: self.on_output(work)
         )
@@ -445,8 +463,11 @@ class Session:
         message = event.get("message") or f"{self.name} could not be started."
         self.show_error(message, event.get("details"), code)
 
+    def cannot_start(self, error):
+        self.show_error(f"{self.name} could not be started.", str(error))
+
     def show_error(self, message, details="", code=None):
-        print_error(message, details)
+        self.cancelled = None  # The end of that process must not hide this
         self.show_card()
         self.status = 1
         self.card.error(
@@ -455,6 +476,7 @@ class Session:
             again=code not in FINAL_ERRORS,
             setting=code == "needs-module",
         )
+        print_error(message, details)
 
     # The end of the work
 
@@ -466,7 +488,7 @@ class Session:
         work.signal(signal.SIGTERM)
         self.ending.add(work)
         self.gui.after(int(STOP_TIMEOUT * 1000), self.force, work)
-        self.gui.after(0, self.on_output, work)
+        self.watch(work)  # again, because an error in this program ends a watch
 
     def force(self, work):
         if work in self.ending:
@@ -480,19 +502,21 @@ class Session:
             work.close()
         if self.closing:
             self.finish()
-        elif self.app is not None and self.work is None and self.plan_of(work):
-            if work.started:
+        elif work.started:
+            # The request to stop came too late
+            if self.work is None and self.shows(work):
                 self.work = work
                 self.started(work)
-            else:
-                self.after_cancel()
+        elif work is self.cancelled:
+            self.after_cancel()
 
-    def plan_of(self, work):
-        """Is this the process that the card shows?"""
-        return work.attribute == self.app["attribute"] and self.card is not None
+    def shows(self, work):
+        """Is the app of this process on the card?"""
+        return self.card is not None and self.app["attribute"] == work.attribute
 
     def after_cancel(self):
         """Back to the question. Without one there is nothing to go back to."""
+        self.cancelled = None
         if self.plan:
             self.card.ask(self.plan)
         elif self.window.direct:
@@ -561,10 +585,7 @@ class Session:
 
 
 def report_no_window(error):
-    print(
-        f"deferred-apps: cannot show a window: {run.printable(str(error))}",
-        file=sys.stderr,
-    )
+    print_error(f"cannot show a window: {error}")
     return 1
 
 
@@ -588,17 +609,20 @@ def pick(words, message=None):
 
 def open_app(attribute):
     """Start an app. The window only opens if there is something to ask or to say."""
-    work = lock = None
+    work = lock = problem = None
     try:
         run.catch_stop_signals()
         run.index_entry(attribute)
         if not has_display():
             print_error(f"{NO_DISPLAY} run")
             return 1
-        if (lock := take_lock(attribute)) is None:
-            return 0  # the window for this app is already open
-        work = Run(attribute)
-        quick = run.accepted_app(attribute) is not None and starts_quietly(work)
+        try:
+            if (lock := take_lock(attribute)) is None:
+                return 0  # the window for this app is already open
+            work = Run(attribute)
+        except OSError as error:
+            problem = error  # A click has no terminal, so the window tells about it
+        quick = work and run.accepted_app(attribute) and starts_quietly(work)
         if quick:
             os.close(lock)
             lock = None
@@ -607,7 +631,9 @@ def open_app(attribute):
         session = Session()
         session.open(attribute, lock)
         lock = None
-        if quick:
+        if problem:
+            session.cannot_start(problem)
+        elif quick:
             session.show_error(f"{session.name} stopped right after it was started.")
         else:
             session.show_card()

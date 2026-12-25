@@ -136,8 +136,10 @@ class Loop:
         self.loop.quit()
 
     def failed(self, kind, value, trace):
-        # GTK goes on after an exception, and nobody would notice
-        traceback.print_exception(kind, value, trace)
+        # GTK goes on after an exception, and nobody would notice. The terminal for the
+        # messages may be closed by now.
+        with contextlib.suppress(OSError):
+            traceback.print_exception(kind, value, trace)
         with contextlib.suppress(Exception):
             self.on_failure(value)
 
@@ -163,13 +165,23 @@ def after(milliseconds, function, *arguments):
 
 
 def watch(descriptor, function):
-    """Call this while there is something to read. Returns a function that ends it."""
+    """Call this while there is something to read. Returns a function that ends it.
+
+    An exception ends it as well. It would be raised again and again.
+    """
     events = GLib.IOCondition.IN | GLib.IOCondition.HUP | GLib.IOCondition.ERR
     source = None
 
     def ready(*_):
-        function()
-        return GLib.SOURCE_CONTINUE if source is not None else GLib.SOURCE_REMOVE
+        nonlocal source
+        going_on = False
+        try:
+            function()
+            going_on = source is not None
+        finally:
+            if not going_on:
+                source = None
+        return going_on
 
     def cancel():
         nonlocal source
@@ -479,12 +491,13 @@ class SearchPage(Adw.NavigationPage):
             apps = search.search(words, limit, self.ready)
             self.fill(apps, words)
         except Exception as error:  # noqa: BLE001 - a broken list must not end the window
-            print(f"deferred-apps: {error!r}", file=sys.stderr)
             self.say(
                 "deferred-apps-error-symbolic",
                 "The List of Apps Could Not Be Read",
                 "Install the app search again.",
             )
+            with contextlib.suppress(OSError):
+                print(f"deferred-apps: {error!r}", file=sys.stderr)
 
     def fill(self, apps, words):
         if self.more:
