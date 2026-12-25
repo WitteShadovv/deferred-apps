@@ -43,6 +43,18 @@ runCommand "deferred-apps-cli"
     install -Dm644 ${./rescue.nix} "$out/libexec/deferred-apps/rescue.nix"
     install -Dm644 ${../package.nix} "$out/libexec/deferred-apps/source/package.nix"
     cp -r ${../wrappers} "$out/libexec/deferred-apps/source/wrappers"
+    # Only what package.nix reads
+    mkdir "$out/libexec/deferred-apps/source/lib"
+    ${lib.concatMapStrings
+      (name: ''
+        install -m644 ${../lib + "/${name}"} "$out/libexec/deferred-apps/source/lib/${name}"
+      '')
+      [
+        "read-script.nix"
+        "app-ids.json"
+        "desktop-entries.json"
+      ]
+    }
 
     install -Dm644 ${./completions/deferred-apps.bash} \
       "$out/share/bash-completion/completions/deferred-apps"
