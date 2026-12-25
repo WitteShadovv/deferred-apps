@@ -801,8 +801,6 @@ in
     start_server
     start_first
     sleep 2.1
-    # As after Ctrl+Z, if only the launcher goes on
-    kill -STOP "$(grep -lzx -- "[-]-wait" /proc/[0-9]*/cmdline | cut -d / -f 3)"
     go
     end_first
     [ "$(cat stdout-first)" = "children: " ] || fail "the app has a child of the launcher"
@@ -891,6 +889,13 @@ in
     reach go60 70
     silent "shows it again after a click"
     touch go70 go80
+    end_first
+    nothing_running
+
+    # As after Ctrl+Z, if only the launcher goes on
+    start_again
+    kill -STOP "$(grep -lzx -- "[-]-wait" /proc/[0-9]*/cmdline | cut -d / -f 3)"
+    touch go go60 go70 go80
     end_first
     nothing_running
 
