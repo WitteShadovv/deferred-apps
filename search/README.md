@@ -61,7 +61,7 @@ You can turn it off in the GNOME settings under Search.
 
 ## KDE Plasma
 
-Press Alt+Space and type `video editor`. The apps are listed under "Get Apps", below your installed apps.
+Press Alt+Space and type `video editor`. The apps are listed under "Get Apps", below your installed apps. KRunner shows the size of the app that you select.
 
 You can turn it off in the System Settings under Plasma Search.
 
@@ -144,6 +144,7 @@ The app is looked up before the question. This can download nixpkgs if it is not
 - Apps that need a NixOS option, such as Steam, only show that option.
 - Free apps that no binary cache has are refused. So are insecure and broken apps.
 - The size of proprietary apps is unknown.
+- GNOME shows a generic icon in the dock for the apps that you start from the search.
 - Searching uses no network. Looking up an app asks your binary caches about it.
 - If Noctalia runs as a systemd service, a restart of the service ends the apps that were started from it.
 - The list was made for x86_64-linux and one revision of nixpkgs. With another revision an app can be missing from the cache.
