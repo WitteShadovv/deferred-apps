@@ -7,7 +7,9 @@
 # Without keepFor, launchers do not renew the date. So the time of a link starts when
 # this script sees it for the first time: a file next to the directory of the links lists
 # the names that it looked after in the last run. The NixOS and the Home Manager module
-# each have a file and a timer of their own, because a user can have both.
+# each have a file and a timer of their own, because a user can have both. If both have the
+# same app, its launchers share the links. Then the script with the shorter limit leaves
+# them alone. It finds the other limit in the manifests of the installed launchers.
 #
 # Why this is no systemd-tmpfiles rule, which would look like the obvious way:
 #   - An age for a directory applies to everything in it, but apps can have
@@ -21,7 +23,7 @@
   # Script that removes the links that are too old.
   #
   # record: name of the file with the names
-  # links: list of { name = "<file name>"; hours = <limit>; }
+  # links: list of { name = "<file name>"; app = "<name of the app>"; hours = <limit>; }
   # dataHome: XDG_DATA_HOME if it is known at evaluation, otherwise null
   mkExpireScript =
     {
@@ -59,9 +61,26 @@
         fi
       done
       printf '%s\n' "''${names[@]}" > ../${record}
+
+      apps=(${lib.escapeShellArgs (map (link: link.app) links)})
+      hours=(${lib.escapeShellArgs (map (link: link.hours) links)})
+      patterns=(${lib.escapeShellArgs (map (link: escapeName link.name) links)})
+      keep=()
+      for i in "''${!names[@]}"; do
+        for profile in /run/current-system/sw "/etc/profiles/per-user/''${USER:-}" "$HOME/.nix-profile" \
+          "''${XDG_STATE_HOME:-$HOME/.local/state}/nix/profile"; do
+          manifest=""
+          { read -r manifest < "$profile/share/deferred-apps/apps.d/''${apps[i]}.json"; } 2>/dev/null
+          [[ $manifest == *'"gcRoot":true'* ]] || continue
+          # Without a number, the app stays forever
+          if ! [[ $manifest =~ '"keepForHours":'([0-9]{1,9}) ]] || [ "''${BASH_REMATCH[1]}" -gt "''${hours[i]}" ]; then
+            keep+=(! -name "''${patterns[i]}")
+          fi
+        done
+      done
       # Only links into the Nix store with the names of these apps. -mmin is the age
       # of the link itself: find does not follow links.
-      exec ${pkgs.findutils}/bin/find . -maxdepth 1 -type l -lname ${lib.escapeShellArg "${builtins.storeDir}/*"} \
+      exec ${pkgs.findutils}/bin/find . -maxdepth 1 -type l "''${keep[@]}" -lname ${lib.escapeShellArg "${builtins.storeDir}/*"} \
         \( ${lib.concatMapStringsSep " \\\n        -o " test links} \)
     '';
 }
