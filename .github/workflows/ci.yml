@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [first-launch, system-fetch, updates, deferred-paths, keep-compressed, gnome]
+        test: [first-launch, system-fetch, updates, deferred-paths, keep-compressed, gnome, plasma]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

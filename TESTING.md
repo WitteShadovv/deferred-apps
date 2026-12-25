@@ -79,6 +79,7 @@ nix build .#vmTests.first-launch -L
 | `deferred-paths` | [folders](docs/deferred-folders.md): what starts a download, waiting readers, garbage collection, sleep and switches |
 | `keep-compressed` | [compressed copies](docs/options.md#compressed-copies): offline launch, garbage collection, unsigned and damaged archives, access rights, a cache with a password |
 | `gnome` | a real app on a real GNOME desktop: popup, progress, second click, Stop button, window, start without the cache |
+| `plasma` | the same on a real KDE Plasma desktop, also a failed download and a popup that the user closes |
 
 ## Test helpers
 
