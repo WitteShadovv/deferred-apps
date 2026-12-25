@@ -74,6 +74,57 @@ in
   search-unit-tests = search.tests.unit;
   search-installed = search.tests.installed;
 
+  # The script that writes the Flathub IDs into ../search/index.json, with a stand-in for
+  # the list of apps that comes from flatnix
+  search-ids-script =
+    pkgs.runCommand "check-search-ids-script" { nativeBuildInputs = [ pkgs.python3 ]; }
+      ''
+        python3 -B - ${../scripts/update-search-ids.py} <<'EOF'
+        import importlib.util
+        import sys
+
+        spec = importlib.util.spec_from_file_location("script", sys.argv[1])
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+
+        FLATHUB = {
+            "network.loki.Session": ("Session Desktop", "https://getsession.org"),
+            "org.example.Session": ("Session", "https://example.org"),
+            "org.gimp.GIMP": ("GNU Image Manipulation Program", "https://gimp.org"),
+        }
+
+        class Database:
+            index = {"apps": {i: {"name": name} for i, (name, _) in FLATHUB.items()}}
+            has = staticmethod(FLATHUB.__contains__)
+            entry = staticmethod(lambda app_id: {})
+            lookup = staticmethod(lambda i, kind: i if i in FLATHUB else None)
+            heuristic = staticmethod(lambda names, homepage: [])
+            homepage_matches = staticmethod(lambda i, url: FLATHUB[i][1] == url)
+
+            @staticmethod
+            def names_match(app_id, names):
+                return app_id.rpartition(".")[2].lower() in names
+
+        def choose(name, pname, homepage, desktop_ids=(), known=None):
+            app = dict(name=name, pname=pname, homepage=homepage, desktop_ids=desktop_ids)
+            app |= dict(version="1", programs=[pname], metainfo=[])
+            found = script.candidates(Database, app) | ({known} - {None})
+            return script.choose({i: script.signals(Database, i, app) for i in found}, known)
+
+        # The word "desktop" does not make it another app
+        session = ("Session", "session-desktop", "https://getsession.org")
+        assert choose(*session) == "network.loki.Session"
+        # A name alone is not enough, and neither is an ID in the files
+        assert choose("Session", "other", "https://other.org") is None
+        assert choose("X", "x", None, ["org.gimp.GIMP"]) is None
+        assert choose("X", "gimp", "https://gimp.org", ["org.gimp.GIMP"]) == "org.gimp.GIMP"
+        # What people have checked needs less, but not nothing
+        assert choose("X", "gimp", None, known="org.gimp.GIMP") == "org.gimp.GIMP"
+        assert choose("X", "x", None, known="org.gimp.GIMP") is None
+        EOF
+        touch "$out"
+      '';
+
   # Off is the default, and then the module installs exactly what it did before
   search-off-packages = mkCheck "search-off-packages" (
     lib.all

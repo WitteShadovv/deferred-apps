@@ -71,6 +71,11 @@ def plain(text: str | None) -> str:
     return re.sub(r"[^a-z0-9]", "", (text or "").lower())
 
 
+def bare(name: str | None) -> str:
+    """session-desktop and Session Desktop are both Session."""
+    return re.sub(r"[-_ ]desktop$", "", name or "", flags=re.IGNORECASE)
+
+
 def files_by_package(listing: str) -> dict[str, dict[str, set[str]]]:
     """The files of a package, by its attribute and by its name with the version."""
     found = collections.defaultdict(lambda: collections.defaultdict(set))
@@ -109,9 +114,9 @@ def alias(rules, database, app: dict) -> str | None:
 def candidates(database, app: dict) -> set[str]:
     names = [app["pname"], *app["programs"], *app["desktop_ids"], *app["metainfo"]]
     found = set(database.heuristic(names, app["homepage"]))
-    title = plain(app["name"])
+    title = plain(bare(app["name"]))
     for app_id, known in database.index["apps"].items():
-        if database.has(app_id) and plain(known.get("name")) == title:
+        if database.has(app_id) and plain(bare(known.get("name"))) == title:
             found.add(app_id)
     # Many old apps with a similar name are not updated on Flathub any more
     old = {i for i in found if database.entry(i).get("eol")}
@@ -133,12 +138,12 @@ def signals(database, app_id: str, app: dict) -> set[str]:
     found = set()
     if app_id in own_ids(database, app):
         found.add("id")
-    if database.names_match(app_id, app["programs"]):
+    if database.names_match(app_id, [*app["programs"], *map(bare, app["programs"])]):
         found.add("program")
     # com.mattermost.Desktop is mattermost-desktop
-    if database.names_match(app_id, [app["pname"]]) or plain(app["pname"]) == plain(
-        "".join(owner) + last
-    ):
+    if database.names_match(app_id, [app["pname"], bare(app["pname"])]) or plain(
+        app["pname"]
+    ) == plain("".join(owner) + last):
         found.add("pname")
     # github.com/VSCodium/vscodium belongs to com.vscodium
     places = {plain(part) for part in re.split(r"[/.]", app["homepage"] or "")}
@@ -146,7 +151,7 @@ def signals(database, app_id: str, app: dict) -> set[str]:
         map(plain, owner)
     ):
         found.add("homepage")
-    if plain(known.get("name")) == plain(app["name"]):
+    if plain(bare(known.get("name"))) == plain(bare(app["name"])):
         found.add("title")
     return found
 
