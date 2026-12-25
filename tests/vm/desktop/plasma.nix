@@ -165,22 +165,49 @@ pkgs.testers.runNixOSTest {
         wait_for("closed menu", lambda: "scientific" not in text(FIRST_RESULT))
 
 
+    def send_mouse(events: list) -> None:
+        arguments: dict[str, Any] = {"events": events}
+        assert machine.qmp_client
+        machine.qmp_client.send("input-send-event", arguments)
+
+
+    def move(x: int, y: int) -> None:
+        places = [("x", round(x * 32767 / 1280)), ("y", round(y * 32767 / 800))]
+        send_mouse([{"type": "abs", "data": {"axis": axis, "value": value}} for axis, value in places])
+        machine.sleep(1)
+
+
     def click(x: int, y: int) -> None:
-        def send(events: list) -> None:
-            arguments: dict[str, Any] = {"events": events}
-            assert machine.qmp_client
-            machine.qmp_client.send("input-send-event", arguments)
-
-        def move(x: int, y: int) -> None:
-            places = [("x", round(x * 32767 / 1280)), ("y", round(y * 32767 / 800))]
-            send([{"type": "abs", "data": {"axis": axis, "value": value}} for axis, value in places])
-            machine.sleep(1)
-
         move(x, y)
         for down in [True, False]:
-            send([{"type": "btn", "data": {"down": down, "button": "left"}}])
+            send_mouse([{"type": "btn", "data": {"down": down, "button": "left"}}])
         # A popup stays as long as the pointer is on it
         move(300, 300)
+
+
+    def find_stop() -> tuple | None:
+        """Where is the Stop button of the answer to a second click?"""
+        found = words(POPUPS)
+        if "Still downloading" not in " ".join(word for word, _, _ in found):
+            return None
+        return next(((x, y) for word, x, y in found if word == "Stop"), None)
+
+
+    def click_stop() -> bool:
+        """Click the app again and then Stop. False if the answer has closed before the pointer
+        is on it. It closes after 5 seconds, which can be too short on a slow machine."""
+        seen: list = []
+        start_from_menu()
+        wait_for("answer", lambda: seen.append(find_stop()) or seen[-1])
+        move(*seen[-1])
+        # From now on, it stays
+        place = find_stop()
+        if not place:
+            move(300, 300)
+            return False
+        assert popups() == 1
+        click(*place)
+        return True
 
 
     def panel_shows_icon() -> bool:
@@ -229,9 +256,7 @@ pkgs.testers.runNixOSTest {
         wait_for("progress after the answer", lambda: popup("Starting Kcalc", "% done"))
 
     with subtest("Stop ends the download"):
-        start_from_menu()
-        wait_for("answer", lambda: popup("Still downloading", "Stop"))
-        click(*next((x, y) for word, x, y in words(POPUPS) if word == "Stop"))
+        wait_for("answer that stays", click_stop, timeout=5 * MINUTE)
         wait_for("end of the launcher", lambda: not launchers())
         wait_for("end of the popup", lambda: popups() == 0)
         assert not is_downloaded() and not app_windows()
