@@ -163,7 +163,7 @@ The question comes again if an update of deferred-apps gives an app other permis
 
 The first start takes longer, because flatnix builds the sandbox. Later starts check it again, which takes about 0.1 s. A change of your nixpkgs or of the settings of flatnix leads to a new one.
 
-The search remembers the sandboxes in `/var/lib/deferred-apps-search`, where no app can write. Only the NixOS module makes this directory. Without it, the first start of an app after each login builds the sandbox again.
+The search remembers the sandboxes in `/var/lib/deferred-apps-search`, where no app can write. Only the NixOS module makes this directory. Without it, the first start of an app after each login builds the sandbox again. That needs a network if your nixpkgs is not pinned.
 
 Some apps, such as Heroic and Zoom, need about 20 MB of build tools for that the first time. The question says so.
 
