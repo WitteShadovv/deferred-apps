@@ -16,6 +16,9 @@
 # would run the app with no sandbox, so both hang on the same list
 # (`managedNames`), and an assertion compares the result.
 #
+# With programs.deferredApps.search.enable, the apps from the search start through
+# `flatnix run`, see ../search/sandbox.py. This file turns that command on.
+#
 # ./shared.nix imports this file and passes every launcher through the internal
 # `finishLauncher` function. Nothing here needs flatnix as a flake input.
 { target }:
@@ -34,6 +37,8 @@ let
   hasFlatnix = options ? security && options.security ? flatnix;
   flatnixOn = hasFlatnix && config.security.flatnix.enable;
   recipeMode = cfg.flatnix.enable;
+  # Older versions of flatnix have no `flatnix run`
+  hasRun = hasFlatnix && options.security.flatnix ? imperativeRun;
 
   inherit (import ../package.nix { inherit pkgs lib; })
     getPnameFromPackage
@@ -71,6 +76,24 @@ let
   # What ends up installed, after flatnix has replaced packages by wrappers.
   # Only for warnings and assertions.
   installed = import ../lib/installed-packages.nix { inherit lib target config; };
+
+  # ===========================================================================
+  # The app search
+  # ===========================================================================
+  # Home Manager alone puts flatnix's command into the profile of the user. An app
+  # that may write to the home directory could replace the profile, so the search has
+  # to know the store path. On NixOS the command is at a place that only root changes.
+  systemCommand = "/run/current-system/sw/bin/flatnix";
+  commandPackage = lib.findFirst (
+    p: p.flatnixSkip or false && p.meta.mainProgram or null == "flatnix"
+  ) null config.home.packages;
+  command =
+    if target == "nixos" || !flatnixOn then
+      null
+    else if commandPackage == null then
+      systemCommand
+    else
+      lib.getExe commandPackage;
 
   # ===========================================================================
   # Recipe mode off: say what will go wrong
@@ -261,6 +284,14 @@ in
       '';
     };
 
+    command = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      internal = true;
+      readOnly = true;
+      default = command;
+      description = "The flatnix command for the app search, null to find it on NixOS.";
+    };
+
     launchers = lib.mkOption {
       type = lib.types.listOf lib.types.raw;
       internal = true;
@@ -284,20 +315,21 @@ in
   # finishLauncher
   config = lib.optionalAttrs hasFlatnix (
     lib.mkIf cfg.enable {
-      security.flatnix.exclude = lib.mkIf recipeMode managedNames;
+      security.flatnix = {
+        exclude = lib.mkIf recipeMode managedNames;
+      }
+      // lib.optionalAttrs hasRun {
+        # A default, so that the user can still say no
+        imperativeRun.enable = lib.mkIf cfg.search.enable (lib.mkDefault true);
+      };
 
-      warnings = lib.optional (flatnixOn && !recipeMode && broken ++ unsandboxed != [ ]) guardWarning;
+      warnings =
+        lib.optional (flatnixOn && !recipeMode && broken ++ unsandboxed != [ ]) guardWarning
+        ++ lib.optional (flatnixOn && !hasRun && cfg.search.enable) ''
+          programs.deferredApps.search.enable: this flatnix has no command `flatnix run`,
+          so the search finds apps but does not start them. Update flatnix.'';
 
-      assertions = [
-        {
-          assertion = !(flatnixOn && cfg.search.enable);
-          message = ''
-            programs.deferredApps.search.enable does not work together with flatnix.
-            Apps from the search would start without its sandbox, so they do not start at all.
-            Turn off one of the two.'';
-        }
-      ]
-      ++ lib.optionals recipeMode [
+      assertions = lib.optionals recipeMode [
         {
           assertion = flatnixOn;
           message = needsFlatnix;

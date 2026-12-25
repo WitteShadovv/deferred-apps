@@ -180,37 +180,103 @@ in
       touch "$out"
     '';
 
-  # An app from the search would start outside of the sandbox
+  # With flatnix the apps start through `flatnix run`, which has to be turned on
   search-flatnix =
     let
-      failures =
-        eval: target: options:
-        lib.filter (a: !a.assertion && lib.hasInfix "search.enable" a.message)
-          (eval {
-            imports = [
-              (stub.module target)
-              options
-            ];
-            programs.deferredApps = {
-              enable = true;
-              search.enable = true;
+      evaluate =
+        {
+          target,
+          module ? stub.module,
+          enable ? true,
+          search ? true,
+          extra ? { },
+        }:
+        ((if target == "nixos" then evalModule else evalHomeModule) {
+          imports = [
+            (module target)
+            extra
+          ]
+          ++ lib.optional (target != "nixos") {
+            options = {
+              warnings = lib.mkOption { type = lib.types.listOf lib.types.str; };
+              assertions = lib.mkOption { type = lib.types.listOf lib.types.raw; };
             };
-          }).config.assertions;
-      on.security.flatnix.enable = true;
-      off.security.flatnix.enable = false;
-      withAssertions = config: {
-        imports = [ config ];
-        options = {
-          warnings = lib.mkOption { type = lib.types.listOf lib.types.str; };
-          assertions = lib.mkOption { type = lib.types.listOf lib.types.raw; };
-        };
-      };
-      evalHome = config: evalHomeModule (withAssertions config);
+          };
+          security.flatnix.enable = enable;
+          programs.deferredApps = {
+            enable = true;
+            search.enable = search;
+          };
+        }).config;
+      runs = args: (evaluate args).security.flatnix.imperativeRun.enable;
+      command = args: (evaluate args).programs.deferredApps.flatnix.command;
+      complaints =
+        args:
+        let
+          config = evaluate args;
+        in
+        lib.filter (lib.hasInfix "search.enable") (
+          config.warnings ++ map (a: a.message) (lib.filter (a: !a.assertion) config.assertions)
+        );
+      refused.security.flatnix.imperativeRun.enable = false;
+      alone.home.packages = [ stub.command ];
+      home = "home-manager";
     in
     mkCheck "search-flatnix" (
-      lib.length (failures evalModule "nixos" on) == 1
-      && failures evalModule "nixos" off == [ ]
-      && lib.length (failures evalHome "home-manager" on) == 1
-      && failures evalHome "home-manager" off == [ ]
+      lib.all
+        (
+          target:
+          runs { inherit target; }
+          && complaints { inherit target; } == [ ]
+          && !runs {
+            inherit target;
+            search = false;
+          }
+          # The user has the last word, and then the command says what is missing
+          && !runs {
+            inherit target;
+            extra = refused;
+          }
+          &&
+            lib.length (complaints {
+              inherit target;
+              module = stub.oldModule;
+            }) == 1
+          &&
+            complaints {
+              inherit target;
+              module = stub.oldModule;
+              enable = false;
+            } == [ ]
+        )
+        [
+          "nixos"
+          home
+        ]
+      && command { target = "nixos"; } == null
+      && command { target = home; } == "/run/current-system/sw/bin/flatnix"
+      &&
+        command {
+          target = home;
+          extra = alone;
+        } == lib.getExe stub.command
+      &&
+        command {
+          target = home;
+          extra = alone;
+          enable = false;
+        } == null
     );
+
+  # Home Manager alone: the command knows the store path of flatnix, and has a Nix
+  search-flatnix-home-manager =
+    pkgs.runCommand "check-search-flatnix-home-manager"
+      { search = pkgs.callPackage ../search { flatnix = lib.getExe stub.command; }; }
+      ''
+        file=$(readlink -f "$search/share/applications/deferred-apps-search.desktop")
+        file=''${file%/share/*}/libexec/deferred-apps-search/sandbox.py
+        grep -xF 'FLATNIX = "${lib.getExe stub.command}"' "$file"
+        grep -xF 'NIX = "${pkgs.nix}/bin"' "$file"
+        touch "$out"
+      '';
 }

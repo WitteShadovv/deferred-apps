@@ -58,7 +58,7 @@ let
 
   cli = pkgs.callPackage ../cli { };
   # The command with the app search, and the files for the desktops
-  search = pkgs.callPackage ../search { };
+  search = pkgs.callPackage ../search { flatnix = cfg.flatnix.command; };
 
   inherit (import ../lib/keep-for.nix { inherit pkgs lib; }) mkExpireScript;
 
@@ -969,7 +969,9 @@ in
         `deferred-apps` command gets the subcommands `search`, `run` and `open`.
         A window asks before an app is downloaded for the first time.
 
-        This does not work together with flatnix.
+        With flatnix the apps start in its sandbox. This turns on
+        `security.flatnix.imperativeRun.enable`. If you turn it off, no app starts
+        from the search.
       '';
     };
 
