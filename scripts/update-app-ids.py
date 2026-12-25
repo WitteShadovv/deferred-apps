@@ -37,8 +37,8 @@ APP_ID = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z0-9_][A-Za-z0-9_-]*){2,}"
 MINIMUM = 1000
 
 
-def locate(directory: str) -> str:
-    command = ["nix-locate", "--db", directory, "--regex", ENTRIES]
+def locate(directory: str, pattern: str = ENTRIES) -> str:
+    command = ["nix-locate", "--db", directory, "--regex", pattern]
     shell = ["nix", "shell", "--inputs-from", str(ROOT), "nixpkgs#nix-index", "-c"]
     return subprocess.run(
         shell + command, check=True, stdout=subprocess.PIPE, text=True
@@ -87,13 +87,17 @@ def app_ids(listing: str) -> dict[str, str]:
     return {name: app_id for name, app_id in sorted(chosen.items()) if app_id}
 
 
-def main() -> None:
+def listing(pattern: str = ENTRIES) -> str:
+    """The matching files of all packages."""
+    if len(sys.argv) > 1:
+        return locate(sys.argv[1], pattern)
     with tempfile.TemporaryDirectory() as directory:
-        if len(sys.argv) > 1:
-            directory = sys.argv[1]
-        else:
-            urllib.request.urlretrieve(INDEX, f"{directory}/files")
-        ids = app_ids(locate(directory))
+        urllib.request.urlretrieve(INDEX, f"{directory}/files")
+        return locate(directory, pattern)
+
+
+def main() -> None:
+    ids = app_ids(listing())
     if len(ids) < MINIMUM:
         raise SystemExit(f"only {len(ids)} IDs found, {TARGET} is unchanged")
     TARGET.write_text(json.dumps(ids, indent=0) + "\n", encoding="utf-8")

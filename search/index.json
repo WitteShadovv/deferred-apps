@@ -14,7 +14,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "1password",
-      "icon_name": "1password"
+      "icon_name": "1password",
+      "app_id": "com.onepassword.OnePassword"
     },
     "abiword": {
       "name": "AbiWord",
@@ -27,7 +28,8 @@
       "size_upto": 82418074,
       "needs_module": null,
       "program": "abiword",
-      "icon_name": "abiword"
+      "icon_name": "abiword",
+      "app_id": "com.abisource.AbiWord"
     },
     "aegisub": {
       "name": "Aegisub",
@@ -40,7 +42,8 @@
       "size_upto": 309015347,
       "needs_module": null,
       "program": "aegisub",
-      "icon_name": "aegisub"
+      "icon_name": "aegisub",
+      "app_id": "org.aegisub.Aegisub"
     },
     "aisleriot": {
       "name": "AisleRiot",
@@ -53,7 +56,8 @@
       "size_upto": 241487053,
       "needs_module": null,
       "program": "sol",
-      "icon_name": "gnome-aisleriot"
+      "icon_name": "gnome-aisleriot",
+      "app_id": "org.gnome.Aisleriot"
     },
     "alacritty": {
       "name": "Alacritty",
@@ -66,7 +70,8 @@
       "size_upto": 50436506,
       "needs_module": null,
       "program": "alacritty",
-      "icon_name": "Alacritty"
+      "icon_name": "Alacritty",
+      "app_id": null
     },
     "amberol": {
       "name": "Amberol",
@@ -79,7 +84,8 @@
       "size_upto": 281437798,
       "needs_module": null,
       "program": "amberol",
-      "icon_name": "io.bassi.Amberol"
+      "icon_name": "io.bassi.Amberol",
+      "app_id": "io.bassi.Amberol"
     },
     "android-studio": {
       "name": "Android Studio",
@@ -92,7 +98,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "android-studio",
-      "icon_name": "android-studio"
+      "icon_name": "android-studio",
+      "app_id": "com.google.AndroidStudio"
     },
     "anki": {
       "name": "Anki",
@@ -105,7 +112,8 @@
       "size_upto": 512124518,
       "needs_module": null,
       "program": "anki",
-      "icon_name": "anki"
+      "icon_name": "anki",
+      "app_id": "net.ankiweb.Anki"
     },
     "anydesk": {
       "name": "AnyDesk",
@@ -118,7 +126,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "anydesk",
-      "icon_name": "anydesk"
+      "icon_name": "anydesk",
+      "app_id": "com.anydesk.Anydesk"
     },
     "ardour": {
       "name": "Ardour",
@@ -131,7 +140,8 @@
       "size_upto": 321493402,
       "needs_module": null,
       "program": "ardour9",
-      "icon_name": "ardour"
+      "icon_name": "ardour",
+      "app_id": "org.ardour.Ardour"
     },
     "kdePackages.ark": {
       "name": "Ark",
@@ -144,7 +154,8 @@
       "size_upto": 428762726,
       "needs_module": null,
       "program": "ark",
-      "icon_name": "ark"
+      "icon_name": "ark",
+      "app_id": "org.kde.ark"
     },
     "audacity": {
       "name": "Audacity",
@@ -157,7 +168,8 @@
       "size_upto": 284164096,
       "needs_module": null,
       "program": "audacity",
-      "icon_name": "audacity"
+      "icon_name": "audacity",
+      "app_id": "org.audacityteam.Audacity"
     },
     "wesnoth": {
       "name": "Battle for Wesnoth",
@@ -170,7 +182,8 @@
       "size_upto": 715862835,
       "needs_module": null,
       "program": "wesnoth",
-      "icon_name": "wesnoth-icon"
+      "icon_name": "wesnoth-icon",
+      "app_id": "org.wesnoth.Wesnoth"
     },
     "bitwarden-desktop": {
       "name": "Bitwarden",
@@ -183,7 +196,8 @@
       "size_upto": 421422694,
       "needs_module": null,
       "program": "bitwarden",
-      "icon_name": "bitwarden"
+      "icon_name": "bitwarden",
+      "app_id": "com.bitwarden.desktop"
     },
     "bleachbit": {
       "name": "BleachBit",
@@ -196,7 +210,8 @@
       "size_upto": 151728947,
       "needs_module": null,
       "program": "bleachbit",
-      "icon_name": "bleachbit"
+      "icon_name": "bleachbit",
+      "app_id": "org.bleachbit.BleachBit"
     },
     "blender": {
       "name": "Blender",
@@ -209,7 +224,8 @@
       "size_upto": 1181116006,
       "needs_module": null,
       "program": "blender",
-      "icon_name": "blender"
+      "icon_name": "blender",
+      "app_id": "org.blender.Blender"
     },
     "blueman": {
       "name": "Blueman",
@@ -222,7 +238,8 @@
       "size_upto": 182871654,
       "needs_module": "services.blueman.enable",
       "program": "blueman-manager",
-      "icon_name": "blueman"
+      "icon_name": "blueman",
+      "app_id": null
     },
     "bottles": {
       "name": "Bottles",
@@ -235,7 +252,8 @@
       "size_upto": 788319437,
       "needs_module": null,
       "program": "bottles",
-      "icon_name": "com.usebottles.bottles"
+      "icon_name": "com.usebottles.bottles",
+      "app_id": "com.usebottles.bottles"
     },
     "brave": {
       "name": "Brave",
@@ -248,7 +266,8 @@
       "size_upto": 497129882,
       "needs_module": null,
       "program": "brave",
-      "icon_name": "brave-browser"
+      "icon_name": "brave-browser",
+      "app_id": "com.brave.Browser"
     },
     "bruno": {
       "name": "Bruno",
@@ -261,7 +280,8 @@
       "size_upto": 442918502,
       "needs_module": null,
       "program": "bruno",
-      "icon_name": "application-default-icon"
+      "icon_name": "application-default-icon",
+      "app_id": "com.usebruno.Bruno"
     },
     "calibre": {
       "name": "calibre",
@@ -274,7 +294,8 @@
       "size_upto": 1181116006,
       "needs_module": null,
       "program": "calibre",
-      "icon_name": "calibre-gui"
+      "icon_name": "calibre-gui",
+      "app_id": "com.calibre_ebook.calibre"
     },
     "celluloid": {
       "name": "Celluloid",
@@ -287,7 +308,8 @@
       "size_upto": 351168102,
       "needs_module": null,
       "program": "celluloid",
-      "icon_name": "io.github.celluloid_player.Celluloid"
+      "icon_name": "io.github.celluloid_player.Celluloid",
+      "app_id": "io.github.celluloid_player.Celluloid"
     },
     "cheese": {
       "name": "Cheese",
@@ -300,7 +322,8 @@
       "size_upto": 381262234,
       "needs_module": null,
       "program": "cheese",
-      "icon_name": "org.gnome.Cheese"
+      "icon_name": "org.gnome.Cheese",
+      "app_id": "org.gnome.Cheese"
     },
     "chromium": {
       "name": "Chromium",
@@ -313,7 +336,8 @@
       "size_upto": 470705766,
       "needs_module": null,
       "program": "chromium",
-      "icon_name": "chromium"
+      "icon_name": "chromium",
+      "app_id": "org.chromium.Chromium"
     },
     "claws-mail": {
       "name": "Claws Mail",
@@ -326,7 +350,8 @@
       "size_upto": 266233446,
       "needs_module": null,
       "program": "claws-mail",
-      "icon_name": "claws-mail"
+      "icon_name": "claws-mail",
+      "app_id": "org.claws_mail.Claws-Mail"
     },
     "cozy": {
       "name": "Cozy",
@@ -339,7 +364,8 @@
       "size_upto": 283639808,
       "needs_module": null,
       "program": "com.github.geigi.cozy",
-      "icon_name": "com.github.geigi.cozy"
+      "icon_name": "com.github.geigi.cozy",
+      "app_id": "com.github.geigi.cozy"
     },
     "cpu-x": {
       "name": "CPU-X",
@@ -352,7 +378,8 @@
       "size_upto": 165150720,
       "needs_module": null,
       "program": "cpu-x",
-      "icon_name": "io.github.thetumultuousunicornofdarkness.cpu-x"
+      "icon_name": "io.github.thetumultuousunicornofdarkness.cpu-x",
+      "app_id": "io.github.thetumultuousunicornofdarkness.cpu-x"
     },
     "curtail": {
       "name": "Curtail",
@@ -365,7 +392,8 @@
       "size_upto": 286890394,
       "needs_module": null,
       "program": "curtail",
-      "icon_name": "com.github.huluti.Curtail"
+      "icon_name": "com.github.huluti.Curtail",
+      "app_id": "com.github.huluti.Curtail"
     },
     "darktable": {
       "name": "Darktable",
@@ -378,7 +406,8 @@
       "size_upto": 396571443,
       "needs_module": null,
       "program": "darktable",
-      "icon_name": "darktable"
+      "icon_name": "darktable",
+      "app_id": "org.darktable.Darktable"
     },
     "davinci-resolve": {
       "name": "DaVinci Resolve",
@@ -391,7 +420,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "davinci-resolve",
-      "icon_name": "davinci-resolve"
+      "icon_name": "davinci-resolve",
+      "app_id": null
     },
     "sqlitebrowser": {
       "name": "DB Browser for SQLite",
@@ -404,7 +434,8 @@
       "size_upto": 111044198,
       "needs_module": null,
       "program": "sqlitebrowser",
-      "icon_name": "sqlitebrowser"
+      "icon_name": "sqlitebrowser",
+      "app_id": "org.sqlitebrowser.sqlitebrowser"
     },
     "dbeaver-bin": {
       "name": "DBeaver",
@@ -417,7 +448,8 @@
       "size_upto": 743125811,
       "needs_module": null,
       "program": "dbeaver",
-      "icon_name": "dbeaver"
+      "icon_name": "dbeaver",
+      "app_id": "io.dbeaver.DBeaverCommunity"
     },
     "deluge": {
       "name": "Deluge",
@@ -430,7 +462,8 @@
       "size_upto": 194930278,
       "needs_module": null,
       "program": "deluge",
-      "icon_name": "deluge"
+      "icon_name": "deluge",
+      "app_id": "org.deluge_torrent.deluge"
     },
     "dia": {
       "name": "Dia",
@@ -443,7 +476,8 @@
       "size_upto": 150680371,
       "needs_module": null,
       "program": "dia",
-      "icon_name": "dia"
+      "icon_name": "dia",
+      "app_id": null
     },
     "dialect": {
       "name": "Dialect",
@@ -456,7 +490,8 @@
       "size_upto": 303353037,
       "needs_module": null,
       "program": "dialect",
-      "icon_name": "app.drey.Dialect"
+      "icon_name": "app.drey.Dialect",
+      "app_id": "app.drey.Dialect"
     },
     "digikam": {
       "name": "digiKam",
@@ -469,7 +504,8 @@
       "size_upto": 787375718,
       "needs_module": null,
       "program": "digikam",
-      "icon_name": "digikam"
+      "icon_name": "digikam",
+      "app_id": "org.kde.digikam"
     },
     "dino": {
       "name": "Dino",
@@ -482,7 +518,8 @@
       "size_upto": 288463258,
       "needs_module": null,
       "program": "dino",
-      "icon_name": "im.dino.Dino"
+      "icon_name": "im.dino.Dino",
+      "app_id": "im.dino.Dino"
     },
     "discord": {
       "name": "Discord",
@@ -495,7 +532,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "Discord",
-      "icon_name": "discord"
+      "icon_name": "discord",
+      "app_id": "com.discordapp.Discord"
     },
     "baobab": {
       "name": "Disk Usage Analyzer",
@@ -508,7 +546,8 @@
       "size_upto": 264346010,
       "needs_module": null,
       "program": "baobab",
-      "icon_name": "org.gnome.baobab"
+      "icon_name": "org.gnome.baobab",
+      "app_id": "org.gnome.baobab"
     },
     "simple-scan": {
       "name": "Document Scanner",
@@ -521,7 +560,8 @@
       "size_upto": 281752371,
       "needs_module": null,
       "program": "simple-scan",
-      "icon_name": "org.gnome.SimpleScan"
+      "icon_name": "org.gnome.SimpleScan",
+      "app_id": "org.gnome.SimpleScan"
     },
     "kdePackages.dolphin": {
       "name": "Dolphin",
@@ -534,7 +574,8 @@
       "size_upto": 465462886,
       "needs_module": null,
       "program": "dolphin",
-      "icon_name": "org.kde.dolphin"
+      "icon_name": "org.kde.dolphin",
+      "app_id": "org.kde.dolphin"
     },
     "dolphin-emu": {
       "name": "Dolphin Emulator",
@@ -547,7 +588,8 @@
       "size_upto": 339004621,
       "needs_module": null,
       "program": "dolphin-emu",
-      "icon_name": "dolphin-emu"
+      "icon_name": "dolphin-emu",
+      "app_id": "org.DolphinEmu.dolphin-emu"
     },
     "drawio": {
       "name": "draw.io",
@@ -560,7 +602,8 @@
       "size_upto": 470600909,
       "needs_module": null,
       "program": "drawio",
-      "icon_name": "drawio"
+      "icon_name": "drawio",
+      "app_id": "com.jgraph.drawio.desktop"
     },
     "drawing": {
       "name": "Drawing",
@@ -573,7 +616,8 @@
       "size_upto": 154769818,
       "needs_module": null,
       "program": "drawing",
-      "icon_name": "com.github.maoschanz.drawing"
+      "icon_name": "com.github.maoschanz.drawing",
+      "app_id": "com.github.maoschanz.drawing"
     },
     "dropbox": {
       "name": "Dropbox",
@@ -586,7 +630,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "dropbox",
-      "icon_name": "dropbox"
+      "icon_name": "dropbox",
+      "app_id": "com.dropbox.Client"
     },
     "deja-dup": {
       "name": "Déjà Dup",
@@ -599,7 +644,8 @@
       "size_upto": 343094067,
       "needs_module": null,
       "program": "deja-dup",
-      "icon_name": "org.gnome.DejaDup"
+      "icon_name": "org.gnome.DejaDup",
+      "app_id": "org.gnome.DejaDup"
     },
     "easyeffects": {
       "name": "Easy Effects",
@@ -612,7 +658,8 @@
       "size_upto": 685034701,
       "needs_module": null,
       "program": "easyeffects",
-      "icon_name": "com.github.wwmm.easyeffects"
+      "icon_name": "com.github.wwmm.easyeffects",
+      "app_id": "com.github.wwmm.easyeffects"
     },
     "element-desktop": {
       "name": "Element",
@@ -625,7 +672,8 @@
       "size_upto": 472383488,
       "needs_module": null,
       "program": "element-desktop",
-      "icon_name": "element"
+      "icon_name": "element",
+      "app_id": "im.riot.Riot"
     },
     "kdePackages.elisa": {
       "name": "Elisa",
@@ -638,7 +686,8 @@
       "size_upto": 524812288,
       "needs_module": null,
       "program": "elisa",
-      "icon_name": "elisa"
+      "icon_name": "elisa",
+      "app_id": "org.kde.elisa"
     },
     "emacs": {
       "name": "Emacs",
@@ -651,7 +700,8 @@
       "size_upto": 269064602,
       "needs_module": null,
       "program": "emacs",
-      "icon_name": "emacs"
+      "icon_name": "emacs",
+      "app_id": "org.gnu.emacs"
     },
     "errands": {
       "name": "Errands",
@@ -664,7 +714,8 @@
       "size_upto": 289197261,
       "needs_module": null,
       "program": "errands",
-      "icon_name": "gnome-todo"
+      "icon_name": "gnome-todo",
+      "app_id": "io.github.mrvladus.List"
     },
     "evince": {
       "name": "Evince",
@@ -677,7 +728,8 @@
       "size_upto": 347498086,
       "needs_module": null,
       "program": "evince",
-      "icon_name": "org.gnome.Evince"
+      "icon_name": "org.gnome.Evince",
+      "app_id": "org.gnome.Evince"
     },
     "evolution": {
       "name": "Evolution",
@@ -690,7 +742,8 @@
       "size_upto": 531313459,
       "needs_module": null,
       "program": "evolution",
-      "icon_name": "evolution"
+      "icon_name": "evolution",
+      "app_id": "org.gnome.Evolution"
     },
     "eyedropper": {
       "name": "Eyedropper",
@@ -703,7 +756,8 @@
       "size_upto": 275356058,
       "needs_module": null,
       "program": "eyedropper",
-      "icon_name": "com.github.finefindus.eyedropper"
+      "icon_name": "com.github.finefindus.eyedropper",
+      "app_id": "com.github.finefindus.eyedropper"
     },
     "mediawriter": {
       "name": "Fedora Media Writer",
@@ -716,7 +770,8 @@
       "size_upto": 248407654,
       "needs_module": null,
       "program": "mediawriter",
-      "icon_name": "org.fedoraproject.MediaWriter"
+      "icon_name": "org.fedoraproject.MediaWriter",
+      "app_id": "org.fedoraproject.MediaWriter"
     },
     "file-roller": {
       "name": "File Roller",
@@ -729,7 +784,8 @@
       "size_upto": 327680000,
       "needs_module": null,
       "program": "file-roller",
-      "icon_name": "org.gnome.FileRoller"
+      "icon_name": "org.gnome.FileRoller",
+      "app_id": "org.gnome.FileRoller"
     },
     "kdePackages.filelight": {
       "name": "Filelight",
@@ -742,7 +798,8 @@
       "size_upto": 421632410,
       "needs_module": null,
       "program": "filelight",
-      "icon_name": "filelight"
+      "icon_name": "filelight",
+      "app_id": "org.kde.filelight"
     },
     "filezilla": {
       "name": "FileZilla",
@@ -755,7 +812,8 @@
       "size_upto": 250714522,
       "needs_module": null,
       "program": "filezilla",
-      "icon_name": "filezilla"
+      "icon_name": "filezilla",
+      "app_id": "org.filezillaproject.Filezilla"
     },
     "firefox": {
       "name": "Firefox",
@@ -768,7 +826,8 @@
       "size_upto": 404121190,
       "needs_module": null,
       "program": "firefox",
-      "icon_name": "firefox"
+      "icon_name": "firefox",
+      "app_id": "org.mozilla.firefox"
     },
     "flameshot": {
       "name": "Flameshot",
@@ -781,7 +840,8 @@
       "size_upto": 154350387,
       "needs_module": null,
       "program": "flameshot",
-      "icon_name": "flameshot"
+      "icon_name": "flameshot",
+      "app_id": "org.flameshot.Flameshot"
     },
     "foliate": {
       "name": "Foliate",
@@ -794,7 +854,8 @@
       "size_upto": 356935270,
       "needs_module": null,
       "program": "foliate",
-      "icon_name": "com.github.johnfactotum.Foliate"
+      "icon_name": "com.github.johnfactotum.Foliate",
+      "app_id": "com.github.johnfactotum.Foliate"
     },
     "font-manager": {
       "name": "Font Manager",
@@ -807,7 +868,8 @@
       "size_upto": 325582848,
       "needs_module": null,
       "program": "font-manager",
-      "icon_name": "org.gnome.FontManager"
+      "icon_name": "org.gnome.FontManager",
+      "app_id": null
     },
     "fractal": {
       "name": "Fractal",
@@ -820,7 +882,8 @@
       "size_upto": 335020032,
       "needs_module": null,
       "program": "fractal",
-      "icon_name": "org.gnome.Fractal"
+      "icon_name": "org.gnome.Fractal",
+      "app_id": "org.gnome.Fractal"
     },
     "fragments": {
       "name": "Fragments",
@@ -833,7 +896,8 @@
       "size_upto": 271056896,
       "needs_module": null,
       "program": "fragments",
-      "icon_name": "de.haeckerfelix.Fragments"
+      "icon_name": "de.haeckerfelix.Fragments",
+      "app_id": "de.haeckerfelix.Fragments"
     },
     "freecad": {
       "name": "FreeCAD",
@@ -846,7 +910,8 @@
       "size_upto": 1288490189,
       "needs_module": null,
       "program": "freecad",
-      "icon_name": "org.freecad.FreeCAD"
+      "icon_name": "org.freecad.FreeCAD",
+      "app_id": "org.freecad.FreeCAD"
     },
     "freeplane": {
       "name": "Freeplane",
@@ -859,7 +924,8 @@
       "size_upto": 475529216,
       "needs_module": null,
       "program": "freeplane",
-      "icon_name": "freeplane"
+      "icon_name": "freeplane",
+      "app_id": "org.freeplane.App"
     },
     "freetube": {
       "name": "FreeTube",
@@ -872,7 +938,8 @@
       "size_upto": 408944640,
       "needs_module": null,
       "program": "freetube",
-      "icon_name": "freetube"
+      "icon_name": "freetube",
+      "app_id": "io.freetubeapp.FreeTube"
     },
     "fsearch": {
       "name": "FSearch",
@@ -885,7 +952,8 @@
       "size_upto": 74868326,
       "needs_module": null,
       "program": "fsearch",
-      "icon_name": "preferences-system-search"
+      "icon_name": "preferences-system-search",
+      "app_id": "io.github.cboxdoerfer.FSearch"
     },
     "gcompris": {
       "name": "GCompris",
@@ -898,7 +966,8 @@
       "size_upto": 416494387,
       "needs_module": null,
       "program": "gcompris-qt",
-      "icon_name": "gcompris-qt"
+      "icon_name": "gcompris-qt",
+      "app_id": "org.kde.gcompris"
     },
     "geany": {
       "name": "Geany",
@@ -911,7 +980,8 @@
       "size_upto": 79691776,
       "needs_module": null,
       "program": "geany",
-      "icon_name": "geany"
+      "icon_name": "geany",
+      "app_id": "org.geany.Geany"
     },
     "geary": {
       "name": "Geary",
@@ -924,7 +994,8 @@
       "size_upto": 469552333,
       "needs_module": null,
       "program": "geary",
-      "icon_name": "geary"
+      "icon_name": "geary",
+      "app_id": "org.gnome.Geary"
     },
     "geogebra6": {
       "name": "GeoGebra",
@@ -937,7 +1008,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "geogebra",
-      "icon_name": "geogebra"
+      "icon_name": "geogebra",
+      "app_id": "org.geogebra.GeoGebra"
     },
     "gimp": {
       "name": "GIMP",
@@ -950,7 +1022,8 @@
       "size_upto": 489580134,
       "needs_module": null,
       "program": "gimp",
-      "icon_name": "gimp"
+      "icon_name": "gimp",
+      "app_id": "org.gimp.GIMP"
     },
     "gitg": {
       "name": "gitg",
@@ -963,7 +1036,8 @@
       "size_upto": 216006656,
       "needs_module": null,
       "program": "gitg",
-      "icon_name": "gitg"
+      "icon_name": "gitg",
+      "app_id": "org.gnome.gitg"
     },
     "github-desktop": {
       "name": "GitHub Desktop",
@@ -976,7 +1050,8 @@
       "size_upto": 543896371,
       "needs_module": null,
       "program": "github-desktop",
-      "icon_name": "github-desktop"
+      "icon_name": "github-desktop",
+      "app_id": null
     },
     "gnome-boxes": {
       "name": "GNOME Boxes",
@@ -989,7 +1064,8 @@
       "size_upto": 324324557,
       "needs_module": null,
       "program": "gnome-boxes",
-      "icon_name": "org.gnome.Boxes"
+      "icon_name": "org.gnome.Boxes",
+      "app_id": "org.gnome.Boxes"
     },
     "gnome-calculator": {
       "name": "GNOME Calculator",
@@ -1002,7 +1078,8 @@
       "size_upto": 291189555,
       "needs_module": null,
       "program": "gnome-calculator",
-      "icon_name": "org.gnome.Calculator"
+      "icon_name": "org.gnome.Calculator",
+      "app_id": "org.gnome.Calculator"
     },
     "gnome-calendar": {
       "name": "GNOME Calendar",
@@ -1015,7 +1092,8 @@
       "size_upto": 425721856,
       "needs_module": null,
       "program": "gnome-calendar",
-      "icon_name": "org.gnome.Calendar"
+      "icon_name": "org.gnome.Calendar",
+      "app_id": "org.gnome.Calendar"
     },
     "snapshot": {
       "name": "GNOME Camera",
@@ -1028,7 +1106,8 @@
       "size_upto": 310797926,
       "needs_module": null,
       "program": "snapshot",
-      "icon_name": "org.gnome.Snapshot"
+      "icon_name": "org.gnome.Snapshot",
+      "app_id": "org.gnome.Snapshot"
     },
     "gnome-characters": {
       "name": "GNOME Characters",
@@ -1041,7 +1120,8 @@
       "size_upto": 304191898,
       "needs_module": null,
       "program": "gnome-characters",
-      "icon_name": "org.gnome.Characters"
+      "icon_name": "org.gnome.Characters",
+      "app_id": "org.gnome.Characters"
     },
     "gnome-chess": {
       "name": "GNOME Chess",
@@ -1054,7 +1134,8 @@
       "size_upto": 264765440,
       "needs_module": null,
       "program": "gnome-chess",
-      "icon_name": "org.gnome.Chess"
+      "icon_name": "org.gnome.Chess",
+      "app_id": "org.gnome.Chess"
     },
     "gnome-clocks": {
       "name": "GNOME Clocks",
@@ -1067,7 +1148,8 @@
       "size_upto": 290874982,
       "needs_module": null,
       "program": "gnome-clocks",
-      "icon_name": "org.gnome.clocks"
+      "icon_name": "org.gnome.clocks",
+      "app_id": "org.gnome.clocks"
     },
     "gnome-connections": {
       "name": "GNOME Connections",
@@ -1080,7 +1162,8 @@
       "size_upto": 308386202,
       "needs_module": null,
       "program": "gnome-connections",
-      "icon_name": "org.gnome.Connections"
+      "icon_name": "org.gnome.Connections",
+      "app_id": "org.gnome.Connections"
     },
     "gnome-contacts": {
       "name": "GNOME Contacts",
@@ -1093,7 +1176,8 @@
       "size_upto": 461583155,
       "needs_module": null,
       "program": "gnome-contacts",
-      "icon_name": "org.gnome.Contacts"
+      "icon_name": "org.gnome.Contacts",
+      "app_id": "org.gnome.Contacts"
     },
     "gnome-disk-utility": {
       "name": "GNOME Disks",
@@ -1106,7 +1190,8 @@
       "size_upto": 353265254,
       "needs_module": null,
       "program": "gnome-disks",
-      "icon_name": "org.gnome.DiskUtility"
+      "icon_name": "org.gnome.DiskUtility",
+      "app_id": null
     },
     "nautilus": {
       "name": "GNOME Files",
@@ -1119,7 +1204,8 @@
       "size_upto": 326631424,
       "needs_module": null,
       "program": "nautilus",
-      "icon_name": "org.gnome.Nautilus"
+      "icon_name": "org.gnome.Nautilus",
+      "app_id": "org.gnome.Nautilus"
     },
     "gnome-maps": {
       "name": "GNOME Maps",
@@ -1132,7 +1218,8 @@
       "size_upto": 316565094,
       "needs_module": null,
       "program": "gnome-maps",
-      "icon_name": "org.gnome.Maps"
+      "icon_name": "org.gnome.Maps",
+      "app_id": "org.gnome.Maps"
     },
     "gnome-mines": {
       "name": "GNOME Mines",
@@ -1145,7 +1232,8 @@
       "size_upto": 264346010,
       "needs_module": null,
       "program": "gnome-mines",
-      "icon_name": "org.gnome.Mines"
+      "icon_name": "org.gnome.Mines",
+      "app_id": "org.gnome.Mines"
     },
     "gnome-screenshot": {
       "name": "GNOME Screenshot",
@@ -1158,7 +1246,8 @@
       "size_upto": 75182899,
       "needs_module": null,
       "program": "gnome-screenshot",
-      "icon_name": "org.gnome.Screenshot"
+      "icon_name": "org.gnome.Screenshot",
+      "app_id": null
     },
     "gnome-sudoku": {
       "name": "GNOME Sudoku",
@@ -1171,7 +1260,8 @@
       "size_upto": 264765440,
       "needs_module": null,
       "program": "gnome-sudoku",
-      "icon_name": "org.gnome.Sudoku"
+      "icon_name": "org.gnome.Sudoku",
+      "app_id": "org.gnome.Sudoku"
     },
     "gnome-system-monitor": {
       "name": "GNOME System Monitor",
@@ -1184,7 +1274,8 @@
       "size_upto": 268016026,
       "needs_module": null,
       "program": "gnome-system-monitor",
-      "icon_name": "org.gnome.SystemMonitor"
+      "icon_name": "org.gnome.SystemMonitor",
+      "app_id": null
     },
     "gnome-text-editor": {
       "name": "GNOME Text Editor",
@@ -1197,7 +1288,8 @@
       "size_upto": 278292070,
       "needs_module": null,
       "program": "gnome-text-editor",
-      "icon_name": "org.gnome.TextEditor"
+      "icon_name": "org.gnome.TextEditor",
+      "app_id": "org.gnome.TextEditor"
     },
     "gnome-weather": {
       "name": "GNOME Weather",
@@ -1210,7 +1302,8 @@
       "size_upto": 314677658,
       "needs_module": null,
       "program": "gnome-weather",
-      "icon_name": "org.gnome.Weather"
+      "icon_name": "org.gnome.Weather",
+      "app_id": "org.gnome.Weather"
     },
     "epiphany": {
       "name": "GNOME Web",
@@ -1223,7 +1316,8 @@
       "size_upto": 366372454,
       "needs_module": null,
       "program": "epiphany",
-      "icon_name": "org.gnome.Epiphany"
+      "icon_name": "org.gnome.Epiphany",
+      "app_id": "org.gnome.Epiphany"
     },
     "gnucash": {
       "name": "GnuCash",
@@ -1236,7 +1330,8 @@
       "size_upto": 410307789,
       "needs_module": null,
       "program": "gnucash",
-      "icon_name": "gnucash"
+      "icon_name": "gnucash",
+      "app_id": "org.gnucash.GnuCash"
     },
     "gnumeric": {
       "name": "Gnumeric",
@@ -1249,7 +1344,8 @@
       "size_upto": 161900134,
       "needs_module": null,
       "program": "gnumeric",
-      "icon_name": "gnumeric"
+      "icon_name": "gnumeric",
+      "app_id": "org.gnumeric.Gnumeric"
     },
     "godot": {
       "name": "Godot",
@@ -1262,7 +1358,8 @@
       "size_upto": 365428736,
       "needs_module": null,
       "program": "godot",
-      "icon_name": "godot"
+      "icon_name": "godot",
+      "app_id": "org.godotengine.Godot"
     },
     "goldendict-ng": {
       "name": "GoldenDict-ng",
@@ -1275,7 +1372,8 @@
       "size_upto": 504784486,
       "needs_module": null,
       "program": "goldendict",
-      "icon_name": "goldendict"
+      "icon_name": "goldendict",
+      "app_id": "io.github.xiaoyifang.goldendict_ng"
     },
     "google-chrome": {
       "name": "Google Chrome",
@@ -1288,7 +1386,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "google-chrome-stable",
-      "icon_name": "google-chrome"
+      "icon_name": "google-chrome",
+      "app_id": "com.google.Chrome"
     },
     "gparted": {
       "name": "GParted",
@@ -1301,7 +1400,8 @@
       "size_upto": 89758106,
       "needs_module": null,
       "program": "gparted",
-      "icon_name": "gparted"
+      "icon_name": "gparted",
+      "app_id": null
     },
     "gpodder": {
       "name": "gPodder",
@@ -1314,7 +1414,8 @@
       "size_upto": 268854886,
       "needs_module": null,
       "program": "gpodder",
-      "icon_name": "gpodder"
+      "icon_name": "gpodder",
+      "app_id": "org.gpodder.gpodder"
     },
     "gpu-screen-recorder-gtk": {
       "name": "GPU Screen Recorder",
@@ -1327,7 +1428,8 @@
       "size_upto": 216111514,
       "needs_module": "programs.gpu-screen-recorder.enable",
       "program": "gpu-screen-recorder-gtk",
-      "icon_name": "com.dec05eba.gpu_screen_recorder"
+      "icon_name": "com.dec05eba.gpu_screen_recorder",
+      "app_id": "com.dec05eba.gpu_screen_recorder"
     },
     "gradia": {
       "name": "Gradia",
@@ -1340,7 +1442,8 @@
       "size_upto": 777833677,
       "needs_module": null,
       "program": "gradia",
-      "icon_name": "applets-screenshooter"
+      "icon_name": "applets-screenshooter",
+      "app_id": "be.alexandervanhee.gradia"
     },
     "gramps": {
       "name": "Gramps",
@@ -1353,7 +1456,8 @@
       "size_upto": 165884723,
       "needs_module": null,
       "program": "gramps",
-      "icon_name": "gramps"
+      "icon_name": "gramps",
+      "app_id": "org.gramps_project.Gramps"
     },
     "gthumb": {
       "name": "gThumb",
@@ -1366,7 +1470,8 @@
       "size_upto": 301255885,
       "needs_module": null,
       "program": "gthumb",
-      "icon_name": "org.gnome.gThumb"
+      "icon_name": "org.gnome.gThumb",
+      "app_id": "org.gnome.gThumb"
     },
     "kdePackages.gwenview": {
       "name": "Gwenview",
@@ -1379,7 +1484,8 @@
       "size_upto": 445959373,
       "needs_module": null,
       "program": "gwenview",
-      "icon_name": "gwenview"
+      "icon_name": "gwenview",
+      "app_id": "org.kde.gwenview"
     },
     "handbrake": {
       "name": "HandBrake",
@@ -1392,7 +1498,8 @@
       "size_upto": 432432742,
       "needs_module": null,
       "program": "ghb",
-      "icon_name": "fr.handbrake.ghb"
+      "icon_name": "fr.handbrake.ghb",
+      "app_id": "fr.handbrake.ghb"
     },
     "hardinfo2": {
       "name": "HardInfo2",
@@ -1405,7 +1512,8 @@
       "size_upto": 344142643,
       "needs_module": null,
       "program": "hardinfo2",
-      "icon_name": "hardinfo2"
+      "icon_name": "hardinfo2",
+      "app_id": null
     },
     "haruna": {
       "name": "Haruna",
@@ -1418,7 +1526,8 @@
       "size_upto": 545888666,
       "needs_module": null,
       "program": "haruna",
-      "icon_name": "haruna"
+      "icon_name": "haruna",
+      "app_id": "org.kde.haruna"
     },
     "heroic": {
       "name": "Heroic Games Launcher",
@@ -1431,7 +1540,8 @@
       "size_upto": 514641101,
       "needs_module": null,
       "program": "heroic",
-      "icon_name": "heroic"
+      "icon_name": "heroic",
+      "app_id": "com.heroicgameslauncher.hgl"
     },
     "homebank": {
       "name": "HomeBank",
@@ -1444,7 +1554,8 @@
       "size_upto": 78852915,
       "needs_module": null,
       "program": "homebank",
-      "icon_name": "homebank"
+      "icon_name": "homebank",
+      "app_id": "fr.free.Homebank"
     },
     "impression": {
       "name": "Impression",
@@ -1457,7 +1568,8 @@
       "size_upto": 281332941,
       "needs_module": null,
       "program": "impression",
-      "icon_name": "usb-creator-gtk"
+      "icon_name": "usb-creator-gtk",
+      "app_id": "io.gitlab.adhami3310.Impression"
     },
     "inkscape": {
       "name": "Inkscape",
@@ -1470,7 +1582,8 @@
       "size_upto": 305869619,
       "needs_module": null,
       "program": "inkscape",
-      "icon_name": "org.inkscape.Inkscape"
+      "icon_name": "org.inkscape.Inkscape",
+      "app_id": "org.inkscape.Inkscape"
     },
     "insomnia": {
       "name": "Insomnia",
@@ -1483,7 +1596,8 @@
       "size_upto": 886780723,
       "needs_module": null,
       "program": "insomnia",
-      "icon_name": "insomnia"
+      "icon_name": "insomnia",
+      "app_id": "rest.insomnia.Insomnia"
     },
     "jellyfin-desktop": {
       "name": "Jellyfin",
@@ -1496,7 +1610,8 @@
       "size_upto": 500695040,
       "needs_module": null,
       "program": "jellyfin-desktop",
-      "icon_name": "jellyfin"
+      "icon_name": "jellyfin",
+      "app_id": "org.jellyfin.JellyfinDesktop"
     },
     "joplin-desktop": {
       "name": "Joplin",
@@ -1509,7 +1624,8 @@
       "size_upto": 334810317,
       "needs_module": null,
       "program": "joplin-desktop",
-      "icon_name": "joplin"
+      "icon_name": "joplin",
+      "app_id": "net.cozic.joplin_desktop"
     },
     "karere": {
       "name": "Karere",
@@ -1522,7 +1638,8 @@
       "size_upto": 331035443,
       "needs_module": null,
       "program": "karere",
-      "icon_name": "whatsapp"
+      "icon_name": "whatsapp",
+      "app_id": "io.github.tobagin.karere"
     },
     "kdePackages.kate": {
       "name": "Kate",
@@ -1535,7 +1652,8 @@
       "size_upto": 437151334,
       "needs_module": null,
       "program": "kate",
-      "icon_name": "kate"
+      "icon_name": "kate",
+      "app_id": "org.kde.kate"
     },
     "kdePackages.kcalc": {
       "name": "KCalc",
@@ -1548,7 +1666,8 @@
       "size_upto": 395522867,
       "needs_module": null,
       "program": "kcalc",
-      "icon_name": "kcalc"
+      "icon_name": "kcalc",
+      "app_id": "org.kde.kcalc"
     },
     "kdePackages.kdeconnect-kde": {
       "name": "KDE Connect",
@@ -1561,7 +1680,8 @@
       "size_upto": 434215322,
       "needs_module": "programs.kdeconnect.enable",
       "program": "kdeconnect-app",
-      "icon_name": "kdeconnect"
+      "icon_name": "kdeconnect",
+      "app_id": null
     },
     "kdePackages.partitionmanager": {
       "name": "KDE Partition Manager",
@@ -1574,7 +1694,8 @@
       "size_upto": 414816666,
       "needs_module": "programs.partition-manager.enable",
       "program": "partitionmanager",
-      "icon_name": "partitionmanager"
+      "icon_name": "partitionmanager",
+      "app_id": null
     },
     "kdePackages.kdenlive": {
       "name": "Kdenlive",
@@ -1587,7 +1708,8 @@
       "size_upto": 695835034,
       "needs_module": null,
       "program": "kdenlive",
-      "icon_name": "kdenlive"
+      "icon_name": "kdenlive",
+      "app_id": "org.kde.kdenlive"
     },
     "keepassxc": {
       "name": "KeePassXC",
@@ -1600,7 +1722,8 @@
       "size_upto": 151519232,
       "needs_module": null,
       "program": "keepassxc",
-      "icon_name": "keepassxc"
+      "icon_name": "keepassxc",
+      "app_id": "org.keepassxc.KeePassXC"
     },
     "kicad-small": {
       "name": "KiCad",
@@ -1613,7 +1736,8 @@
       "size_upto": 536556339,
       "needs_module": null,
       "program": "kicad",
-      "icon_name": "kicad"
+      "icon_name": "kicad",
+      "app_id": "org.kicad.KiCad"
     },
     "kid3": {
       "name": "Kid3",
@@ -1626,7 +1750,8 @@
       "size_upto": 419535258,
       "needs_module": null,
       "program": "kid3",
-      "icon_name": "kid3"
+      "icon_name": "kid3",
+      "app_id": "org.kde.kid3"
     },
     "kitty": {
       "name": "kitty",
@@ -1639,7 +1764,8 @@
       "size_upto": 171756749,
       "needs_module": null,
       "program": "kitty",
-      "icon_name": "kitty"
+      "icon_name": "kitty",
+      "app_id": null
     },
     "klavaro": {
       "name": "Klavaro",
@@ -1652,7 +1778,8 @@
       "size_upto": 786222285,
       "needs_module": null,
       "program": "klavaro",
-      "icon_name": "klavaro"
+      "icon_name": "klavaro",
+      "app_id": "net.sourceforge.Klavaro"
     },
     "kdePackages.kleopatra": {
       "name": "Kleopatra",
@@ -1665,7 +1792,8 @@
       "size_upto": 644140237,
       "needs_module": null,
       "program": "kleopatra",
-      "icon_name": "kleopatra"
+      "icon_name": "kleopatra",
+      "app_id": "org.kde.kleopatra"
     },
     "kdePackages.kmail": {
       "name": "KMail",
@@ -1678,7 +1806,8 @@
       "size_upto": 661966029,
       "needs_module": null,
       "program": "kmail",
-      "icon_name": "kmail"
+      "icon_name": "kmail",
+      "app_id": null
     },
     "kmymoney": {
       "name": "KMyMoney",
@@ -1691,7 +1820,8 @@
       "size_upto": 687026995,
       "needs_module": null,
       "program": "kmymoney",
-      "icon_name": "kmymoney"
+      "icon_name": "kmymoney",
+      "app_id": "org.kde.kmymoney"
     },
     "kodi": {
       "name": "Kodi",
@@ -1704,7 +1834,8 @@
       "size_upto": 364275302,
       "needs_module": null,
       "program": "kodi",
-      "icon_name": "kodi"
+      "icon_name": "kodi",
+      "app_id": "tv.kodi.Kodi"
     },
     "kdePackages.kolourpaint": {
       "name": "KolourPaint",
@@ -1717,7 +1848,8 @@
       "size_upto": 430335590,
       "needs_module": null,
       "program": "kolourpaint",
-      "icon_name": "kolourpaint"
+      "icon_name": "kolourpaint",
+      "app_id": "org.kde.kolourpaint"
     },
     "komikku": {
       "name": "Komikku",
@@ -1730,7 +1862,8 @@
       "size_upto": 856162304,
       "needs_module": null,
       "program": "komikku",
-      "icon_name": "info.febvre.Komikku"
+      "icon_name": "info.febvre.Komikku",
+      "app_id": "info.febvre.Komikku"
     },
     "kooha": {
       "name": "Kooha",
@@ -1743,7 +1876,8 @@
       "size_upto": 269379174,
       "needs_module": null,
       "program": "kooha",
-      "icon_name": "io.github.seadve.Kooha"
+      "icon_name": "io.github.seadve.Kooha",
+      "app_id": "io.github.seadve.Kooha"
     },
     "kdePackages.korganizer": {
       "name": "KOrganizer",
@@ -1756,7 +1890,8 @@
       "size_upto": 658715443,
       "needs_module": null,
       "program": "korganizer",
-      "icon_name": "korganizer"
+      "icon_name": "korganizer",
+      "app_id": null
     },
     "krita": {
       "name": "Krita",
@@ -1769,7 +1904,8 @@
       "size_upto": 733059482,
       "needs_module": null,
       "program": "krita",
-      "icon_name": "krita"
+      "icon_name": "krita",
+      "app_id": "org.kde.krita"
     },
     "ksnip": {
       "name": "ksnip",
@@ -1782,7 +1918,8 @@
       "size_upto": 148373504,
       "needs_module": null,
       "program": "ksnip",
-      "icon_name": "ksnip"
+      "icon_name": "ksnip",
+      "app_id": "org.ksnip.ksnip"
     },
     "leocad": {
       "name": "LeoCAD",
@@ -1795,7 +1932,8 @@
       "size_upto": 243269632,
       "needs_module": null,
       "program": "leocad",
-      "icon_name": "leocad"
+      "icon_name": "leocad",
+      "app_id": "org.leocad.LeoCAD"
     },
     "librecad": {
       "name": "LibreCAD",
@@ -1808,7 +1946,8 @@
       "size_upto": 320759398,
       "needs_module": null,
       "program": "librecad",
-      "icon_name": "librecad"
+      "icon_name": "librecad",
+      "app_id": "org.librecad.librecad"
     },
     "libreoffice": {
       "name": "LibreOffice",
@@ -1821,7 +1960,8 @@
       "size_upto": 640260506,
       "needs_module": null,
       "program": "libreoffice",
-      "icon_name": "libreoffice-startcenter"
+      "icon_name": "libreoffice-startcenter",
+      "app_id": "org.libreoffice.LibreOffice"
     },
     "librewolf": {
       "name": "LibreWolf",
@@ -1834,7 +1974,8 @@
       "size_upto": 399192883,
       "needs_module": null,
       "program": "librewolf",
-      "icon_name": "librewolf"
+      "icon_name": "librewolf",
+      "app_id": "io.gitlab.librewolf-community"
     },
     "liferea": {
       "name": "Liferea",
@@ -1847,7 +1988,8 @@
       "size_upto": 360710144,
       "needs_module": null,
       "program": "liferea",
-      "icon_name": "liferea"
+      "icon_name": "liferea",
+      "app_id": "net.sourceforge.liferea"
     },
     "lmms": {
       "name": "LMMS",
@@ -1860,7 +2002,8 @@
       "size_upto": 431803597,
       "needs_module": null,
       "program": "lmms",
-      "icon_name": "lmms"
+      "icon_name": "lmms",
+      "app_id": "io.lmms.LMMS"
     },
     "localsend": {
       "name": "LocalSend",
@@ -1873,7 +2016,8 @@
       "size_upto": 92169830,
       "needs_module": null,
       "program": "localsend_app",
-      "icon_name": "localsend"
+      "icon_name": "localsend",
+      "app_id": "org.localsend.localsend_app"
     },
     "logseq": {
       "name": "Logseq",
@@ -1886,7 +2030,8 @@
       "size_upto": 767138202,
       "needs_module": null,
       "program": "logseq-og",
-      "icon_name": "logseq"
+      "icon_name": "logseq",
+      "app_id": null
     },
     "lollypop": {
       "name": "Lollypop",
@@ -1899,7 +2044,8 @@
       "size_upto": 493145293,
       "needs_module": null,
       "program": "lollypop",
-      "icon_name": "org.gnome.Lollypop"
+      "icon_name": "org.gnome.Lollypop",
+      "app_id": "org.gnome.Lollypop"
     },
     "losslesscut-bin": {
       "name": "LosslessCut",
@@ -1912,7 +2058,8 @@
       "size_upto": 568537907,
       "needs_module": null,
       "program": "losslesscut",
-      "icon_name": "losslesscut"
+      "icon_name": "losslesscut",
+      "app_id": "no.mifi.losslesscut"
     },
     "loupe": {
       "name": "Loupe",
@@ -1925,7 +2072,8 @@
       "size_upto": 278606643,
       "needs_module": null,
       "program": "loupe",
-      "icon_name": "org.gnome.Loupe"
+      "icon_name": "org.gnome.Loupe",
+      "app_id": "org.gnome.Loupe"
     },
     "luanti": {
       "name": "Luanti",
@@ -1938,7 +2086,8 @@
       "size_upto": 292657562,
       "needs_module": null,
       "program": "luanti",
-      "icon_name": "minetest"
+      "icon_name": "minetest",
+      "app_id": "org.luanti.luanti"
     },
     "lyx": {
       "name": "LyX",
@@ -1951,7 +2100,8 @@
       "size_upto": 178048205,
       "needs_module": null,
       "program": "lyx",
-      "icon_name": "lyx"
+      "icon_name": "lyx",
+      "app_id": "org.lyx.LyX"
     },
     "gnome-mahjongg": {
       "name": "Mahjongg",
@@ -1964,7 +2114,8 @@
       "size_upto": 266652877,
       "needs_module": null,
       "program": "gnome-mahjongg",
-      "icon_name": "org.gnome.Mahjongg"
+      "icon_name": "org.gnome.Mahjongg",
+      "app_id": "org.gnome.Mahjongg"
     },
     "kdePackages.marble": {
       "name": "Marble",
@@ -1977,7 +2128,8 @@
       "size_upto": 622749286,
       "needs_module": null,
       "program": "marble",
-      "icon_name": "marble"
+      "icon_name": "marble",
+      "app_id": "org.kde.marble"
     },
     "mattermost-desktop": {
       "name": "Mattermost",
@@ -1990,7 +2142,8 @@
       "size_upto": 405589197,
       "needs_module": null,
       "program": "mattermost-desktop",
-      "icon_name": "mattermost-desktop"
+      "icon_name": "mattermost-desktop",
+      "app_id": "com.mattermost.Desktop"
     },
     "mcomix": {
       "name": "MComix",
@@ -2003,7 +2156,8 @@
       "size_upto": 691955302,
       "needs_module": null,
       "program": "mcomix",
-      "icon_name": "mcomix"
+      "icon_name": "mcomix",
+      "app_id": "net.sourceforge.mcomix"
     },
     "meld": {
       "name": "Meld",
@@ -2016,7 +2170,8 @@
       "size_upto": 137363456,
       "needs_module": null,
       "program": "meld",
-      "icon_name": "meld"
+      "icon_name": "meld",
+      "app_id": "org.gnome.meld"
     },
     "mgba": {
       "name": "mGBA",
@@ -2029,7 +2184,8 @@
       "size_upto": 323066266,
       "needs_module": null,
       "program": "mgba-qt",
-      "icon_name": "io.mgba.mGBA"
+      "icon_name": "io.mgba.mGBA",
+      "app_id": "io.mgba.mGBA"
     },
     "microsoft-edge": {
       "name": "Microsoft Edge",
@@ -2042,7 +2198,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "microsoft-edge-stable",
-      "icon_name": "microsoft-edge"
+      "icon_name": "microsoft-edge",
+      "app_id": "com.microsoft.Edge"
     },
     "mission-center": {
       "name": "Mission Center",
@@ -2055,7 +2212,8 @@
       "size_upto": 283954381,
       "needs_module": null,
       "program": "missioncenter",
-      "icon_name": "io.missioncenter.MissionCenter"
+      "icon_name": "io.missioncenter.MissionCenter",
+      "app_id": "io.missioncenter.MissionCenter"
     },
     "mixxx": {
       "name": "Mixxx",
@@ -2068,7 +2226,8 @@
       "size_upto": 227226419,
       "needs_module": null,
       "program": "mixxx",
-      "icon_name": "mixxx"
+      "icon_name": "mixxx",
+      "app_id": "org.mixxx.Mixxx"
     },
     "moonlight-qt": {
       "name": "Moonlight",
@@ -2081,7 +2240,8 @@
       "size_upto": 350329242,
       "needs_module": null,
       "program": "moonlight",
-      "icon_name": "moonlight"
+      "icon_name": "moonlight",
+      "app_id": "com.moonlight_stream.Moonlight"
     },
     "mousepad": {
       "name": "Mousepad",
@@ -2094,7 +2254,8 @@
       "size_upto": 92903834,
       "needs_module": null,
       "program": "mousepad",
-      "icon_name": "org.xfce.mousepad"
+      "icon_name": "org.xfce.mousepad",
+      "app_id": "org.xfce.mousepad"
     },
     "mpv": {
       "name": "mpv Media Player",
@@ -2107,7 +2268,8 @@
       "size_upto": 274412339,
       "needs_module": null,
       "program": "mpv",
-      "icon_name": "mpv"
+      "icon_name": "mpv",
+      "app_id": "io.mpv.Mpv"
     },
     "mullvad-vpn": {
       "name": "Mullvad VPN",
@@ -2120,7 +2282,8 @@
       "size_upto": 422261555,
       "needs_module": "services.mullvad-vpn.enable",
       "program": "mullvad-vpn",
-      "icon_name": "mullvad-vpn"
+      "icon_name": "mullvad-vpn",
+      "app_id": null
     },
     "mumble": {
       "name": "Mumble",
@@ -2133,7 +2296,8 @@
       "size_upto": 240962765,
       "needs_module": null,
       "program": "mumble",
-      "icon_name": "mumble"
+      "icon_name": "mumble",
+      "app_id": "info.mumble.Mumble"
     },
     "musescore": {
       "name": "MuseScore Studio",
@@ -2146,7 +2310,8 @@
       "size_upto": 360710144,
       "needs_module": null,
       "program": "mscore",
-      "icon_name": "musescore"
+      "icon_name": "musescore",
+      "app_id": "org.musescore.MuseScore"
     },
     "picard": {
       "name": "MusicBrainz Picard",
@@ -2159,7 +2324,8 @@
       "size_upto": 493040435,
       "needs_module": null,
       "program": "picard",
-      "icon_name": "org.musicbrainz.Picard"
+      "icon_name": "org.musicbrainz.Picard",
+      "app_id": "org.musicbrainz.Picard"
     },
     "mypaint": {
       "name": "MyPaint",
@@ -2172,7 +2338,8 @@
       "size_upto": 197866291,
       "needs_module": null,
       "program": "mypaint",
-      "icon_name": "mypaint"
+      "icon_name": "mypaint",
+      "app_id": "org.mypaint.MyPaint"
     },
     "naps2": {
       "name": "NAPS2",
@@ -2185,7 +2352,8 @@
       "size_upto": 134951731,
       "needs_module": null,
       "program": "naps2",
-      "icon_name": "com.naps2.Naps2"
+      "icon_name": "com.naps2.Naps2",
+      "app_id": "com.naps2.Naps2"
     },
     "nemo": {
       "name": "Nemo",
@@ -2198,7 +2366,8 @@
       "size_upto": 388916838,
       "needs_module": null,
       "program": "nemo",
-      "icon_name": "nemo"
+      "icon_name": "nemo",
+      "app_id": null
     },
     "newsflash": {
       "name": "Newsflash",
@@ -2211,7 +2380,8 @@
       "size_upto": 400451174,
       "needs_module": null,
       "program": "io.gitlab.news_flash.NewsFlash",
-      "icon_name": "com.gitlab.newsflash"
+      "icon_name": "com.gitlab.newsflash",
+      "app_id": "io.gitlab.news_flash.NewsFlash"
     },
     "nextcloud-client": {
       "name": "Nextcloud",
@@ -2224,7 +2394,8 @@
       "size_upto": 274412339,
       "needs_module": null,
       "program": "nextcloud",
-      "icon_name": "Nextcloud"
+      "icon_name": "Nextcloud",
+      "app_id": "com.nextcloud.desktopclient.nextcloud"
     },
     "nomacs": {
       "name": "nomacs",
@@ -2237,7 +2408,8 @@
       "size_upto": 303877325,
       "needs_module": null,
       "program": "nomacs",
-      "icon_name": "nomacs"
+      "icon_name": "nomacs",
+      "app_id": "org.nomacs.ImageLounge"
     },
     "normcap": {
       "name": "NormCap",
@@ -2250,7 +2422,8 @@
       "size_upto": 1062102630,
       "needs_module": null,
       "program": "normcap",
-      "icon_name": "normcap"
+      "icon_name": "normcap",
+      "app_id": "com.github.dynobo.normcap"
     },
     "obs-studio": {
       "name": "OBS Studio",
@@ -2263,7 +2436,8 @@
       "size_upto": 520198554,
       "needs_module": null,
       "program": "obs",
-      "icon_name": "com.obsproject.Studio"
+      "icon_name": "com.obsproject.Studio",
+      "app_id": "com.obsproject.Studio"
     },
     "obsidian": {
       "name": "Obsidian",
@@ -2276,7 +2450,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "obsidian",
-      "icon_name": "obsidian"
+      "icon_name": "obsidian",
+      "app_id": "md.obsidian.Obsidian"
     },
     "kdePackages.okular": {
       "name": "Okular",
@@ -2289,7 +2464,8 @@
       "size_upto": 460010291,
       "needs_module": null,
       "program": "okular",
-      "icon_name": "okular"
+      "icon_name": "okular",
+      "app_id": "org.kde.okular"
     },
     "onlyoffice-desktopeditors": {
       "name": "ONLYOFFICE",
@@ -2302,7 +2478,8 @@
       "size_upto": 551131546,
       "needs_module": null,
       "program": "onlyoffice-desktopeditors",
-      "icon_name": "onlyoffice-desktopeditors"
+      "icon_name": "onlyoffice-desktopeditors",
+      "app_id": "org.onlyoffice.desktopeditors"
     },
     "openscad": {
       "name": "OpenSCAD",
@@ -2315,7 +2492,8 @@
       "size_upto": 187170816,
       "needs_module": null,
       "program": "openscad",
-      "icon_name": "openscad"
+      "icon_name": "openscad",
+      "app_id": "org.openscad.OpenSCAD"
     },
     "openshot-qt": {
       "name": "OpenShot",
@@ -2328,7 +2506,8 @@
       "size_upto": 689019290,
       "needs_module": null,
       "program": "openshot-qt",
-      "icon_name": "openshot-qt"
+      "icon_name": "openshot-qt",
+      "app_id": "org.openshot.OpenShot"
     },
     "openttd": {
       "name": "OpenTTD",
@@ -2341,7 +2520,8 @@
       "size_upto": 436207616,
       "needs_module": null,
       "program": "openttd",
-      "icon_name": "openttd"
+      "icon_name": "openttd",
+      "app_id": "org.openttd.OpenTTD"
     },
     "orca-slicer": {
       "name": "OrcaSlicer",
@@ -2354,7 +2534,8 @@
       "size_upto": 553962701,
       "needs_module": null,
       "program": "orca-slicer",
-      "icon_name": "SuperSlicer"
+      "icon_name": "SuperSlicer",
+      "app_id": "com.orcaslicer.OrcaSlicer"
     },
     "papers": {
       "name": "Papers",
@@ -2367,7 +2548,8 @@
       "size_upto": 348861235,
       "needs_module": null,
       "program": "papers",
-      "icon_name": "org.gnome.Papers"
+      "icon_name": "org.gnome.Papers",
+      "app_id": "org.gnome.Papers"
     },
     "parabolic": {
       "name": "Parabolic",
@@ -2380,7 +2562,8 @@
       "size_upto": 473746637,
       "needs_module": null,
       "program": "org.nickvision.tubeconverter",
-      "icon_name": "org.nickvision.tubeconverter"
+      "icon_name": "org.nickvision.tubeconverter",
+      "app_id": "org.nickvision.tubeconverter"
     },
     "seahorse": {
       "name": "Passwords and Keys",
@@ -2393,7 +2576,8 @@
       "size_upto": 94686413,
       "needs_module": null,
       "program": "seahorse",
-      "icon_name": "org.gnome.seahorse.Application"
+      "icon_name": "org.gnome.seahorse.Application",
+      "app_id": "org.gnome.seahorse.Application"
     },
     "pcsx2": {
       "name": "PCSX2",
@@ -2406,7 +2590,8 @@
       "size_upto": 404435763,
       "needs_module": null,
       "program": "pcsx2-qt",
-      "icon_name": "PCSX2"
+      "icon_name": "PCSX2",
+      "app_id": "net.pcsx2.PCSX2"
     },
     "pdfarranger": {
       "name": "PDF Arranger",
@@ -2419,7 +2604,8 @@
       "size_upto": 169869312,
       "needs_module": null,
       "program": "pdfarranger",
-      "icon_name": "pdfarranger"
+      "icon_name": "pdfarranger",
+      "app_id": "com.github.jeromerobert.pdfarranger"
     },
     "pear-desktop": {
       "name": "Pear Desktop",
@@ -2432,7 +2618,8 @@
       "size_upto": 408525210,
       "needs_module": null,
       "program": "pear-desktop",
-      "icon_name": "youtube-music"
+      "icon_name": "youtube-music",
+      "app_id": null
     },
     "peazip": {
       "name": "PeaZip",
@@ -2445,7 +2632,8 @@
       "size_upto": 111253914,
       "needs_module": null,
       "program": "peazip",
-      "icon_name": "peazip"
+      "icon_name": "peazip",
+      "app_id": "io.github.peazip.PeaZip"
     },
     "peek": {
       "name": "Peek",
@@ -2458,7 +2646,8 @@
       "size_upto": 442184499,
       "needs_module": null,
       "program": "peek",
-      "icon_name": "com.uploadedlobster.peek"
+      "icon_name": "com.uploadedlobster.peek",
+      "app_id": "com.uploadedlobster.peek"
     },
     "pika-backup": {
       "name": "Pika Backup",
@@ -2471,7 +2660,8 @@
       "size_upto": 278292070,
       "needs_module": null,
       "program": "pika-backup",
-      "icon_name": "org.gnome.World.PikaBackup"
+      "icon_name": "org.gnome.World.PikaBackup",
+      "app_id": "org.gnome.World.PikaBackup"
     },
     "pinta": {
       "name": "Pinta",
@@ -2484,7 +2674,8 @@
       "size_upto": 301675315,
       "needs_module": null,
       "program": "pinta",
-      "icon_name": "pinta"
+      "icon_name": "pinta",
+      "app_id": "com.github.PintaProject.Pinta"
     },
     "piper": {
       "name": "Piper",
@@ -2497,7 +2688,8 @@
       "size_upto": 151624090,
       "needs_module": "services.ratbagd.enable",
       "program": "piper",
-      "icon_name": "org.freedesktop.Piper"
+      "icon_name": "org.freedesktop.Piper",
+      "app_id": "org.freedesktop.Piper"
     },
     "pitivi": {
       "name": "Pitivi",
@@ -2510,7 +2702,8 @@
       "size_upto": 427819008,
       "needs_module": null,
       "program": "pitivi",
-      "icon_name": "pitivi"
+      "icon_name": "pitivi",
+      "app_id": "org.pitivi.Pitivi"
     },
     "planify": {
       "name": "Planify",
@@ -2523,7 +2716,8 @@
       "size_upto": 428657869,
       "needs_module": null,
       "program": "io.github.alainm23.planify",
-      "icon_name": "com.github.alainm23.planner"
+      "icon_name": "com.github.alainm23.planner",
+      "app_id": "io.github.alainm23.planify"
     },
     "popsicle": {
       "name": "Popsicle",
@@ -2536,7 +2730,8 @@
       "size_upto": 76755763,
       "needs_module": null,
       "program": "popsicle-gtk",
-      "icon_name": "com.system76.Popsicle"
+      "icon_name": "com.system76.Popsicle",
+      "app_id": "com.system76.Popsicle"
     },
     "postman": {
       "name": "Postman",
@@ -2549,7 +2744,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "postman",
-      "icon_name": "postman"
+      "icon_name": "postman",
+      "app_id": "com.getpostman.Postman"
     },
     "ppsspp": {
       "name": "PPSSPP",
@@ -2562,7 +2758,8 @@
       "size_upto": 313419366,
       "needs_module": null,
       "program": "ppsspp",
-      "icon_name": "ppsspp"
+      "icon_name": "ppsspp",
+      "app_id": "org.ppsspp.PPSSPP"
     },
     "system-config-printer": {
       "name": "Printer Settings",
@@ -2575,7 +2772,8 @@
       "size_upto": 233413018,
       "needs_module": "programs.system-config-printer.enable",
       "program": "system-config-printer",
-      "icon_name": "system-config-printer"
+      "icon_name": "system-config-printer",
+      "app_id": null
     },
     "prismlauncher": {
       "name": "Prism Launcher",
@@ -2588,7 +2786,8 @@
       "size_upto": 1717986918,
       "needs_module": null,
       "program": "prismlauncher",
-      "icon_name": "org.prismlauncher.PrismLauncher"
+      "icon_name": "org.prismlauncher.PrismLauncher",
+      "app_id": "org.prismlauncher.PrismLauncher"
     },
     "proton-vpn": {
       "name": "Proton VPN",
@@ -2601,7 +2800,8 @@
       "size_upto": 328518861,
       "needs_module": null,
       "program": "protonvpn-app",
-      "icon_name": "proton-vpn-logo"
+      "icon_name": "proton-vpn-logo",
+      "app_id": "com.protonvpn.www"
     },
     "prusa-slicer": {
       "name": "PrusaSlicer",
@@ -2614,7 +2814,8 @@
       "size_upto": 376648499,
       "needs_module": null,
       "program": "prusa-slicer",
-      "icon_name": "PrusaSlicer"
+      "icon_name": "PrusaSlicer",
+      "app_id": "com.prusa3d.PrusaSlicer"
     },
     "ptyxis": {
       "name": "Ptyxis",
@@ -2627,7 +2828,8 @@
       "size_upto": 265499443,
       "needs_module": null,
       "program": "ptyxis",
-      "icon_name": "org.gnome.Ptyxis"
+      "icon_name": "org.gnome.Ptyxis",
+      "app_id": "app.devsuite.Ptyxis"
     },
     "qalculate-gtk": {
       "name": "Qalculate!",
@@ -2640,7 +2842,8 @@
       "size_upto": 92379546,
       "needs_module": null,
       "program": "qalculate-gtk",
-      "icon_name": "qalculate"
+      "icon_name": "qalculate",
+      "app_id": "io.github.Qalculate"
     },
     "qbittorrent": {
       "name": "qBittorrent",
@@ -2653,7 +2856,8 @@
       "size_upto": 211707494,
       "needs_module": null,
       "program": "qbittorrent",
-      "icon_name": "qbittorrent"
+      "icon_name": "qbittorrent",
+      "app_id": "org.qbittorrent.qBittorrent"
     },
     "qgis": {
       "name": "QGIS",
@@ -2666,7 +2870,8 @@
       "size_upto": 771017933,
       "needs_module": null,
       "program": "qgis",
-      "icon_name": "qgis"
+      "icon_name": "qgis",
+      "app_id": "org.qgis.qgis"
     },
     "rpi-imager": {
       "name": "Raspberry Pi Imager",
@@ -2679,7 +2884,8 @@
       "size_upto": 334286029,
       "needs_module": null,
       "program": "rpi-imager",
-      "icon_name": "rpi-imager"
+      "icon_name": "rpi-imager",
+      "app_id": "org.raspberrypi.rpi-imager"
     },
     "rawtherapee": {
       "name": "RawTherapee",
@@ -2692,7 +2898,8 @@
       "size_upto": 177628774,
       "needs_module": null,
       "program": "rawtherapee",
-      "icon_name": "rawtherapee"
+      "icon_name": "rawtherapee",
+      "app_id": "com.rawtherapee.RawTherapee"
     },
     "reaper": {
       "name": "REAPER",
@@ -2705,7 +2912,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "reaper",
-      "icon_name": "cockos-reaper"
+      "icon_name": "cockos-reaper",
+      "app_id": "fm.reaper.Reaper"
     },
     "remmina": {
       "name": "Remmina",
@@ -2718,7 +2926,8 @@
       "size_upto": 311217357,
       "needs_module": null,
       "program": "remmina",
-      "icon_name": "org.remmina.Remmina"
+      "icon_name": "org.remmina.Remmina",
+      "app_id": "org.remmina.Remmina"
     },
     "resources": {
       "name": "Resources",
@@ -2731,7 +2940,8 @@
       "size_upto": 289302118,
       "needs_module": null,
       "program": "resources",
-      "icon_name": "org.kde.resourcesMonitor"
+      "icon_name": "org.kde.resourcesMonitor",
+      "app_id": "net.nokyan.Resources"
     },
     "retroarch-bare": {
       "name": "RetroArch",
@@ -2744,7 +2954,8 @@
       "size_upto": 318976819,
       "needs_module": null,
       "program": "retroarch",
-      "icon_name": "retroarch"
+      "icon_name": "retroarch",
+      "app_id": "org.libretro.RetroArch"
     },
     "rhythmbox": {
       "name": "Rhythmbox",
@@ -2757,7 +2968,8 @@
       "size_upto": 296747008,
       "needs_module": null,
       "program": "rhythmbox",
-      "icon_name": "rhythmbox"
+      "icon_name": "rhythmbox",
+      "app_id": "org.gnome.Rhythmbox3"
     },
     "rstudio": {
       "name": "RStudio",
@@ -2770,7 +2982,8 @@
       "size_upto": 1610612736,
       "needs_module": null,
       "program": "rstudio",
-      "icon_name": "rstudio"
+      "icon_name": "rstudio",
+      "app_id": null
     },
     "rustdesk-flutter": {
       "name": "RustDesk",
@@ -2783,7 +2996,8 @@
       "size_upto": 309329920,
       "needs_module": null,
       "program": "rustdesk",
-      "icon_name": "rustdesk"
+      "icon_name": "rustdesk",
+      "app_id": "com.rustdesk.RustDesk"
     },
     "scribus": {
       "name": "Scribus",
@@ -2796,7 +3010,8 @@
       "size_upto": 343408640,
       "needs_module": null,
       "program": "scribus",
-      "icon_name": "scribus"
+      "icon_name": "scribus",
+      "app_id": "net.scribus.Scribus"
     },
     "scummvm": {
       "name": "ScummVM",
@@ -2809,7 +3024,8 @@
       "size_upto": 402233754,
       "needs_module": null,
       "program": "scummvm",
-      "icon_name": "scummvm"
+      "icon_name": "scummvm",
+      "app_id": "org.scummvm.ScummVM"
     },
     "session-desktop": {
       "name": "Session",
@@ -2822,7 +3038,8 @@
       "size_upto": 509922509,
       "needs_module": null,
       "program": "session-desktop",
-      "icon_name": "session-desktop"
+      "icon_name": "session-desktop",
+      "app_id": null
     },
     "shortwave": {
       "name": "Shortwave",
@@ -2835,7 +3052,8 @@
       "size_upto": 275565773,
       "needs_module": null,
       "program": "shortwave",
-      "icon_name": "de.haeckerfelix.Shortwave"
+      "icon_name": "de.haeckerfelix.Shortwave",
+      "app_id": "de.haeckerfelix.Shortwave"
     },
     "shotcut": {
       "name": "Shotcut",
@@ -2848,7 +3066,8 @@
       "size_upto": 469237760,
       "needs_module": null,
       "program": "shotcut",
-      "icon_name": "org.shotcut.Shotcut"
+      "icon_name": "org.shotcut.Shotcut",
+      "app_id": "org.shotcut.Shotcut"
     },
     "shotwell": {
       "name": "Shotwell",
@@ -2861,7 +3080,8 @@
       "size_upto": 209086054,
       "needs_module": null,
       "program": "shotwell",
-      "icon_name": "shotwell"
+      "icon_name": "shotwell",
+      "app_id": "org.gnome.Shotwell"
     },
     "showtime": {
       "name": "Showtime",
@@ -2874,7 +3094,8 @@
       "size_upto": 312895078,
       "needs_module": null,
       "program": "showtime",
-      "icon_name": "org.gnome.Showtime"
+      "icon_name": "org.gnome.Showtime",
+      "app_id": "org.gnome.Showtime"
     },
     "sigil": {
       "name": "Sigil",
@@ -2887,7 +3108,8 @@
       "size_upto": 412300083,
       "needs_module": null,
       "program": "sigil",
-      "icon_name": "sigil"
+      "icon_name": "sigil",
+      "app_id": "com.sigil_ebook.Sigil"
     },
     "signal-desktop": {
       "name": "Signal",
@@ -2900,7 +3122,8 @@
       "size_upto": 436312474,
       "needs_module": null,
       "program": "signal-desktop",
-      "icon_name": "signal-desktop"
+      "icon_name": "signal-desktop",
+      "app_id": "org.signal.Signal"
     },
     "simplescreenrecorder": {
       "name": "SimpleScreenRecorder",
@@ -2913,7 +3136,8 @@
       "size_upto": 240753050,
       "needs_module": null,
       "program": "simplescreenrecorder",
-      "icon_name": "simplescreenrecorder"
+      "icon_name": "simplescreenrecorder",
+      "app_id": null
     },
     "kdePackages.skanlite": {
       "name": "Skanlite",
@@ -2926,7 +3150,8 @@
       "size_upto": 427189862,
       "needs_module": null,
       "program": "skanlite",
-      "icon_name": "org.kde.skanlite"
+      "icon_name": "org.kde.skanlite",
+      "app_id": "org.kde.skanlite"
     },
     "slack": {
       "name": "Slack",
@@ -2939,7 +3164,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "slack",
-      "icon_name": "slack"
+      "icon_name": "slack",
+      "app_id": "com.slack.Slack"
     },
     "smplayer": {
       "name": "SMPlayer",
@@ -2952,7 +3178,8 @@
       "size_upto": 107793613,
       "needs_module": null,
       "program": "smplayer",
-      "icon_name": "smplayer"
+      "icon_name": "smplayer",
+      "app_id": "info.smplayer.SMPlayer"
     },
     "solaar": {
       "name": "Solaar",
@@ -2965,7 +3192,8 @@
       "size_upto": 165360435,
       "needs_module": "hardware.logitech.wireless.enableGraphical",
       "program": "solaar",
-      "icon_name": "solaar"
+      "icon_name": "solaar",
+      "app_id": "io.github.pwr_solaar.solaar"
     },
     "gnome-sound-recorder": {
       "name": "Sound Recorder",
@@ -2978,7 +3206,8 @@
       "size_upto": 297900442,
       "needs_module": null,
       "program": "gnome-sound-recorder",
-      "icon_name": "org.gnome.SoundRecorder"
+      "icon_name": "org.gnome.SoundRecorder",
+      "app_id": "org.gnome.SoundRecorder"
     },
     "soundconverter": {
       "name": "SoundConverter",
@@ -2991,7 +3220,8 @@
       "size_upto": 282800947,
       "needs_module": null,
       "program": "soundconverter",
-      "icon_name": "soundconverter"
+      "icon_name": "soundconverter",
+      "app_id": "org.soundconverter.SoundConverter"
     },
     "spotify": {
       "name": "Spotify",
@@ -3004,7 +3234,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "spotify",
-      "icon_name": "spotify"
+      "icon_name": "spotify",
+      "app_id": "com.spotify.Client"
     },
     "standardnotes": {
       "name": "Standard Notes",
@@ -3017,7 +3248,8 @@
       "size_upto": 410936934,
       "needs_module": null,
       "program": "standardnotes",
-      "icon_name": "standard-notes"
+      "icon_name": "standard-notes",
+      "app_id": "org.standardnotes.standardnotes"
     },
     "steam": {
       "name": "Steam",
@@ -3030,7 +3262,8 @@
       "size_upto": null,
       "needs_module": "programs.steam.enable",
       "program": "steam",
-      "icon_name": "steam"
+      "icon_name": "steam",
+      "app_id": "com.valvesoftware.Steam"
     },
     "stellarium": {
       "name": "Stellarium",
@@ -3043,7 +3276,8 @@
       "size_upto": 928514048,
       "needs_module": null,
       "program": "stellarium",
-      "icon_name": "stellarium"
+      "icon_name": "stellarium",
+      "app_id": "org.stellarium.Stellarium"
     },
     "strawberry": {
       "name": "Strawberry",
@@ -3056,7 +3290,8 @@
       "size_upto": 376858214,
       "needs_module": null,
       "program": "strawberry",
-      "icon_name": "strawberry"
+      "icon_name": "strawberry",
+      "app_id": "org.strawberrymusicplayer.strawberry"
     },
     "sublime4": {
       "name": "Sublime Text",
@@ -3069,7 +3304,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "subl",
-      "icon_name": "sublime-text"
+      "icon_name": "sublime-text",
+      "app_id": "com.sublimehq.SublimeText"
     },
     "super-productivity": {
       "name": "Super Productivity",
@@ -3082,7 +3318,8 @@
       "size_upto": 421003264,
       "needs_module": null,
       "program": "superproductivity",
-      "icon_name": "superproductivity"
+      "icon_name": "superproductivity",
+      "app_id": "com.super_productivity.SuperProductivity"
     },
     "supertux": {
       "name": "SuperTux",
@@ -3095,7 +3332,8 @@
       "size_upto": 555954995,
       "needs_module": null,
       "program": "supertux2",
-      "icon_name": "supertux2"
+      "icon_name": "supertux2",
+      "app_id": "org.supertuxproject.SuperTux"
     },
     "supertuxkart": {
       "name": "SuperTuxKart",
@@ -3108,7 +3346,8 @@
       "size_upto": 1001809510,
       "needs_module": null,
       "program": "supertuxkart",
-      "icon_name": "supertuxkart"
+      "icon_name": "supertuxkart",
+      "app_id": "net.supertuxkart.SuperTuxKart"
     },
     "switcheroo": {
       "name": "Switcheroo",
@@ -3121,7 +3360,8 @@
       "size_upto": 273783194,
       "needs_module": null,
       "program": "switcheroo",
-      "icon_name": "ffmulticonverter"
+      "icon_name": "ffmulticonverter",
+      "app_id": "io.gitlab.adhami3310.Converter"
     },
     "syncthingtray": {
       "name": "Syncthing Tray",
@@ -3134,7 +3374,8 @@
       "size_upto": 570739917,
       "needs_module": null,
       "program": "syncthingtray",
-      "icon_name": "syncthingtray"
+      "icon_name": "syncthingtray",
+      "app_id": "io.github.martchus.syncthingtray"
     },
     "synfigstudio": {
       "name": "Synfig Studio",
@@ -3147,7 +3388,8 @@
       "size_upto": 378745651,
       "needs_module": null,
       "program": "synfigstudio",
-      "icon_name": "synfig_icon"
+      "icon_name": "synfig_icon",
+      "app_id": "org.synfig.SynfigStudio"
     },
     "teams-for-linux": {
       "name": "Teams for Linux",
@@ -3160,7 +3402,8 @@
       "size_upto": 431489024,
       "needs_module": null,
       "program": "teams-for-linux",
-      "icon_name": "teams-for-linux"
+      "icon_name": "teams-for-linux",
+      "app_id": "com.github.IsmaelMartinez.teams_for_linux"
     },
     "teamviewer": {
       "name": "TeamViewer",
@@ -3173,7 +3416,8 @@
       "size_upto": null,
       "needs_module": "services.teamviewer.enable",
       "program": "teamviewer",
-      "icon_name": "teamviewer"
+      "icon_name": "teamviewer",
+      "app_id": null
     },
     "telegram-desktop": {
       "name": "Telegram",
@@ -3186,7 +3430,8 @@
       "size_upto": 453194547,
       "needs_module": null,
       "program": "Telegram",
-      "icon_name": "org.telegram.desktop"
+      "icon_name": "org.telegram.desktop",
+      "app_id": "org.telegram.desktop"
     },
     "texstudio": {
       "name": "TeXstudio",
@@ -3199,7 +3444,8 @@
       "size_upto": 211288064,
       "needs_module": null,
       "program": "texstudio",
-      "icon_name": "texstudio"
+      "icon_name": "texstudio",
+      "app_id": "org.texstudio.TeXstudio"
     },
     "threema-desktop": {
       "name": "Threema",
@@ -3212,7 +3458,8 @@
       "size_upto": 542008934,
       "needs_module": null,
       "program": "threema",
-      "icon_name": "internet-chat"
+      "icon_name": "internet-chat",
+      "app_id": null
     },
     "thunar": {
       "name": "Thunar",
@@ -3225,7 +3472,8 @@
       "size_upto": 80006349,
       "needs_module": null,
       "program": "thunar",
-      "icon_name": "Thunar"
+      "icon_name": "Thunar",
+      "app_id": null
     },
     "tipp10": {
       "name": "TIPP10",
@@ -3238,7 +3486,8 @@
       "size_upto": 354104115,
       "needs_module": null,
       "program": "tipp10",
-      "icon_name": "tipp10"
+      "icon_name": "tipp10",
+      "app_id": "com.gitlab.tipp10.tipp10"
     },
     "tor-browser": {
       "name": "Tor Browser",
@@ -3251,7 +3500,8 @@
       "size_upto": 372873626,
       "needs_module": null,
       "program": "tor-browser",
-      "icon_name": "torbrowser"
+      "icon_name": "torbrowser",
+      "app_id": "org.torproject.torbrowser-launcher"
     },
     "transmission_4-gtk": {
       "name": "Transmission",
@@ -3264,7 +3514,8 @@
       "size_upto": 270532608,
       "needs_module": null,
       "program": "transmission-gtk",
-      "icon_name": "transmission"
+      "icon_name": "transmission",
+      "app_id": "com.transmissionbt.Transmission"
     },
     "tuxpaint": {
       "name": "Tux Paint",
@@ -3277,7 +3528,8 @@
       "size_upto": 408420352,
       "needs_module": null,
       "program": "tuxpaint",
-      "icon_name": "tuxpaint"
+      "icon_name": "tuxpaint",
+      "app_id": "org.tuxpaint.Tuxpaint"
     },
     "cura-appimage": {
       "name": "UltiMaker Cura",
@@ -3290,7 +3542,8 @@
       "size_upto": 712717107,
       "needs_module": null,
       "program": "cura",
-      "icon_name": "cura-icon"
+      "icon_name": "cura-icon",
+      "app_id": "com.ultimaker.cura"
     },
     "upscayl": {
       "name": "Upscayl",
@@ -3303,7 +3556,8 @@
       "size_upto": 658925158,
       "needs_module": null,
       "program": "upscayl",
-      "icon_name": "org.upscayl.Upscayl"
+      "icon_name": "org.upscayl.Upscayl",
+      "app_id": "org.upscayl.Upscayl"
     },
     "veracrypt": {
       "name": "VeraCrypt",
@@ -3316,7 +3570,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "veracrypt",
-      "icon_name": "veracrypt"
+      "icon_name": "veracrypt",
+      "app_id": null
     },
     "video-downloader": {
       "name": "Video Downloader",
@@ -3329,7 +3584,8 @@
       "size_upto": 361653862,
       "needs_module": null,
       "program": "video-downloader",
-      "icon_name": "com.github.unrud.VideoDownloader"
+      "icon_name": "com.github.unrud.VideoDownloader",
+      "app_id": "com.github.unrud.VideoDownloader"
     },
     "virt-manager": {
       "name": "Virtual Machine Manager",
@@ -3342,7 +3598,8 @@
       "size_upto": 369518182,
       "needs_module": "virtualisation.libvirtd.enable",
       "program": "virt-manager",
-      "icon_name": "virt-manager"
+      "icon_name": "virt-manager",
+      "app_id": "org.virt_manager.virt-manager"
     },
     "virtualbox": {
       "name": "VirtualBox",
@@ -3355,7 +3612,8 @@
       "size_upto": 451831398,
       "needs_module": "virtualisation.virtualbox.host.enable",
       "program": "VirtualBox",
-      "icon_name": "virtualbox"
+      "icon_name": "virtualbox",
+      "app_id": null
     },
     "vscode": {
       "name": "Visual Studio Code",
@@ -3368,7 +3626,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "code",
-      "icon_name": "vscode"
+      "icon_name": "vscode",
+      "app_id": "com.visualstudio.code"
     },
     "vivaldi": {
       "name": "Vivaldi",
@@ -3381,7 +3640,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "vivaldi",
-      "icon_name": "vivaldi"
+      "icon_name": "vivaldi",
+      "app_id": "com.vivaldi.Vivaldi"
     },
     "vlc": {
       "name": "VLC media player",
@@ -3394,7 +3654,8 @@
       "size_upto": 286680678,
       "needs_module": null,
       "program": "vlc",
-      "icon_name": "vlc"
+      "icon_name": "vlc",
+      "app_id": "org.videolan.VLC"
     },
     "pavucontrol": {
       "name": "Volume Control",
@@ -3407,7 +3668,8 @@
       "size_upto": 275985203,
       "needs_module": null,
       "program": "pavucontrol",
-      "icon_name": "pavucontrol"
+      "icon_name": "pavucontrol",
+      "app_id": "org.pulseaudio.pavucontrol"
     },
     "vscodium": {
       "name": "VSCodium",
@@ -3420,7 +3682,8 @@
       "size_upto": 440087347,
       "needs_module": null,
       "program": "codium",
-      "icon_name": "vscodium"
+      "icon_name": "vscodium",
+      "app_id": "com.vscodium.codium"
     },
     "warp": {
       "name": "Warp",
@@ -3433,7 +3696,8 @@
       "size_upto": 304191898,
       "needs_module": null,
       "program": "warp",
-      "icon_name": "app.drey.Warp"
+      "icon_name": "app.drey.Warp",
+      "app_id": "app.drey.Warp"
     },
     "wire-desktop": {
       "name": "Wire",
@@ -3446,7 +3710,8 @@
       "size_upto": 449629389,
       "needs_module": null,
       "program": "wire-desktop",
-      "icon_name": "wire-desktop"
+      "icon_name": "wire-desktop",
+      "app_id": null
     },
     "wireshark": {
       "name": "Wireshark",
@@ -3459,7 +3724,8 @@
       "size_upto": 406532915,
       "needs_module": "programs.wireshark.enable",
       "program": "wireshark",
-      "icon_name": "org.wireshark.Wireshark"
+      "icon_name": "org.wireshark.Wireshark",
+      "app_id": "org.wireshark.Wireshark"
     },
     "xmind": {
       "name": "Xmind",
@@ -3472,7 +3738,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "xmind",
-      "icon_name": "xmind"
+      "icon_name": "xmind",
+      "app_id": "net.xmind.XMind"
     },
     "xournalpp": {
       "name": "Xournal++",
@@ -3485,7 +3752,8 @@
       "size_upto": 96049562,
       "needs_module": null,
       "program": "xournalpp",
-      "icon_name": "com.github.xournalpp.xournalpp"
+      "icon_name": "com.github.xournalpp.xournalpp",
+      "app_id": "com.github.xournalpp.xournalpp"
     },
     "zapzap": {
       "name": "ZapZap",
@@ -3498,7 +3766,8 @@
       "size_upto": 486329549,
       "needs_module": null,
       "program": "zapzap",
-      "icon_name": "com.rtosta.zapzap"
+      "icon_name": "com.rtosta.zapzap",
+      "app_id": "com.rtosta.zapzap"
     },
     "zed-editor": {
       "name": "Zed",
@@ -3511,7 +3780,8 @@
       "size_upto": 357040128,
       "needs_module": null,
       "program": "zeditor",
-      "icon_name": "zed"
+      "icon_name": "zed",
+      "app_id": "dev.zed.Zed"
     },
     "zettlr": {
       "name": "Zettlr",
@@ -3524,7 +3794,8 @@
       "size_upto": 1717986918,
       "needs_module": null,
       "program": "zettlr",
-      "icon_name": "zettlr"
+      "icon_name": "zettlr",
+      "app_id": "com.zettlr.Zettlr"
     },
     "zoom-us": {
       "name": "Zoom",
@@ -3537,7 +3808,8 @@
       "size_upto": null,
       "needs_module": null,
       "program": "zoom",
-      "icon_name": "Zoom"
+      "icon_name": "Zoom",
+      "app_id": "us.zoom.Zoom"
     }
   }
 }
