@@ -97,8 +97,9 @@ def option(name, text):
 
 
 def zenity_environment():
-    # ZENITY_CANCEL=0, for example, would turn Cancel into OK
-    found = {k: v for k, v in os.environ.items() if not k.startswith("ZENITY_")}
+    # ZENITY_CANCEL=0 or DIALOG_CANCEL=0, for example, would turn Cancel into OK
+    names = ("ZENITY_", "DIALOG_")
+    found = {k: v for k, v in os.environ.items() if not k.startswith(names)}
     if locale.getencoding().upper() != "UTF-8":
         # zenity refuses the letters in the texts then, for example with LC_ALL=C
         found["LC_ALL"] = "C.UTF-8"

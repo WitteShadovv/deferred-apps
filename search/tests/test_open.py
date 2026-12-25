@@ -52,7 +52,8 @@ answers = fake / kind
 if answers.exists():
     status, _, output = answers.read_text().partition(" ")
     if status == "1":
-        status = os.environ.get("ZENITY_CANCEL", status)  # as the real one does
+        # As the real one does
+        status = os.environ.get("ZENITY_CANCEL", os.environ.get("DIALOG_CANCEL", status))
     print(output)
     sys.exit(int(status))
 sys.exit(0)
@@ -222,9 +223,10 @@ class OpenTest(unittest.TestCase):
     def test_variables_of_zenity_do_not_change_the_answer(self):
         self.program("run", PLAN, {"exit": 10})
         self.answer("question", 1)
-        with mock.patch.dict(os.environ, {"ZENITY_CANCEL": "0"}):
-            self.assertEqual(self.start(), 130)
-        self.assertEqual(self.lines("runs"), [["kdePackages.kdenlive"]])
+        for name in ("ZENITY_CANCEL", "DIALOG_CANCEL"):
+            with self.subTest(name), mock.patch.dict(os.environ, {name: "0"}):
+                self.assertEqual(self.start(), 130)
+        self.assertEqual(self.lines("runs"), [["kdePackages.kdenlive"]] * 2)
 
     def test_changed_plan_is_asked_for_again(self):
         self.program("run", PLAN, {"exit": 10})
