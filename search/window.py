@@ -126,12 +126,19 @@ def load_style():
         # Icon themes such as Breeze do not have all symbolic icons. These are used
         # for what is missing there.
         Gtk.IconTheme.get_for_display(display).add_search_path(f"{SHARED}/icons")
-    if display.__gtype__.name == "GdkX11Display":
-        # With a scale of 2 on X11, letters would start between two pixels. Moved text
-        # then leaves some of its pixels behind (GTK 4.24 with cairo).
+    screen = display.get_monitors().get_item(0)
+    if (
+        display.__gtype__.name == "GdkX11Display"
+        and screen is not None
+        and screen.get_scale_factor() > 1
+    ):
+        # Lines of text would start between two pixels here, and moved text would leave
+        # some of its pixels behind (GTK 4.24 with cairo). Hinting of the letters stays
+        # off, as GTK does it for this scale.
         settings = Gtk.Settings.get_for_display(display)
         settings.props.gtk_font_rendering = Gtk.FontRendering.MANUAL
         settings.props.gtk_hint_font_metrics = True
+        settings.props.gtk_xft_hinting = 0
     if _theme.lower().endswith("dark"):
         manager.set_color_scheme(Adw.ColorScheme.PREFER_DARK)
 
