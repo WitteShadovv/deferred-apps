@@ -155,7 +155,7 @@ sandbox.FLATNIX = os.environ.get("FAKE_FLATNIX", "")
 sandbox.SYSTEM_NIX = base + "/conf"
 sandbox.CONFIG = os.environ.get("FAKE_CONFIG", "")
 sandbox.NIX_DIRECTORIES = [base + "/bin"]
-sandbox.DIRECTORIES = [base + "/missing", base + "/safe"]
+sandbox.DIRECTORIES = [base + "/missing/{uid}", base + "/safe"]
 sandbox.PASSED_ON.append("FAKE_BASE")
 run.search.INDEX = base + "/index.json"
 if os.environ.get("FAKE_NO_SPACE"):
@@ -1145,14 +1145,13 @@ class Twice(Case):
 class Flatnix(Case):
     """On a computer that puts its apps in the sandbox of flatnix."""
 
-    ACCEPTED = "safe/deferred-apps/get/accepted/viewer.json"
+    ACCEPTED = "safe/accepted/viewer.json"
     MANIFEST = "nix-support/flatnix-manifest.json"
 
     def setUp(self):
         super().setUp()
         os.mkdir(self.path("flatnix"))
         self.write("flatnix/apps.json", "{}")
-        os.mkdir(self.path("safe"), 0o700)
         os.mkdir(self.path("system"))
         self.settings("a")
         # An app may be able to write to these
@@ -1198,7 +1197,7 @@ class Flatnix(Case):
         self.assertEqual(events[3]["text"], "Preparing the sandbox")
         self.assertEqual(self.read("started"), "viewer 1 in org.flatnix.run.x\n")
         self.assertNotIn("--app-id", self.arguments("wrap"))
-        roots = self.path("safe/deferred-apps/get/roots/viewer")
+        roots = self.path("home/.local/state/deferred-apps/get/roots/viewer")
         self.assertEqual(os.readlink(roots), self.wrapper)
 
     def test_flatnix_wraps_what_was_accepted(self):
@@ -1277,13 +1276,23 @@ class Flatnix(Case):
         )
         self.write(f"{forged}-references", self.outpath + "\n")
         accepted = "home/.local/state/deferred-apps/get/accepted"
-        os.makedirs(self.path(accepted))
         self.write_json(f"{accepted}/viewer.json", good | {"wrapper": forged})
         self.assertEqual(self.run_app("viewer")[0], 0)
         self.assertEqual(self.read("started"), "viewer 1 in org.flatnix.run.x\n")
         os.unlink(self.path("started"))
-        shutil.rmtree(self.path("safe/deferred-apps/get/accepted"))
-        self.assertEqual(self.run_app("viewer")[0], 10)
+        # The home directory can say that the user has accepted the app. That saves the
+        # question after a restart, but flatnix builds the wrapper again.
+        shutil.rmtree(self.path("safe"))
+        self.forget_calls()
+        self.assertEqual(self.run_app("viewer")[0], 0)
+        self.assertIn("wrap", self.steps())
+        self.assertEqual(self.read("started"), "viewer 1 in org.flatnix.run.x\n")
+        os.unlink(self.path("started"))
+        shutil.rmtree(self.path("safe"))
+        self.assertEqual(self.run_app("viewer", "--accept", forged)[0], 10)
+        for change in ({"app_id": "org.x.Y"}, {"outpath": forged}, {"wrapper": None}):
+            self.write_json(f"{accepted}/viewer.json", good | change)
+            self.assertEqual(self.run_app("viewer")[0], 10)
         self.assertEqual(self.read("started"), "")
 
     def registry(self, directory, letter):
@@ -1315,10 +1324,11 @@ class Flatnix(Case):
 
     def test_no_safe_directory(self):
         # Another user, or an app through its group, could change it
+        os.mkdir(self.path("safe"))
         os.chmod(self.path("safe"), 0o770)
         self.assertIn("no directory", self.assert_error("failed")[-1]["details"])
-        os.rename(self.path("safe"), self.path("elsewhere"))
-        self.assert_error("failed")
+        os.mkdir(self.path("elsewhere"), 0o700)
+        os.rmdir(self.path("safe"))
         os.symlink(self.path("elsewhere"), self.path("safe"))
         self.assert_error("failed")
         self.assertEqual(self.read("started"), "")
@@ -1418,7 +1428,7 @@ class Flatnix(Case):
         self.accept()
         good = f"{self.wrapper}/bin/viewer"
         os.unlink(self.path("started"))
-        shutil.rmtree(self.path("safe/deferred-apps"))
+        shutil.rmtree(self.path("safe"))
         for line in (
             f"{self.outpath}/bin/viewer",
             self.path("planted/nix"),
@@ -1528,7 +1538,7 @@ class Flatnix(Case):
         self.assertEqual(self.run_app("viewer")[0], 0)
         self.assertEqual(self.read("started"), "viewer 1 in org.flatnix.run.x\n")
         # Without an earlier start in the sandbox, there is a question
-        shutil.rmtree(self.path("safe/deferred-apps"))
+        shutil.rmtree(self.path("safe"))
         self.assertEqual(self.run_app("viewer")[0], 10)
 
     def test_nixpkgs_changes_after_the_question(self):

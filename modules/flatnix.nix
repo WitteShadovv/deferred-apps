@@ -370,6 +370,12 @@ in
         imperativeRun.enable = lib.mkIf cfg.search.enable (lib.mkDefault true);
       };
 
+      # Where the search remembers the wrappers. Every user gets an own directory in it,
+      # which no app sees.
+      ${if target == "nixos" then "systemd" else null}.tmpfiles.rules = lib.mkIf (
+        flatnixOn && cfg.search.enable
+      ) [ "d /var/lib/deferred-apps-search 1777 root root -" ];
+
       warnings =
         lib.optional (flatnixOn && !recipeMode && broken ++ unsandboxed != [ ]) guardWarning
         ++ lib.optional (flatnixOn && !hasRun && cfg.search.enable) ''

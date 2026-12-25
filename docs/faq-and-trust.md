@@ -155,6 +155,7 @@ To remove everything:
    | Option | Directory |
    |---|---|
    | `systemFetch` | `/var/lib/deferred-apps-fetch` |
+   | `search` with flatnix | `/var/lib/deferred-apps-search` |
    | `keepCompressed` | `/var/lib/deferred-apps-compressed` |
    | `paths` | `/var/lib/deferred-apps-paths` and the empty directories in `/deferred` |
 

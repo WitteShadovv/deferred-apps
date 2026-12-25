@@ -8,7 +8,7 @@
 let
   inherit (helpers)
     evalModule
-    evalHomeModule
+    evalHomeModuleWith
     mkCheck
     mkClosureCheck
     ;
@@ -241,8 +241,9 @@ in
           enable ? true,
           search ? true,
           extra ? { },
+          osConfig ? null,
         }:
-        ((if target == "nixos" then evalModule else evalHomeModule) {
+        ((if target == "nixos" then evalModule else evalHomeModuleWith { inherit osConfig; }) {
           imports = [
             (module target)
             extra
@@ -269,7 +270,20 @@ in
         lib.filter (lib.hasInfix "search.enable") (
           config.warnings ++ map (a: a.message) (lib.filter (a: !a.assertion) config.assertions)
         );
+      # Where the search remembers the wrappers
+      directory =
+        enable:
+        lib.any (lib.hasInfix "/var/lib/deferred-apps-search")
+          (evaluate {
+            target = "nixos";
+            inherit enable;
+          }).systemd.tmpfiles.rules;
       refused.security.flatnix.imperativeRun.enable = false;
+      # Home Manager inside NixOS uses the command of NixOS
+      inside = enable: {
+        target = home;
+        osConfig.security.flatnix = { inherit enable; };
+      };
       home = "home-manager";
     in
     mkCheck "search-flatnix" (
@@ -303,6 +317,8 @@ in
           "nixos"
           home
         ]
+      && directory true
+      && !directory false
       && command { target = "nixos"; } == null
       && lib.hasSuffix "-deferred-apps-flatnix/bin/flatnix" (command {
         target = home;
@@ -312,6 +328,9 @@ in
           target = home;
           enable = false;
         } == null
+      && command (inside true) == "/run/current-system/sw/bin/flatnix"
+      && complaints (inside true) == [ ]
+      && lib.length (complaints (inside false)) == 1
     );
 
   # Home Manager alone: the command knows the store path of flatnix, and has a Nix

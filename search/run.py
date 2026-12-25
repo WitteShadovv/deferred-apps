@@ -15,8 +15,8 @@ Rules for this file:
     has changed, there is a new question.
   - Arguments of commands are lists, and values reach Nix with --argstr only.
   - On a computer with flatnix, an app only starts through a wrapper that flatnix has
-    built and that was checked just before. Every failure ends in a message. Nothing is
-    read from the home directory, see the rules of sandbox.py.
+    built and that was checked just before. Every failure ends in a message. The home
+    directory never says what to start, see the rules of sandbox.py.
   - The process becomes the app. So "starting" is written before that, and with
     --events a request to stop is ignored from then on.
 """
@@ -361,20 +361,23 @@ def base_directory(variable, default):
     )
 
 
-def own_directory(variable, default, *parts):
-    if sandbox.is_used():
-        base = sandbox.directory()
-    else:
-        base = base_directory(variable, default)
-    return os.path.join(base, "deferred-apps", "get", *parts)
-
-
 def state_directory(*parts):
-    return own_directory("XDG_STATE_HOME", ".local/state", *parts)
+    return os.path.join(
+        base_directory("XDG_STATE_HOME", ".local/state"), "deferred-apps", "get", *parts
+    )
 
 
 def cache_directory(*parts):
-    return own_directory("XDG_CACHE_HOME", ".cache", *parts)
+    if sandbox.is_used():
+        return os.path.join(sandbox.directory(), *parts)
+    return os.path.join(
+        base_directory("XDG_CACHE_HOME", ".cache"), "deferred-apps", "get", *parts
+    )
+
+
+def accepted_directory(box):
+    """The accepted apps, and with flatnix their wrappers."""
+    return cache_directory("accepted") if box else state_directory("accepted")
 
 
 def read_json(path):
@@ -1034,13 +1037,14 @@ def make_plan(nixpkgs, attribute, found, transfer, box):
 # ----------------------------------------------------------------------------
 
 
-def accepted_app(attribute, box):
+def accepted_app(attribute, box, directory=None):
     """What was started before with the consent of the user, or None.
 
     The question told if the app gets a sandbox. So there is a new one if flatnix came
     or went.
     """
-    app = read_json(state_directory("accepted", f"{attribute}.json"))
+    directory = directory or accepted_directory(box)
+    app = read_json(os.path.join(directory, f"{attribute}.json"))
     if (
         app is None
         or not is_store_path(app.get("outpath"))
@@ -1050,6 +1054,19 @@ def accepted_app(attribute, box):
     ):
         return None
     return app
+
+
+def was_accepted(attribute, found, before, box):
+    """Did the user agree to this app, with these permissions?"""
+    if box is not None and before is None:
+        # After a restart, `directory` of sandbox.py can be empty. The copy in the home
+        # directory only saves the question. The wrapper is built again.
+        before = accepted_app(attribute, box, state_directory("accepted"))
+    return (
+        before is not None
+        and before["outpath"] == found["outpath"]
+        and before.get("app_id") == (box and box.app_id)
+    )
 
 
 def is_current(nixpkgs, app):
@@ -1070,7 +1087,7 @@ def is_here(app, box):
 def ready_attributes():
     """Accepted before, still on disk, and looked up in the current nixpkgs."""
     try:
-        files = os.listdir(state_directory("accepted"))
+        files = os.listdir(accepted_directory(sandbox.is_used()))
     except OSError:
         return set()
     candidates = [
@@ -1541,9 +1558,9 @@ def run(attribute, accept, report, began=None):
     # An app that was accepted and is still here. The path is the same, also when
     # nixpkgs has changed. After garbage collection there is a new question, and also if
     # the app would get the permissions of another app on Flathub.
-    known = before is not None and before["outpath"] == found["outpath"]
-    known = known and missing is None and before.get("app_id") == (box and box.app_id)
-    if not known:
+    another = isinstance(accept, str) and accept != found["outpath"]
+    known = not another and was_accepted(attribute, found, before, box)
+    if missing is not None or not known:
         plan = make_plan(nixpkgs, attribute, found, missing or Transfer(), box)
         report("plan", **plan)
         if accept is not True and accept != found["outpath"]:
@@ -1582,6 +1599,8 @@ def run(attribute, accept, report, began=None):
         ) from None
     add_root(attribute, app.get("wrapper") or app["outpath"])
     write_json(state_directory("accepted", f"{attribute}.json"), app)
+    if box is not None:
+        write_json(os.path.join(accepted_directory(box), f"{attribute}.json"), app)
     hand_over(program, report, lock)
     return EXIT_FAILED  # not reached
 

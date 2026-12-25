@@ -8,7 +8,7 @@ apart from running Nix.
 Rules for this file:
   - Nothing in the home directory may lead to a start without the sandbox, because an app
     can have write access to it. So Nix gets no settings, registry or cache from there,
-    and what the search remembers is in `directory`.
+    and the wrappers that the search remembers are in `directory`.
   - One exception: with Home Manager alone and without its option for the search, only a
     file in the home directory tells that flatnix is there. No app starts then. Without
     that file, apps start as on a computer without flatnix.
@@ -16,9 +16,9 @@ Rules for this file:
 """
 
 import binascii
+import contextlib
 import json
 import os
-import pwd
 import re
 import stat
 
@@ -47,9 +47,13 @@ NIX_DIRECTORIES = [
     "/bin",
 ]
 
-# Directories of the user that flatnix never shows to an app, whatever its permissions
-# are. The Nix daemon makes the first one. The second one is empty after a restart.
-DIRECTORIES = ["/nix/var/nix/gcroots/per-user/{name}", "/run/user/{uid}"]
+# Directories that apps do not see. "home" and "host" include neither of them, and /tmp
+# and /var/tmp are not here because some apps get these. The NixOS module makes the
+# parent of the first one. The second one is empty after a restart.
+DIRECTORIES = [
+    "/var/lib/deferred-apps-search/{uid}",
+    "/run/user/{uid}/deferred-apps-search",
+]
 
 # All that Nix gets from the environment of the user
 PASSED_ON = ["NIX_SSL_CERT_FILE", "SSL_CERT_FILE"]
@@ -160,23 +164,25 @@ def nix_path():
     return ":".join(filter(None, [*NIX_DIRECTORIES, NIX]))
 
 
+def directories():
+    return [pattern.format(uid=os.getuid()) for pattern in DIRECTORIES]
+
+
 def directory():
     """Where the search keeps its files on a computer with flatnix. Raises an OSError."""
-    user = pwd.getpwuid(os.getuid())
-    for pattern in DIRECTORIES:
-        path = pattern.format(name=user.pw_name, uid=user.pw_uid)
-        try:
+    for path in directories():
+        with contextlib.suppress(OSError):
+            os.mkdir(path, 0o700)
+        with contextlib.suppress(OSError):
             info = os.lstat(path)
-        except OSError:
-            continue
-        others_write = info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
-        if (
-            stat.S_ISDIR(info.st_mode)
-            and info.st_uid == user.pw_uid
-            and not others_write
-        ):
-            return path
-    raise FileNotFoundError(f"no directory that apps cannot change: {DIRECTORIES}")
+            # Another user can have made it
+            if (
+                stat.S_ISDIR(info.st_mode)
+                and info.st_uid == os.getuid()
+                and not info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+            ):
+                return path
+    raise FileNotFoundError(f"no directory that apps cannot change: {directories()}")
 
 
 def environment():
@@ -185,7 +191,7 @@ def environment():
     Its settings there can name a library that Nix loads, its registry and its cache can
     lead to another nixpkgs, and git runs programs from its own settings.
     """
-    home = os.path.join(directory(), "deferred-apps", "nix")
+    home = os.path.join(directory(), "nix")
     os.makedirs(home, mode=0o700, exist_ok=True)
     given = {name: os.environ[name] for name in PASSED_ON if name in os.environ}
     if CONFIG:

@@ -78,8 +78,10 @@ let
   # Note: This creates a standalone evaluation without the full home-manager
   # infrastructure. It's sufficient for testing option evaluation and package
   # generation, but not for testing actual home activation.
-  evalHomeModule =
-    config:
+  evalHomeModule = evalHomeModuleWith { };
+  # specialArgs: for example the `osConfig` that Home Manager gives inside NixOS
+  evalHomeModuleWith =
+    specialArgs: config:
     lib.evalModules {
       modules = [
         self.homeManagerModules.default
@@ -107,7 +109,10 @@ let
           }
         )
       ];
-      specialArgs = { inherit pkgs lib; };
+      specialArgs = {
+        inherit pkgs lib;
+      }
+      // specialArgs;
     };
 
   # Helper to force evaluation of home.packages (catches eval-time errors)
@@ -281,6 +286,7 @@ in
     homeManagerSource
     minimalHomeConfig
     evalHomeModule
+    evalHomeModuleWith
     forceEvalHomePackages
     # Generic helpers
     mkCheck
