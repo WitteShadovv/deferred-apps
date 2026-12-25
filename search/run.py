@@ -1530,9 +1530,10 @@ def run(attribute, accept, report, began=None):
         raise
 
     # An app that was accepted and is still here. The path is the same, also when
-    # nixpkgs has changed. After garbage collection there is a new question.
+    # nixpkgs has changed. After garbage collection there is a new question, and also if
+    # the app would get the permissions of another app on Flathub.
     known = before is not None and before["outpath"] == found["outpath"]
-    known = known and missing is None
+    known = known and missing is None and before.get("app_id") == (box and box.app_id)
     if not known:
         plan = make_plan(nixpkgs, attribute, found, missing or Transfer(), box)
         report("plan", **plan)
@@ -1561,6 +1562,7 @@ def run(attribute, accept, report, began=None):
     if box is not None:
         app["wrapper"] = wrap(nixpkgs, attribute, found, app["program"], box, report)
         app["sandbox"] = box.key
+        app["app_id"] = box.app_id
     try:
         program = program_of(app, box)
     except sandbox.Refused as refused:

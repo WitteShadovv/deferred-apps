@@ -1220,14 +1220,24 @@ class Flatnix(Case):
         self.accept()
         self.assertIn("--app-id org.example.V", " ".join(self.arguments("wrap")))
         self.assertEqual(self.read("started"), "viewer 1 in org.example.V\n")
-        self.forget_calls()
-        # The next release of deferred-apps may know a better one
-        self.write_json(
-            "index.json", {"apps": {"viewer": entry("V", app_id="org.example.W")}}
-        )
-        shutil.rmtree(self.wrapper)
-        self.assertEqual(self.run_app("viewer")[0], 0)
-        self.assertEqual(self.read("started"), "viewer 1 in org.example.W\n")
+
+    def test_other_permissions_need_a_new_question(self):
+        """The next release of deferred-apps may know the ID of an app, or a better one."""
+        self.accept()
+        for app_id in ("org.example.V", "org.example.W", None):
+            with self.subTest(app_id=app_id):
+                self.write_json(
+                    "index.json", {"apps": {"viewer": entry("V", app_id=app_id)}}
+                )
+                os.unlink(self.path("started"))
+                shutil.rmtree(self.wrapper)
+                status, events = self.run_app("viewer")
+                self.assertEqual((status, events[-1]["event"]), (10, "plan"))
+                self.assertEqual(events[-1]["sandbox"]["app_id"], app_id)
+                self.assertEqual(self.read("started"), "")
+                self.accept()
+                started = f"viewer 1 in {app_id or 'org.flatnix.run.x'}\n"
+                self.assertEqual(self.read("started"), started)
 
     def test_the_settings_of_the_user_are_not_used(self):
         self.accept()
