@@ -8,6 +8,8 @@
 #   nix build .#vmTests.updates -L
 #   nix build .#vmTests.deferred-paths -L
 #   nix build .#vmTests.keep-compressed -L
+#   nix build .#vmTests.gnome -L
+#   nix build .#vmTests.plasma -L
 #
 # They are exposed as legacyPackages.<system>.vmTests.
 { pkgs, self }:
@@ -18,4 +20,7 @@
   keep-compressed = import ./keep-compressed.nix { inherit pkgs self; };
   system-fetch = import ./system-fetch.nix { inherit pkgs self; };
   updates = import ./updates.nix { inherit pkgs self; };
+  # On real desktops
+  gnome = import ./desktop/gnome.nix { inherit pkgs self; };
+  plasma = import ./desktop/plasma.nix { inherit pkgs self; };
 }

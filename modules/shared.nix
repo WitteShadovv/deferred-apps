@@ -737,7 +737,7 @@ let
       check =
         name: app:
         let
-          package = app.package or (baseLib.getPackage app.pname);
+          package = app.package or (baseLib.findPackage app.pname);
           # A second one on purpose: with a name of its own, from another flake, or
           # without the command that the installed one has
           isSeparate =

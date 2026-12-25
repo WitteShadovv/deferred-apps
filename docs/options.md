@@ -114,6 +114,23 @@ programs.deferredApps = {
 };
 ```
 
+To give several apps the same settings, list their names once:
+
+```nix
+{ lib, pkgs, ... }:
+
+{
+  programs.deferredApps = {
+    enable = true;
+    packages = with pkgs; [ blender inkscape krita ];
+    extraApps = lib.genAttrs [ "inkscape" "krita" ] (_: {
+      keepFor = "60d";
+      confirmDownload = "metered";
+    });
+  };
+}
+```
+
 To change an app from `packages` or `cliPackages`, use its `pname`. It can differ from the attribute name. For `pkgs.pinta` it is `Pinta`. The rebuild warns or stops if a name looks wrong.
 
 ## Desktop entries
@@ -139,7 +156,7 @@ programs.deferredApps.extraApps = {
 
 Opening a file can start a download just like a click. Set `mimeTypes = [ ]` to remove file types that were taken over.
 
-If the window of an app shows a generic icon or a second dock item, set `desktopId` to the ID of the real app. For OBS Studio that is `"com.obsproject.Studio"`. You can also set `startupWMClass` to its window class.
+Desktops find the icon of a window by the ID of the app. The launchers know it for about 1,300 apps in nixpkgs. If a window still shows a generic icon or a second dock item, set `startupWMClass` to its window class or `desktopId` to the ID of the real app.
 
 ## When an app may be downloaded
 

@@ -492,6 +492,7 @@ in
             {
               gcRoot = true;
               keepForHours = 60 * 24;
+              updates = "background";
             }
           ])
         ];
@@ -541,6 +542,16 @@ in
         rm "$ROOTS/alpha"
         run status --json
         json '.apps[0] | .protected == false and .protectedUntil == null'
+
+        # The timer has removed the link. The launcher still knows the app.
+        mkdir -p "$HOME/.local/state/deferred-apps/updates"
+        echo "$ALPHA_OLD|0.9" > "$HOME/.local/state/deferred-apps/updates/alpha"
+        for present in "$ALPHA" "$ALPHA_OLD"; do
+          echo "$present" > "$VALID"
+          run fetch --updates
+          expect 0
+          [ ! -L "$ROOTS/alpha" ] || fail "protects an app again that nobody opened"
+        done
       '';
 
   # The folders of programs.deferredApps.paths, with a fake systemctl
@@ -634,6 +645,55 @@ in
     done
   '';
 
+  # Nobody reads the output, or there is none
+  cli-streams = mkCliCheck "cli-streams" { } ''
+    # Usage: unread <argument>...   with an output that nobody reads
+    unread() {
+      mkfifo pipe
+      exec 5<> pipe 6> pipe
+      exec 5<&-
+      rm pipe
+      status=0
+      deferred-apps "$@" >&6 2> stderr < /dev/null || status=$?
+      exec 6>&-
+      ! grep -q Traceback stderr || fail "$1: traceback"
+    }
+    echo "$ALPHA" > "$CACHED"
+    unread status
+    expect 0
+    unread --help
+    expect 0
+    [ ! -s stderr ] || fail "--help: $(cat stderr)"
+    if [ -c /dev/full ]; then
+      status=0
+      deferred-apps status > /dev/full 2> stderr || status=$?
+      expect 1
+      grep -qx "deferred-apps: No space left on device" stderr || fail "full disk: $(cat stderr)"
+    fi
+    FAKE_NO_DAEMON=1 unread doctor
+    expect 1
+    unread fetch alpha
+    expect 1
+    [ ! -s "$VALID" ] || fail "should stop before the download"
+    root alpha "$ALPHA"
+    unread clean --all --yes
+    expect 1
+    [ -L "$ROOTS/alpha" ] || fail "removed a link without showing it"
+
+    status=0
+    deferred-apps clean --all <&- > stdout 2> stderr || status=$?
+    expect 2
+    grep -q "Add --yes" stderr || fail "no input"
+    status=0
+    deferred-apps status nope >&- 2> stderr || status=$?
+    expect 3
+    grep -q "no such app" stderr || fail "no output"
+    deferred-apps status >&- 2> stderr || fail "no output"
+    status=0
+    deferred-apps status nope > stdout 2>&- || status=$?
+    expect 3
+  '';
+
   # First profile wins, also over a broken manifest in a later one
   cli-profiles =
     mkCliCheck "cli-profiles"
@@ -671,6 +731,12 @@ in
         XDG_DATA_DIRS=/missing run status --json
         expect 0
         json '.apps == []'
+
+        # Some services have no USER
+        user=$(id -un)
+        unset USER
+        XDG_DATA_DIRS=/missing run doctor
+        grep -qF "/etc/profiles/per-user/$user/share/" stdout || fail "profile of the user"
       '';
 
   # Manifests are data from files: nothing in them may reach a path, an option or
@@ -766,6 +832,18 @@ in
         touch extra/deferred-apps/apps.d/$'\e[2Jx.json'
         export XDG_DATA_DIRS="$XDG_DATA_DIRS:$PWD/extra"
 
+        # Not UTF-8, and half of a character
+        touch extra/deferred-apps/apps.d/$'\xff.json'
+        jq -c '.name = "half" | .displayName = "HALF" | .gcRoot = false' \
+          "''${XDG_DATA_DIRS%%:*}/deferred-apps/apps.d/good.json" | sed 's/HALF/\\ud800/' > half.json
+        run status --json
+        json '.problems[-1].file | endswith("/?.json")'
+        rm extra/deferred-apps/apps.d/$'\xff.json'
+        mkdir -p half/deferred-apps/apps.d
+        mv half.json half/deferred-apps/apps.d/
+        XDG_DATA_DIRS="$XDG_DATA_DIRS:$PWD/half" run status --json
+        json '.apps[1] | .name == "half" and .displayName == "?"'
+
         run status --json
         expect 0
         json '[.apps[].name] == ["good"]'
@@ -815,6 +893,23 @@ in
     expect 3
     run size alpha --all
     expect 2
+
+    # Lix names the cache with its password
+    cat > fakes/nix-store <<FAKE
+    #!$BASH
+    case "\$*" in
+      *--dry-run*)
+        echo "warning: unable to download 'http://user:secret@cache.example/x': no network" >&2
+        echo "don't know how to build these paths:" >&2 ;;
+      *) echo "$ALPHA" ;;
+    esac
+    FAKE
+    for option in "" --json; do
+      run size alpha $option
+      expect 1
+      grep -q "http://cache.example/x" stdout stderr || fail "no reason"
+      ! grep -q secret stdout stderr || fail "secret in the output"
+    done
   '';
 
   cli-fetch = mkCliCheck "cli-fetch" { } ''
@@ -1228,6 +1323,15 @@ in
     XDG_DATA_DIRS="$PWD/extra" run doctor
     expect 1
     grep -q "^error *manifests: .*bad.json: not valid JSON" stdout || fail "manifest"
+
+    # A launcher that downloads has a directory there
+    : > "$VALID"
+    rm -r "$ROOTS"
+    mkdir -p "$ROOTS/.download-alpha-aB3xYz" "$ROOTS/.download-alpha"
+    ln -s "$HOME" "$ROOTS/.download-beta-aB3xYz"
+    run doctor
+    [ "$(grep -c "not made by Deferred Apps" stdout)" = 2 ] || fail "strange files"
+    ! grep -q "download-alpha-aB3xYz" stdout || fail "does not know the directory of a download"
 
     # Without Nix
     rm fakes/nix fakes/nix-store

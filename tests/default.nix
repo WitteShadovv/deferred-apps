@@ -6,7 +6,7 @@
 # Run with: nix flake check
 #
 # Test Categories:
-#   internal     - Internal function tests (capitalize, isPackageUnfree)
+#   internal     - Internal function tests (capitalize, isDerivationUnfree)
 #   library      - mkDeferredApp parameter tests (pname mode)
 #   package-mode - mkDeferredApp with direct package references
 #   batch        - mkDeferredApps, mkDeferredAppsFrom, mkDeferredAppsAdvanced
@@ -50,7 +50,7 @@ let
 
   # Import all test modules
   internalTests = import ./internal.nix { inherit pkgs lib helpers; };
-  libraryTests = import ./library.nix { inherit helpers; };
+  libraryTests = import ./library.nix { inherit pkgs lib helpers; };
   packageModeTests = import ./package-mode.nix { inherit pkgs lib helpers; };
   batchTests = import ./batch.nix { inherit pkgs helpers; };
   collisionTests = import ./collision.nix { inherit lib helpers; };

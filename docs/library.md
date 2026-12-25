@@ -46,7 +46,7 @@ Pass `deferred-apps` to your modules, for example with `specialArgs = { inherit 
 
 The functions that make several apps stop with an error if two of them clash.
 
-`mkDeferredApp` takes either `package` or `pname`. It also accepts all other settings of [`extraApps`](options.md#all-options), with the defaults of the global options. `pnameOverride` gives the launcher of a package another name.
+`mkDeferredApp` takes either `package` or `pname`. It also accepts all other settings of [`extraApps`](options.md#all-options), with the defaults of the global options. `pnameOverride` gives the launcher of a package another name. It does not work with `pname`.
 
 `keepFor` needs the timer from the modules. With the library alone, apps stay protected until you remove the link.
 

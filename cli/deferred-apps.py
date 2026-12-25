@@ -14,9 +14,11 @@ And one for `rescue`: it changes no file and switches to nothing.
 
 import argparse
 import contextlib
+import errno
 import fcntl
 import json
 import os
+import pwd
 import re
 import select
 import shlex
@@ -69,6 +71,8 @@ STORE_PATH_RE = re.compile(
 )
 COPY_RE = re.compile(r"(/[A-Za-z0-9_][A-Za-z0-9._-]*)+/ready/[A-Za-z0-9+._?=-]+")
 UPDATE_ROOT = ".update-"
+# A directory of a launcher while it downloads, see make_temp_roots in wrappers/common.sh
+DOWNLOAD_ROOTS_RE = re.compile(r"\.download-.+-[A-Za-z0-9]{6}")
 FOLDER_NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
 FOLDER_PARENT_RE = re.compile(r"(/[A-Za-z0-9_][A-Za-z0-9._-]*)+")
 ATTR_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_'+-]*(\.[A-Za-z0-9_][A-Za-z0-9_'+-]*)*")
@@ -113,8 +117,12 @@ def warn(text):
 
 
 def print_json(value):
+    text = json.dumps({"schema": JSON_SCHEMA, **value}, ensure_ascii=False)
+    # Python also writes what is no Unicode, such as the broken name of a file. Other
+    # programs refuse all of the output then.
+    text = text.encode("utf-8", "replace").decode("utf-8")
     # ASCII only, so control characters cannot reach the terminal either
-    print(json.dumps({"schema": JSON_SCHEMA, **value}, indent=2))
+    print(json.dumps(json.loads(text), indent=2))
 
 
 def human_size(size):
@@ -282,10 +290,18 @@ def read_manifest(path):
     return app
 
 
+def user_name():
+    """Without it, the apps of this user would look like removed ones."""
+    try:
+        return os.environ.get("USER") or pwd.getpwuid(os.getuid()).pw_name
+    except KeyError:
+        return ""
+
+
 def manifest_dirs():
     """Where manifests can be, most important first."""
     home = os.path.expanduser("~")
-    user = os.environ.get("USER", "")
+    user = user_name()
     data_home = os.environ.get("XDG_DATA_HOME") or f"{home}/.local/share"
     state_home = os.environ.get("XDG_STATE_HOME") or f"{home}/.local/state"
     shares = [data_home]
@@ -574,7 +590,7 @@ class Nix:
                 None,
                 None,
                 False,
-                clean(problems[-1])[:300] if problems else NO_CACHE,
+                error_summary(problems[-1]) if problems else NO_CACHE,
             )
         builds = "will be built" in output
         match = FETCHED_RE.search(output)
@@ -653,8 +669,11 @@ def scan_roots():
     try:
         for name in sorted(os.listdir(fd)):
             try:
+                info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                if stat.S_ISDIR(info.st_mode) and DOWNLOAD_ROOTS_RE.fullmatch(name):
+                    continue
                 target = os.readlink(name, dir_fd=fd)
-                date = os.stat(name, dir_fd=fd, follow_symlinks=False).st_mtime
+                date = info.st_mtime
             except OSError:
                 target = ""
             app_name = name.removeprefix(UPDATE_ROOT)
@@ -1187,6 +1206,9 @@ def misses_update(nix, app, manifests):
     """Is another version of the app on this computer, but not the installed one?
     Known from its GC roots and, with updates in the background, from its launcher."""
     roots = roots_of(app, scan_roots()[0], manifests.apps)
+    if app.keep_for_hours and not roots:
+        # The timer has removed the root, and a new one would start the time again
+        return False
     versions = {root.target for root in roots} | set(versions_that_ran(app))
     if not versions or nix.invalid(versions) == versions:
         return False
@@ -2202,7 +2224,7 @@ def is_menu_entry(path):
 def installed_profiles():
     """Pairs of a label and the directory of a profile of the system or the user."""
     home = os.path.expanduser("~")
-    user = os.environ.get("USER", "")
+    user = user_name()
     state_home = os.environ.get("XDG_STATE_HOME") or f"{home}/.local/state"
     profiles = [("system", "/run/current-system/sw")]
     if NAME_RE.fullmatch(user):
@@ -2360,8 +2382,9 @@ def look_up_attributes(nix, apps):
       value = builtins.concatMap (path:
         let
           package = pkgs.lib.attrByPath path null pkgs;
+          # The name can also be that of a function or of a set of packages
           known = builtins.tryEval (
-            package != null && pkgs.lib.getName package == name
+            pkgs.lib.isDerivation package && pkgs.lib.getName package == name
           );
         in
         if known.value then [ {{
@@ -3028,9 +3051,22 @@ def main():
     return args.run(args)
 
 
+# These only show something. If nobody reads the rest, that is no failure.
+READ_ONLY = ("status", "list", "size", "savings", "doctor", "__names")
+
+
 if __name__ == "__main__":
+    # Python has None in place of a stream that was closed before the start
+    for stream, mode in (("stdin", "r"), ("stdout", "w"), ("stderr", "w")):
+        if getattr(sys, stream) is None:
+            setattr(sys, stream, open(os.devnull, mode))  # noqa: SIM115
+    code = None
     try:
-        code = main()
+        try:
+            code = main()
+        except SystemExit as stop:
+            # From argparse, for example after --help
+            code = stop.code
         sys.stdout.flush()
     except CliError as error:
         warn(str(error))
@@ -3040,5 +3076,13 @@ if __name__ == "__main__":
     except BrokenPipeError:
         # The reader, such as `head`, is done. Avoid a second error at exit.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
-        code = EXIT_OK
+        if code is None:
+            # Others end here before they have done their work
+            code = EXIT_OK if sys.argv[1] in READ_ONLY else EXIT_FAILED
+    except OSError as error:
+        if error.errno != errno.ENOSPC:
+            raise
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        warn(error.strerror)
+        code = EXIT_FAILED
     sys.exit(code)

@@ -43,7 +43,7 @@ Add the input and the module to your flake:
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     deferred-apps = {
-      url = "github:WitteShadovv/deferred-apps/v0.5.0";
+      url = "github:WitteShadovv/deferred-apps/v0.5.1";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -92,8 +92,8 @@ Use `deferred-apps.homeManagerModules.default`. The options are the same. See [H
 
 let
   deferred-apps = import (fetchTarball {
-    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.5.0/deferred-apps-v0.5.0.tar.gz";
-    sha256 = "11i3cjcpy4v9glki9xs9rwci7zv7ck9wpbcxkpnd0w998w79sqfb";
+    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.5.1/deferred-apps-v0.5.1.tar.gz";
+    sha256 = "1n1cb5myqk69p0kv35qscyilypsxva6bwnf73lid2yfgd9wfzfbf";
   });
 in {
   imports = [ deferred-apps.nixosModules.default ];
@@ -117,8 +117,8 @@ in {
 
 let
   deferred-apps = import (fetchTarball {
-    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.5.0/deferred-apps-v0.5.0.tar.gz";
-    sha256 = "11i3cjcpy4v9glki9xs9rwci7zv7ck9wpbcxkpnd0w998w79sqfb";
+    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.5.1/deferred-apps-v0.5.1.tar.gz";
+    sha256 = "1n1cb5myqk69p0kv35qscyilypsxva6bwnf73lid2yfgd9wfzfbf";
   });
 in {
   imports = [ deferred-apps.homeManagerModules.default ];

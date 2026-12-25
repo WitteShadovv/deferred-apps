@@ -19,6 +19,7 @@
 #                     two to open the app.
 #   <name>.stopped    <PID> <start time> of the last download that the user stopped
 #   <name>.notice     PID of the process that shows the newest answer to a click
+#   <name>.shown      <PID> <start time> <ID of the notification> of the running download
 #
 # Whoever sends the signal has <name>.download locked meanwhile, and the launcher
 # needs the same lock to remove the file. So the signal cannot hit the app, which
@@ -68,6 +69,29 @@ note_progress() {
   fi
 }
 
+# Tell others which notification shows the progress. Not in a child process.
+note_notification() {
+  if [ -n "$_deferred_DOWNLOAD_ID" ] && [ "${_deferred_DOWNLOAD_ID%% *}" = "$BASHPID" ]; then
+    (umask 077 && echo "$_deferred_DOWNLOAD_ID $1" >"${_deferred_LOCK_FILE%.lock}.shown") 2>/dev/null || true
+  fi
+}
+
+# Has a second click closed that notification? See close_progress.
+was_withdrawn() {
+  [ -n "$_deferred_DOWNLOAD_ID" ] && [ ! -e "${_deferred_LOCK_FILE%.lock}.shown" ]
+}
+
+# Was there an answer to a click in the last seconds? GNOME shows one popup at a time.
+# As long as the progress renews its own, the answer with the Stop button is not seen.
+is_answering() {
+  local notice="${_deferred_LOCK_FILE%.lock}.notice" now changed
+  [ -n "$_deferred_LOCK_FILE" ] && [ -e "$notice" ] || return 1
+  printf -v now '%(%s)T' -1
+  changed=$(stat -c %Y -- "$notice" 2>/dev/null) || return 1
+  [ $((now - changed)) -lt "$_deferred_ANSWER_TIME" ]
+}
+_deferred_ANSWER_TIME=10 # seconds
+
 # From here on, nobody stops this process any more. If somebody has just done it,
 # the trap runs before this function returns.
 end_download() {
@@ -82,7 +106,7 @@ end_download() {
       flock --wait 5 "$fd" || true
     fi
   fi
-  rm -f -- "$file" || true
+  rm -f -- "$file" "${file%.download}.shown" || true
   _deferred_DOWNLOAD_ID=""
   _deferred_ENDING=""
   [ -z "${fd:-}" ] || exec {fd}<&-
@@ -317,6 +341,27 @@ withdraw_notification() {
   kill -INT "$1"
 }
 
+# Close the popup with the progress, to make room for the answer. notify-send can only
+# close what it shows, so it takes the place of that notification first.
+#
+# Usage: close_progress <the _deferred_RUNNING_ID of the download> <title>
+close_progress() {
+  local pid start id line fd
+  { read -r pid start id <"${_deferred_LOCK_FILE%.lock}.shown"; } 2>/dev/null || return 0
+  [ "$pid $start" = "$1" ] && [[ $id =~ ^[1-9][0-9]{0,9}$ ]] || return 0
+  exec {fd}< <(exec env --default-signal=INT notify-send --urgency=low --print-id --wait \
+    --hint=boolean:transient:true --replace-id="$id" -- "$2" 2>/dev/null)
+  pid=$!
+  if IFS= read -r -t 3 -u "$fd" line; then
+    # For was_withdrawn, in the other launcher
+    ! is_plasma || rm -f -- "${_deferred_LOCK_FILE%.lock}.shown" || true
+    withdraw_notification "$pid" 2>/dev/null || true
+  else
+    kill "$pid" 2>/dev/null || true
+  fi
+  exec {fd}<&-
+}
+
 # Show the notification with the Stop button, until the download ends or the next
 # click shows a newer one. Runs in the background.
 #
@@ -338,6 +383,7 @@ show_answer() {
   else
     options+=(--app-name="Deferred Apps" --icon="$_deferred_ICON")
   fi
+  close_progress "$1" "${_deferred_NOTIFICATION_TITLE//\{app\}/"$name"}"
   # On SIGINT, notify-send closes the notification
   exec {fd}< <(exec env --default-signal=INT notify-send "${options[@]}" \
     ${_deferred_NOTIFICATION_ID:+--replace-id="$_deferred_NOTIFICATION_ID"} -- "$title" "$body" 2>/dev/null)

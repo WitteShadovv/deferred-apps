@@ -3,6 +3,69 @@
 What changed for users, newest release first. Changes since the last release
 are in [changelog.d](changelog.d/).
 
+## v0.5.1 - 2026-12-25
+
+### Fixed
+
+- On GNOME, a second click during a download shows the notification with the Stop
+  button right away. Before, it was only in the notification list.
+- The notification says that a download stands still, also if you clicked the app again
+  shortly before.
+- Packages with a combined license count as unfree if one part is, for example
+  VeraCrypt. Their build recipes are kept, and `apps` asks for `allowUnfree`.
+- `deferred-apps fetch`, `clean`, `stop` and `rescue` exit with status 1 if the program
+  that reads their output ends before the work is done. Before, the status was 0.
+- `deferred-apps` works without an input, output or error stream. It says when it cannot
+  write its output to a full disk.
+- Without the variable `USER`, `deferred-apps` finds the apps in the profile of your user.
+  Before, `clean --stale` could remove their links.
+- The weekly check of `keepCompressed` no longer deletes good copies when the
+  computer is too busy to read them in time.
+- A user who has `/run/deferred-apps-compressed` open can no longer keep the old
+  folder there after you turn `keepCompressed` off. If you turned it on again, the
+  launchers did not find the new copies until a reboot.
+- During the download of an app with `gcRoot` or `keepFor`, `deferred-apps doctor` and
+  `clean` no longer warn about a file that Deferred Apps did not make.
+- `deferred-apps fetch --updates` skips an app if you did not open it for the time of
+  `keepFor`. Before, it could protect such an app again for the whole time.
+- `minFreeSpaceMb` read the wrong number if the name of the file system contains a space,
+  as with some ZFS datasets.
+- On a desktop that was started from a text console, the question before a download
+  could go to that hidden console. The launch then waited forever. It now asks in a
+  dialog, shows a popup for the download and writes a log.
+- The JSON output of `deferred-apps` is also valid if a name is not valid Unicode.
+- A launch no longer ends without a message if the program that started it closes during
+  the download.
+- `exe`, `icon` and `desktopId` can be taken from a path of the package, for example
+  `exe = baseNameOf (lib.getExe pkgs.gimp)`. Before, the modules stopped with an error
+  and `mkDeferredApp` downloaded the app with the rebuild.
+- Version numbers and the path of the log can contain characters such as `&` and `<`
+  without breaking the notification.
+- `mkDeferredApp` refuses `pnameOverride` together with `pname`. The launcher looked
+  for a package with the new name.
+- On KDE Plasma, the notification with the progress stays on the screen until the
+  download ends, and a failed start shows a notification. Before, the first one closed
+  after 5 seconds without news, and then the second one was not shown.
+- On KDE Plasma, the progress of a first download stays closed if you close it. Before,
+  the next update brought it back.
+- An app with its own `flakeRef` and `exe` works if nixpkgs has removed a package
+  of the same name.
+- `deferred-apps savings` also finds the names of your apps in nixpkgs if one of them is
+  the name of a function or a set of packages there. Before, all apps got the comment
+  `# check this name`.
+- With `systemFetch` and `gcRoot`, a request from before an update could remove the
+  protection of the new version if both ran at the same time.
+- The windows of about 1,300 apps now belong to their launcher, for example Calculator,
+  Kate, OBS Studio and Telegram. Before, the dock could show a generic icon or a second
+  item.
+
+### Security
+
+- `deferred-apps size` no longer shows the password of a binary cache in the address of
+  a cache that does not answer. This happened with Lix.
+- The error page of a binary cache could send control sequences to the terminal. Some
+  terminals follow characters that the launchers did not remove.
+
 ## v0.5.0 - 2026-12-24
 
 ### Upgrading

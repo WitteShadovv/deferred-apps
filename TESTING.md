@@ -61,7 +61,7 @@ Two directories are flakes of their own, so that their inputs stay out of `flake
 | Directory | Focus |
 | --- | --- |
 | `tests/flatnix/` | [the real flatnix](docs/flatnix.md#tests), run by its own workflow |
-| `tests/selinux/` | [nixos-selinux](docs/selinux.md#tests) in enforcing mode, run by hand |
+| `tests/selinux/` | [nixos-selinux](docs/selinux.md#tests) in enforcing mode, also weekly in the `SELinux` workflow |
 
 ## VM tests
 
@@ -78,6 +78,8 @@ nix build .#vmTests.first-launch -L
 | `updates` | `updates = "background"`, `keepFor` and `openAfterDownload` with two versions of an app |
 | `deferred-paths` | [folders](docs/deferred-folders.md): what starts a download, waiting readers, garbage collection, sleep and switches |
 | `keep-compressed` | [compressed copies](docs/options.md#compressed-copies): offline launch, garbage collection, unsigned and damaged archives, access rights, a cache with a password |
+| `gnome` | a real app on a real GNOME desktop: popup, progress, second click, Stop button, window, start without the cache |
+| `plasma` | the same on a real KDE Plasma desktop, also a failed download and a popup that the user closes |
 
 ## Test helpers
 
@@ -116,8 +118,7 @@ A bug fix should come with a test that fails without it. If something is hard to
 The automated tests do not cover these:
 
 - the first launch of an app given by name, with the real nixpkgs
-- how notifications look
-- menu entries and icons in a real desktop
+- menu entries, icons and notifications on desktops other than GNOME and KDE Plasma
 
 `nixos-rebuild build` or `home-manager build` with your own configuration is a good start.
 
