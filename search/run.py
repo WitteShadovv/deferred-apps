@@ -1237,6 +1237,8 @@ def run(attribute, accept, report, began=None):
     check(attribute)
     nixpkgs = find_nixpkgs()
     before = accepted_app(attribute)
+    if isinstance(accept, str) and before and before["outpath"] != accept:
+        before = None  # the question was about another version
     if starts_at_once(nixpkgs, before):
         hand_over(before, report)
 
@@ -1270,8 +1272,10 @@ def run(attribute, accept, report, began=None):
     lock = Lock(attribute)
     lock.take(report)
     if lock.started_since(began):
-        report("starting")
-        return EXIT_OK
+        started = accepted_app(attribute)
+        if started and started["outpath"] == found["outpath"]:
+            report("starting")
+            return EXIT_OK
     if missing is not None and not is_valid(found["outpath"]):
         download(attribute, found, missing, report)
     add_root(attribute, found["outpath"])

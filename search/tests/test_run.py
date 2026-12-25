@@ -501,6 +501,31 @@ class Expiry(Case):
         self.assertEqual(self.run_app("viewer")[0], 0)
         self.assertEqual(self.read("started"), "viewer 1\n")
 
+    def accept_the_new_version_while(self, before):
+        """Version 1 is accepted and on disk, the question was about version 2."""
+        self.accept()
+        self.forget_calls()
+        before()
+        self.app(version="2")
+        return self.outpath
+
+    def test_no_network_after_the_question(self):
+        shown = self.accept_the_new_version_while(lambda: self.new_nixpkgs("b"))
+        for lines in ([OFFLINE, REFUSED], [REFUSED]):
+            with self.subTest(lines=lines):
+                self.scenario["dry"] = {"lines": lines}
+                status, events = self.run_app("viewer", "--accept", shown)
+                self.assertEqual((status, events[-1]["event"]), (1, "error"))
+        self.assertEqual(self.read("started"), "")
+
+    def test_accepted_path_is_not_the_one_on_disk(self):
+        shown = self.accept_the_new_version_while(lambda: None)
+        # nixpkgs has version 1 again. That is another question.
+        status, events = self.run_app("viewer", "--accept", shown)
+        self.assertEqual((status, events[-1]["event"]), (10, "plan"))
+        self.assertNotEqual(events[-1]["outpath"], shown)
+        self.assertEqual(self.read("started"), "")
+
     def test_garbage_collected(self):
         self.accept()
         self.forget_calls()
@@ -1001,6 +1026,17 @@ class Twice(Case):
         self.assertEqual(first.wait(WAIT), 128 + signal.SIGPIPE)
         self.assertEqual(self.finish(second)[0], 0)
         self.assertEqual(self.read("started"), "viewer 1\n")
+
+    def test_second_start_with_another_version(self):
+        self.scenario["download"]["sleep"] = 1
+        first = self.start("viewer", "--accept", self.outpath, "--events")
+        self.wait_until(lambda: "download" in self.steps())
+        self.new_nixpkgs("b")
+        self.app(version="2")
+        second = self.start("viewer", "--accept", self.outpath, "--events")
+        self.assertEqual(self.finish(first)[0], 0)
+        self.assertEqual(self.finish(second)[0], 0)
+        self.assertEqual(self.read("started"), "viewer 1\nviewer 2\n")
 
     def test_the_lock_ends_with_the_start(self):
         self.start("viewer", "--yes", "--events", FAKE_APP_RUNS="1")
