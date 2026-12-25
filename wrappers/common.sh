@@ -835,6 +835,14 @@ The option minFreeSpaceMb keeps $_deferred_MIN_FREE_SPACE_MB MiB free."
   fi
 }
 
+# zenity ends with the status that variables such as ZENITY_CANCEL and DIALOG_ESC hold.
+# With a 0 in one of them, Cancel would be a yes. Only for run_child: it replaces the
+# shell, so the app still gets the variables.
+ask_zenity() {
+  unset -v "${!ZENITY_@}" "${!DIALOG_@}"
+  unlocked zenity --question "$@"
+}
+
 ask_user() {
   local answer details="size unknown" question
   if [ -n "$_deferred_WILL_BUILD" ]; then
@@ -851,8 +859,7 @@ ask_user() {
       [yY] | [yY][eE][sS]) return 0 ;;
     esac
   elif command -v zenity >/dev/null 2>&1; then
-    run_child unlocked zenity --question --title="Download" --text="$question" \
-      >/dev/null 2>&1 && return 0
+    run_child ask_zenity --title="Download" --text="$question" >/dev/null 2>&1 && return 0
   elif command -v kdialog >/dev/null 2>&1; then
     run_child unlocked kdialog --title "Download" --yesno "<qt>$question</qt>" >/dev/null 2>&1 && return 0
   else

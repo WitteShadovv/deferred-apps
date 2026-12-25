@@ -4118,6 +4118,19 @@ in
     ANSWER=1 launch
     [ "$status" = 1 ] || fail "should exit with 1, got $status"
     [ "$(downloads)" = 0 ] || fail "downloaded without consent"
+
+    # The real one ends with the status that these variables hold
+    cp fakes/zenity plain-zenity
+    { echo "#!$BASH"; echo 'exit "''${ZENITY_CANCEL-''${DIALOG_CANCEL-1}}"'; } > fakes/zenity
+    for name in ZENITY_CANCEL DIALOG_CANCEL; do
+      export "$name=0"
+      launch
+      unset "$name"
+      [ "$status" = 1 ] || fail "$name: should exit with 1, got $status"
+      [ "$(downloads)" = 0 ] || fail "$name: downloaded without consent"
+    done
+    cp plain-zenity fakes/zenity
+
     launch
     launched ""
     called "Download Fake (8.1 MiB)?" || fail "should ask with the size"
