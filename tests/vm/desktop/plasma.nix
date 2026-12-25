@@ -150,19 +150,30 @@ pkgs.testers.runNixOSTest {
 
 
     def popup(*parts: str) -> bool:
-        """Is there one popup, with all of this in it?"""
+        """Is there one popup, with all of this in it? Reading takes seconds on a slow machine, and
+        some popups close after 5. So read only if there is one."""
+        if popups() != 1:
+            return False
         shown = text(POPUPS)
-        return all(part in shown for part in parts) and popups() == 1
+        return all(part in shown for part in parts)
+
+
+    def other_windows() -> int:
+        """The desktop, the panel and the menu, if it is open."""
+        return len([w for w in windows() if not w["popup"] and not w["app"]])
 
 
     def start_from_menu() -> None:
+        before = other_windows()
         machine.send_key("meta_l")
         wait_for("menu", lambda: "Search" in text(MENU))
+        assert other_windows() > before
         machine.send_chars(APP)
         # From the description in the desktop entry
         wait_for("entry in the menu", lambda: "scientific" in text(FIRST_RESULT))
         machine.send_key("ret")
-        wait_for("closed menu", lambda: "scientific" not in text(FIRST_RESULT))
+        # Without reading the screen. That would take too long for what comes next.
+        wait_for("closed menu", lambda: other_windows() == before)
 
 
     def send_mouse(events: list) -> None:
@@ -177,12 +188,16 @@ pkgs.testers.runNixOSTest {
         machine.sleep(1)
 
 
-    def click(x: int, y: int) -> None:
-        move(x, y)
+    def press() -> None:
         for down in [True, False]:
             send_mouse([{"type": "btn", "data": {"down": down, "button": "left"}}])
         # A popup stays as long as the pointer is on it
         move(300, 300)
+
+
+    def click(x: int, y: int) -> None:
+        move(x, y)
+        press()
 
 
     def find_stop() -> tuple | None:
@@ -194,18 +209,18 @@ pkgs.testers.runNixOSTest {
 
 
     def click_stop() -> bool:
-        """Click the app again and then Stop. False if the answer has closed before the pointer
-        is on it. It closes after 5 seconds, which can be too short on a slow machine."""
+        """Click the app again and then Stop. False if this was too slow: the answer closes after
+        5 seconds without the pointer on it. After 10, the progress is back and moves the button."""
         seen: list = []
         start_from_menu()
         wait_for("answer", lambda: seen.append(find_stop()) or seen[-1])
         move(*seen[-1])
-        # From now on, it stays. The pointer covers the word on the button.
-        if not popup("Still downloading"):
-            move(300, 300)
-            return False
-        click(*seen[-1])
-        return True
+        # The pointer covers the word on the button
+        if "Still downloading" in text(POPUPS) and popups() == 1:
+            press()
+            return True
+        move(300, 300)
+        return False
 
 
     def panel_shows_icon() -> bool:
