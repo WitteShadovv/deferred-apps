@@ -1521,7 +1521,7 @@ class Flatnix(Case):
 
         self.assertEqual(run.sandbox_text({"sandbox": None}), "")
         self.assertIn("permissions of org.gimp.GIMP on Flathub", text("org.gimp.GIMP"))
-        self.assertIn("without internet, sound and your files", text(None))
+        self.assertIn("without internet, sound or access to your files", text(None))
         self.assertIn("another 20 MB of build tools", text(None, sandbox.FHS_TOOLS))
 
 

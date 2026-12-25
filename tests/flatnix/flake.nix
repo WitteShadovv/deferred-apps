@@ -3,6 +3,7 @@
 #
 #   nix flake check ./tests/flatnix             evaluation and small builds
 #   nix build ./tests/flatnix#vmTests.recipe -L first launch in a VM (needs KVM)
+#   nix build ./tests/flatnix#vmTests.search -L an app from the search in a VM
 #
 # recipe mode uses an internal attribute of flatnix, so the lock pins the
 # revision it was tested with. Update it with `nix flake update` here.
@@ -38,7 +39,10 @@
     {
       checks = forAllSystems (system: import ./eval.nix (args system));
       legacyPackages = forAllSystems (system: {
-        vmTests.recipe = import ./vm.nix (args system);
+        vmTests = {
+          recipe = import ./vm.nix (args system);
+          search = import ./search.nix (args system);
+        };
       });
     };
 }

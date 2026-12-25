@@ -29,7 +29,7 @@
   lib,
   pkgs,
   ...
-}:
+}@args:
 
 let
   cfg = config.programs.deferredApps;
@@ -80,20 +80,42 @@ let
   # ===========================================================================
   # The app search
   # ===========================================================================
-  # Home Manager alone puts flatnix's command into the profile of the user. An app
-  # that may write to the home directory could replace the profile, so the search has
-  # to know the store path. On NixOS the command is at a place that only root changes.
-  systemCommand = "/run/current-system/sw/bin/flatnix";
-  commandPackage = lib.findFirst (
-    p: p.flatnixSkip or false && p.meta.mainProgram or null == "flatnix"
-  ) null config.home.packages;
+  # On NixOS flatnix's command is at a place that only root changes. Home Manager alone
+  # puts it into the profile of the user, which an app with access to the home directory
+  # could replace. So the search gets the store path of a command with the same settings.
+  # flatnix's own one cannot be used: it refers to all packages, also to the search.
+  insideNixOS = (args.osConfig or null).security.flatnix or null != null;
+  runFile = config.xdg.dataFile."flatnix/wrap.nix".source or null;
+  ownCommand =
+    pkgs.runCommand "deferred-apps-flatnix"
+      {
+        nativeBuildInputs = [ pkgs.makeBinaryWrapper ];
+        # What modules/app-index.nix of flatnix writes. Without imperativeRun, the
+        # command says that `flatnix run` is off.
+        settings = pkgs.writeText "flatnix-command.json" (
+          builtins.toJSON (
+            {
+              schemaVersion = 1;
+              indexes = [ "/etc/flatnix/apps.json" ];
+              reportDirs = [ "/etc/flatnix" ];
+              inherit (builtins) storeDir;
+            }
+            // lib.optionalAttrs (runFile != null) { imperativeRun = "${runFile}"; }
+          )
+        );
+        meta.mainProgram = "flatnix";
+      }
+      ''
+        makeBinaryWrapper ${config.security.flatnix.package}/bin/flatnix "$out/bin/flatnix" \
+          --add-flags "--flatnix-config=$settings --"
+      '';
   command =
     if target == "nixos" || !flatnixOn then
       null
-    else if commandPackage == null then
-      systemCommand
+    else if insideNixOS then
+      "/run/current-system/sw/bin/flatnix"
     else
-      lib.getExe commandPackage;
+      lib.getExe ownCommand;
 
   # ===========================================================================
   # Recipe mode off: say what will go wrong
@@ -316,7 +338,11 @@ in
   config = lib.optionalAttrs hasFlatnix (
     lib.mkIf cfg.enable {
       security.flatnix = {
-        exclude = lib.mkIf recipeMode managedNames;
+        exclude = lib.mkMerge [
+          (lib.mkIf recipeMode managedNames)
+          # It has to run Nix. The package says so itself, but then flatnix warns.
+          (lib.mkIf cfg.search.enable [ "deferred-apps-search" ])
+        ];
       }
       // lib.optionalAttrs hasRun {
         # A default, so that the user can still say no

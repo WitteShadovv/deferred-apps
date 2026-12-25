@@ -52,11 +52,6 @@ rec {
     }
     // extra;
 
-  # What `security.flatnix.imperativeRun.enable` installs
-  command = pkgs.writeShellScriptBin "flatnix" "exit 1" // {
-    flatnixSkip = true;
-  };
-
   # target: "nixos" or "home-manager"
   module = moduleWith { };
   # Before flatnix had `flatnix run`
@@ -73,10 +68,8 @@ rec {
       wrapPackage =
         p:
         if
-          !lib.isDerivation p
-          || lib.elem (lib.getName p) cfg.exclude
-          || p.flatnixWrapped or false
-          || p.flatnixSkip or false
+          !lib.isDerivation p || lib.elem (lib.getName p) cfg.exclude || p.flatnixWrapped or false
+
         then
           p
         else
@@ -87,6 +80,10 @@ rec {
       options = {
         security.flatnix = {
           enable = lib.mkEnableOption "the flatnix stub";
+          package = lib.mkOption {
+            type = lib.types.package;
+            default = pkgs.writeShellScriptBin "flatnix" "exit 1";
+          };
           exclude = lib.mkOption {
             type = lib.types.listOf lib.types.str;
             default = [ ];

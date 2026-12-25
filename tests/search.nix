@@ -219,7 +219,6 @@ in
           config.warnings ++ map (a: a.message) (lib.filter (a: !a.assertion) config.assertions)
         );
       refused.security.flatnix.imperativeRun.enable = false;
-      alone.home.packages = [ stub.command ];
       home = "home-manager";
     in
     mkCheck "search-flatnix" (
@@ -254,28 +253,27 @@ in
           home
         ]
       && command { target = "nixos"; } == null
-      && command { target = home; } == "/run/current-system/sw/bin/flatnix"
+      && lib.hasSuffix "-deferred-apps-flatnix/bin/flatnix" (command {
+        target = home;
+      })
       &&
         command {
           target = home;
-          extra = alone;
-        } == lib.getExe stub.command
-      &&
-        command {
-          target = home;
-          extra = alone;
           enable = false;
         } == null
     );
 
   # Home Manager alone: the command knows the store path of flatnix, and has a Nix
   search-flatnix-home-manager =
+    let
+      flatnix = lib.getExe pkgs.hello;
+    in
     pkgs.runCommand "check-search-flatnix-home-manager"
-      { search = pkgs.callPackage ../search { flatnix = lib.getExe stub.command; }; }
+      { search = pkgs.callPackage ../search { inherit flatnix; }; }
       ''
         file=$(readlink -f "$search/share/applications/deferred-apps-search.desktop")
         file=''${file%/share/*}/libexec/deferred-apps-search/sandbox.py
-        grep -xF 'FLATNIX = "${lib.getExe stub.command}"' "$file"
+        grep -xF 'FLATNIX = "${flatnix}"' "$file"
         grep -xF 'NIX = "${pkgs.nix}/bin"' "$file"
         touch "$out"
       '';

@@ -247,7 +247,7 @@ def sandbox_text(plan):
     if box["app_id"]:
         text += f"with the permissions of {box['app_id']} on Flathub."
     else:
-        text += "without internet, sound and your files."
+        text += "without internet, sound or access to your files."
     if box["tools_bytes"]:
         size = human_size(box["tools_bytes"])
         text += f" The sandbox can need another {size} of build tools."
