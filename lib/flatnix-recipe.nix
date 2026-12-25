@@ -222,6 +222,9 @@ let
             _deferred_LAUNCH="@launch@"
           ''
           (import ./read-script.nix { inherit lib; } ../wrappers/flatnix.sh)
+          ''
+            main "$@"
+          ''
         ]
       );
     in
