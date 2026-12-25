@@ -455,6 +455,18 @@ class Start(Case):
         self.assertIn("Shows things", errors)
         self.assertIn("--yes", errors)
 
+    def test_a_package_cannot_add_lines(self):
+        fake = "\nnixpkgs: 0123456"
+        for key in ("name", "version", "description", "homepage"):
+            with self.subTest(key):
+                self.scenario["lookup"]["lines"] = [
+                    json.dumps(self.found | {key: "1" + fake})
+                ]
+                shutil.rmtree(self.path("home/.cache"), ignore_errors=True)
+                _, errors = self.start("viewer").communicate(timeout=WAIT)
+                self.assertIn("1 nixpkgs: 0123456", errors)
+                self.assertEqual(errors.count("\nnixpkgs: "), 1)
+
 
 class Expiry(Case):
     def test_new_nixpkgs(self):

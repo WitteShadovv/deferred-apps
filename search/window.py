@@ -27,6 +27,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 import run
+from run import one_line
 
 import search
 
@@ -37,12 +38,6 @@ TITLE = "Get Apps"
 # ----------------------------------------------------------------------------
 # Texts
 # ----------------------------------------------------------------------------
-
-
-def one_line(text, limit=300):
-    """For text from outside. Characters that change the direction become spaces."""
-    text = " ".join(run.printable(str(text or "")).split())
-    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
 def breakable(text):

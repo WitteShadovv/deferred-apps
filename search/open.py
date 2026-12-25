@@ -17,7 +17,8 @@ import time
 
 import run
 import window
-from window import one_line, show_error
+from run import one_line
+from window import show_error
 
 import search
 

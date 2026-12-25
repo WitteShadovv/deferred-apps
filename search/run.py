@@ -296,7 +296,7 @@ class Text:
         lines.append(f"nixpkgs: {plan['nixpkgs']}")
         if plan["warning"]:
             lines.append(plan["warning"])
-        return "\n".join(lines)
+        return "\n".join(map(one_line, lines))
 
     def detach_app(self):
         pass
@@ -304,6 +304,12 @@ class Text:
 
 def printable(text):
     return "".join(c if c.isprintable() or c == "\n" else " " for c in text)
+
+
+def one_line(text, limit=300):
+    """For text from outside. Characters that change the direction become spaces."""
+    text = " ".join(printable(str(text or "")).split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
 # ----------------------------------------------------------------------------
