@@ -76,11 +76,17 @@ def release(version: str) -> None:
 
     # The section exists already when a release is prepared a second time.
     sections = [split(candidate)[1] for candidate in candidates(version)] + [section]
+    # Somebody may have edited it by hand, so keep everything that is in it.
+    introductions: list[str] = []
     items: dict[str, str] = {}
-    for part in re.split(r"^### ", "\n".join(sections), flags=re.MULTILINE)[1:]:
-        title, _, body = part.partition("\n")
-        kind = title.lower()
-        items[kind] = items.get(kind, "") + body.strip("\n") + "\n"
+    for old in filter(None, sections):
+        text, *groups = re.split(r"^### ", old.partition("\n")[2], flags=re.MULTILINE)
+        if text.strip():
+            introductions.append(text.strip("\n") + "\n")
+        for group in groups:
+            title, _, body = group.partition("\n")
+            kind = title.lower() if title.lower() in TYPES else title
+            items[kind] = items.get(kind, "") + body.strip("\n") + "\n"
     paths = fragments()
     for path in paths:
         kind = path.name.split(".")[1]
@@ -90,9 +96,12 @@ def release(version: str) -> None:
         raise SystemExit(f"changelog.d/ has no fragments for {version}")
 
     parts = [
-        f"### {kind.capitalize()}\n\n{items[kind]}" for kind in TYPES if kind in items
+        f"### {kind.capitalize()}\n\n{items.pop(kind)}"
+        for kind in TYPES
+        if kind in items
     ]
-    new = "\n".join([heading + "\n", *parts])
+    parts += [f"### {title}\n\n{body}" for title, body in items.items()]
+    new = "\n".join([heading + "\n", *introductions, *parts])
     CHANGELOG.write_text(
         before + new + ("\n" if after else "") + after, encoding="utf-8"
     )
