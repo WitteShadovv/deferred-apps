@@ -15,7 +15,8 @@ Rules for this file:
     has changed, there is a new question.
   - Arguments of commands are lists, and values reach Nix with --argstr only.
   - On a computer with flatnix, an app only starts through a wrapper that flatnix has
-    built and that was checked just before. Every failure ends in a message.
+    built and that was checked just before. Every failure ends in a message. Nothing is
+    read from the home directory, see the rules of sandbox.py.
   - The process becomes the app. So "starting" is written before that, and with
     --events a request to stop is ignored from then on.
 """
@@ -360,16 +361,20 @@ def base_directory(variable, default):
     )
 
 
+def own_directory(variable, default, *parts):
+    if sandbox.is_used():
+        base = sandbox.directory()
+    else:
+        base = base_directory(variable, default)
+    return os.path.join(base, "deferred-apps", "get", *parts)
+
+
 def state_directory(*parts):
-    return os.path.join(
-        base_directory("XDG_STATE_HOME", ".local/state"), "deferred-apps", "get", *parts
-    )
+    return own_directory("XDG_STATE_HOME", ".local/state", *parts)
 
 
 def cache_directory(*parts):
-    return os.path.join(
-        base_directory("XDG_CACHE_HOME", ".cache"), "deferred-apps", "get", *parts
-    )
+    return own_directory("XDG_CACHE_HOME", ".cache", *parts)
 
 
 def read_json(path):
@@ -555,10 +560,14 @@ def is_branch(reference):
 
 def nixpkgs_from_registry():
     """Read the registries directly: this happens at every start and search."""
-    files = [
-        os.path.join(base_directory("XDG_CONFIG_HOME", ".config"), "nix/registry.json"),
-        os.path.join(os.environ.get("NIX_CONF_DIR") or "/etc/nix", "registry.json"),
-    ]
+    if sandbox.is_used():
+        user, system = sandbox.CONFIG, sandbox.SYSTEM_NIX
+    else:
+        user = base_directory("XDG_CONFIG_HOME", ".config")
+        system = os.environ.get("NIX_CONF_DIR") or "/etc/nix"
+    files = [os.path.join(system, "registry.json")]
+    if user:
+        files.insert(0, os.path.join(user, "nix/registry.json"))
     targets = {}
     for file in files:
         flakes = (read_json(file) or {}).get("flakes")
@@ -621,17 +630,18 @@ DAEMON_RE = re.compile(
 
 
 def nix_environment(offline=False):
-    environment = {
-        name: value
-        for name, value in os.environ.items()
-        # These would change what the lookup finds
-        if name not in ("NIX_PATH", "NIXPKGS_CONFIG")
-        and not name.startswith("NIXPKGS_ALLOW_")
-    }
     if sandbox.is_used():
-        sandbox.protect(environment)
+        environment = sandbox.environment()
         if is_offline():  # flatnix can need build tools
             environment["NIX_CONFIG"] = "substitute = false"
+    else:
+        environment = {
+            name: value
+            for name, value in os.environ.items()
+            # These would change what the lookup finds
+            if name not in ("NIX_PATH", "NIXPKGS_CONFIG")
+            and not name.startswith("NIXPKGS_ALLOW_")
+        }
     environment["LC_ALL"] = "C"  # failures are recognised by their English text
     if offline:
         for name in [n for n in environment if n.lower().endswith("_proxy")]:
@@ -1334,8 +1344,7 @@ def program_of(app, box):
         return os.path.join(app["outpath"], "bin", app["program"])
     wrapper = app["wrapper"]
     program = sandbox.sandboxed_program(wrapper, app["program"], box.app_id)
-    # The file with the accepted apps is in the home directory. Only something that Nix
-    # has built or downloaded has references, no copied file has any.
+    # Only something that Nix has built or downloaded has references
     status, output = nix_output(["nix-store", "--query", "--references", wrapper])
     if status != 0 or app["outpath"] not in output.splitlines():
         raise sandbox.Refused(f"{wrapper} is not a wrapper of {app['outpath']}")

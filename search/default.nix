@@ -19,6 +19,7 @@
 # On a computer with flatnix the apps start in its sandbox, see sandbox.py. There,
 # `flatnix` is the path of flatnix's command and is only needed with Home Manager
 # alone. Then a Nix comes with it, which nobody has to look up in the home directory.
+# `flakeRegistry` is the flake registry of Home Manager, for the same reason.
 {
   pkgs,
   lib,
@@ -35,6 +36,7 @@
   kdePackages,
   nix,
   flatnix ? null,
+  flakeRegistry ? null,
 }:
 
 let
@@ -169,6 +171,11 @@ let
       substituteInPlace "$program/sandbox.py" \
         --replace-fail 'FLATNIX = ""' 'FLATNIX = "${flatnix}"' \
         --replace-fail 'NIX = ""' 'NIX = "${nix}/bin"'
+    ''}
+    ${lib.optionalString (flakeRegistry != null) ''
+      install -Dm644 ${flakeRegistry} "$program/config/nix/registry.json"
+      substituteInPlace "$program/sandbox.py" \
+        --replace-fail 'CONFIG = ""' "CONFIG = \"$program/config\""
     ''}
     # The store is read-only, so Python cannot do this at the first start
     ${python} -m compileall -q --invalidation-mode unchecked-hash "$program"

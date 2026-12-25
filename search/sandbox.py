@@ -6,20 +6,28 @@ such a computer run.py starts a picked app only through a wrapper that the comma
 apart from running Nix.
 
 Rules for this file:
-  - Nothing in the home directory may lead to a start without the sandbox. A file there
-    can only turn the sandbox on, and the path of a command never comes from there.
+  - Nothing in the home directory may lead to a start without the sandbox, because an app
+    can have write access to it. So Nix gets no settings, registry or cache from there,
+    and what the search remembers is in `directory`.
+  - One exception: with Home Manager alone and without its option for the search, only a
+    file in the home directory tells that flatnix is there. No app starts then. Without
+    that file, apps start as on a computer without flatnix.
   - Every wrapper is checked again before a start.
 """
 
 import binascii
 import json
 import os
+import pwd
 import re
+import stat
 
 # The Home Manager module puts the path of flatnix's command here, and a directory with
 # Nix. On NixOS both are found at their fixed places.
 FLATNIX = ""
 NIX = ""
+# And here a directory with nix/registry.json, if `nix.registry` has something
+CONFIG = ""
 
 # flatnix writes the first file on NixOS whenever it sandboxes apps, also through Home
 # Manager. The second one is in the data directory with Home Manager alone. `flatnix run`
@@ -30,6 +38,7 @@ USER_MARKER = "report.txt"
 WRAP_FILE = "wrap.nix"
 
 SYSTEM_COMMAND = "/run/current-system/sw/bin/flatnix"
+SYSTEM_NIX = "/etc/nix"
 # Only root can write there
 NIX_DIRECTORIES = [
     "/run/current-system/sw/bin",
@@ -37,6 +46,15 @@ NIX_DIRECTORIES = [
     "/usr/bin",
     "/bin",
 ]
+
+# Directories of the user that flatnix never shows to an app, whatever its permissions
+# are. The Nix daemon makes the first one. The second one is empty after a restart.
+DIRECTORIES = ["/nix/var/nix/gcroots/per-user/{name}", "/run/user/{uid}"]
+
+# All that Nix gets from the environment of the user
+PASSED_ON = ["NIX_SSL_CERT_FILE", "SSL_CERT_FILE"]
+PASSED_ON += ["http_proxy", "https_proxy", "ftp_proxy", "all_proxy", "no_proxy"]
+PASSED_ON += ["HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "ALL_PROXY", "NO_PROXY"]
 
 MANIFEST = "nix-support/flatnix-manifest.json"
 # What flatnix calls an app without --app-id
@@ -142,15 +160,42 @@ def nix_path():
     return ":".join(filter(None, [*NIX_DIRECTORIES, NIX]))
 
 
-def protect(environment):
-    """Let Nix use the settings of the system only.
+def directory():
+    """Where the search keeps its files on a computer with flatnix. Raises an OSError."""
+    user = pwd.getpwuid(os.getuid())
+    for pattern in DIRECTORIES:
+        path = pattern.format(name=user.pw_name, uid=user.pw_uid)
+        try:
+            info = os.lstat(path)
+        except OSError:
+            continue
+        others_write = info.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
+        if (
+            stat.S_ISDIR(info.st_mode)
+            and info.st_uid == user.pw_uid
+            and not others_write
+        ):
+            return path
+    raise FileNotFoundError(f"no directory that apps cannot change: {DIRECTORIES}")
 
-    Those of the user are in the home directory, and can name a library that Nix loads.
+
+def environment():
+    """What Nix gets instead of the environment of the user.
+
+    Its settings there can name a library that Nix loads, its registry and its cache can
+    lead to another nixpkgs, and git runs programs from its own settings.
     """
-    for name in ("NIX_CONFIG", "NIX_PATH"):
-        environment.pop(name, None)
-    environment["NIX_USER_CONF_FILES"] = os.devnull
-    environment["PATH"] = nix_path()
+    home = os.path.join(directory(), "deferred-apps", "nix")
+    os.makedirs(home, mode=0o700, exist_ok=True)
+    given = {name: os.environ[name] for name in PASSED_ON if name in os.environ}
+    if CONFIG:
+        given["XDG_CONFIG_HOME"] = CONFIG
+    return {
+        **given,
+        "HOME": home,
+        "NIX_USER_CONF_FILES": os.devnull,
+        "PATH": nix_path(),
+    }
 
 
 def sri_hash(text):

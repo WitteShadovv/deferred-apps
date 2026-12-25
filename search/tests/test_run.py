@@ -152,7 +152,11 @@ sandbox = run.sandbox
 sandbox.SYSTEM_DIRECTORY = base + "/flatnix"
 sandbox.SYSTEM_COMMAND = base + "/system/flatnix"
 sandbox.FLATNIX = os.environ.get("FAKE_FLATNIX", "")
+sandbox.SYSTEM_NIX = base + "/conf"
+sandbox.CONFIG = os.environ.get("FAKE_CONFIG", "")
 sandbox.NIX_DIRECTORIES = [base + "/bin"]
+sandbox.DIRECTORIES = [base + "/missing", base + "/safe"]
+sandbox.PASSED_ON.append("FAKE_BASE")
 run.search.INDEX = base + "/index.json"
 if os.environ.get("FAKE_NO_SPACE"):
     run.FREE_SPACE_LEFT = 1 << 62
@@ -1141,13 +1145,14 @@ class Twice(Case):
 class Flatnix(Case):
     """On a computer that puts its apps in the sandbox of flatnix."""
 
-    ACCEPTED = "home/.local/state/deferred-apps/get/accepted/viewer.json"
+    ACCEPTED = "safe/deferred-apps/get/accepted/viewer.json"
     MANIFEST = "nix-support/flatnix-manifest.json"
 
     def setUp(self):
         super().setUp()
         os.mkdir(self.path("flatnix"))
         self.write("flatnix/apps.json", "{}")
+        os.mkdir(self.path("safe"), 0o700)
         os.mkdir(self.path("system"))
         self.settings("a")
         # An app may be able to write to these
@@ -1193,7 +1198,7 @@ class Flatnix(Case):
         self.assertEqual(events[3]["text"], "Preparing the sandbox")
         self.assertEqual(self.read("started"), "viewer 1 in org.flatnix.run.x\n")
         self.assertNotIn("--app-id", self.arguments("wrap"))
-        roots = self.path("home/.local/state/deferred-apps/get/roots/viewer")
+        roots = self.path("safe/deferred-apps/get/roots/viewer")
         self.assertEqual(os.readlink(roots), self.wrapper)
 
     def test_flatnix_wraps_what_was_accepted(self):
@@ -1240,12 +1245,83 @@ class Flatnix(Case):
                 self.assertEqual(self.read("started"), started)
 
     def test_the_settings_of_the_user_are_not_used(self):
+        names = ("CONF_DIR", "REMOTE", "STORE_DIR", "STATE_DIR", "CONFIG_HOME")
+        self.environment |= {f"NIX_{name}": "/planted" for name in names}
+        # Python itself would load what LD_PRELOAD names
+        self.environment |= {"LD_BIND_NOW": "1", "https_proxy": "http://proxy"}
         self.accept()
         for step in ("lookup", "dry", "download", "add", "wrap", "references", "root"):
             environment = json.loads(self.read(f"environment-{step}"))
-            self.assertNotIn("NIX_CONFIG", environment)
+            # Python adds these to its own
+            for name in ("LC_CTYPE", "PYTHONNOUSERSITE"):
+                environment.pop(name, None)
+            expected = {"FAKE_BASE", "HOME", "LC_ALL", "NIX_USER_CONF_FILES", "PATH"}
+            proxies = {n for n in environment if n.endswith("_proxy")}
+            self.assertEqual(set(environment) - proxies, expected)
+            self.assertIn("https_proxy", proxies)
             self.assertEqual(environment["NIX_USER_CONF_FILES"], "/dev/null")
             self.assertNotIn("planted", environment["PATH"])
+            # So its registry, its cache and the settings of git are out of reach
+            self.assertTrue(environment["HOME"].startswith(self.path("safe/")))
+
+    def test_the_home_directory_cannot_name_a_program(self):
+        self.accept()
+        good = json.loads(self.read(self.ACCEPTED))
+        os.unlink(self.path("started"))
+        # A package that looks like a wrapper. An app with access to the Nix daemon can
+        # build one, and also code in a nixpkgs that the search evaluates.
+        forged = f"{self.store}/{'g' * 32}-wrapper"
+        shutil.copytree(self.wrapper, forged)
+        self.write(
+            f"{forged}/bin/viewer", "#!/bin/sh\n: >$FAKE_BASE/planted-ran", 0o755
+        )
+        self.write(f"{forged}-references", self.outpath + "\n")
+        accepted = "home/.local/state/deferred-apps/get/accepted"
+        os.makedirs(self.path(accepted))
+        self.write_json(f"{accepted}/viewer.json", good | {"wrapper": forged})
+        self.assertEqual(self.run_app("viewer")[0], 0)
+        self.assertEqual(self.read("started"), "viewer 1 in org.flatnix.run.x\n")
+        os.unlink(self.path("started"))
+        shutil.rmtree(self.path("safe/deferred-apps/get/accepted"))
+        self.assertEqual(self.run_app("viewer")[0], 10)
+        self.assertEqual(self.read("started"), "")
+
+    def registry(self, directory, letter):
+        """A registry with another nixpkgs, as in ~/.config."""
+        path = f"{self.store}/{letter * 32}-source"
+        os.mkdir(path)
+        self.write(f"{path}/default.nix", "")
+        os.makedirs(self.path(directory, "nix"))
+        entry = {
+            "from": {"type": "indirect", "id": "nixpkgs"},
+            "to": {"type": "path", "path": path},
+        }
+        self.write_json(f"{directory}/nix/registry.json", {"flakes": [entry]})
+        return path
+
+    def test_the_home_directory_cannot_name_a_nixpkgs(self):
+        other = self.registry("home/.config", "g")
+        self.accept()
+        self.assertIn(self.source, self.arguments("lookup"))
+        self.assertNotIn(other, self.read("calls"))
+
+    def test_registry_of_home_manager(self):
+        other = self.registry("config", "g")
+        self.environment["FAKE_CONFIG"] = self.path("config")
+        self.accept()
+        self.assertIn(other, self.arguments("lookup"))
+        environment = json.loads(self.read("environment-wrap"))
+        self.assertEqual(environment["XDG_CONFIG_HOME"], self.path("config"))
+
+    def test_no_safe_directory(self):
+        # Another user, or an app through its group, could change it
+        os.chmod(self.path("safe"), 0o770)
+        self.assertIn("no directory", self.assert_error("failed")[-1]["details"])
+        os.rename(self.path("safe"), self.path("elsewhere"))
+        self.assert_error("failed")
+        os.symlink(self.path("elsewhere"), self.path("safe"))
+        self.assert_error("failed")
+        self.assertEqual(self.read("started"), "")
 
     def test_second_start(self):
         self.accept()
@@ -1342,7 +1418,7 @@ class Flatnix(Case):
         self.accept()
         good = f"{self.wrapper}/bin/viewer"
         os.unlink(self.path("started"))
-        shutil.rmtree(self.path("home"))
+        shutil.rmtree(self.path("safe/deferred-apps"))
         for line in (
             f"{self.outpath}/bin/viewer",
             self.path("planted/nix"),
@@ -1446,8 +1522,13 @@ class Flatnix(Case):
         self.assertEqual((status, events[-1]["sandbox"]), (10, None))
         self.assertEqual(self.read("started"), "")
         self.accept()
-        self.forget_calls()
+        self.assertEqual(self.read("started"), "viewer 1\n")
+        os.unlink(self.path("started"))
         self.write("flatnix/apps.json", "{}")
+        self.assertEqual(self.run_app("viewer")[0], 0)
+        self.assertEqual(self.read("started"), "viewer 1 in org.flatnix.run.x\n")
+        # Without an earlier start in the sandbox, there is a question
+        shutil.rmtree(self.path("safe/deferred-apps"))
         self.assertEqual(self.run_app("viewer")[0], 10)
 
     def test_nixpkgs_changes_after_the_question(self):
@@ -1562,6 +1643,12 @@ class Flatnix(Case):
 
 
 class References(unittest.TestCase):
+    def setUp(self):
+        # The computer that runs the tests may have flatnix
+        no_flatnix = mock.patch.object(sandbox, "is_used", lambda: False)
+        no_flatnix.start()
+        self.addCleanup(no_flatnix.stop)
+
     def test_references(self):
         revision = "0123456789" * 4
         store = f"{run.STORE_DIR}/{HASH}-source"

@@ -117,6 +117,18 @@ let
       "/run/current-system/sw/bin/flatnix"
     else
       lib.getExe ownCommand;
+  # With flatnix the search ignores ~/.config/nix/registry.json, so the entries of Home
+  # Manager reach it as a store path
+  registry =
+    if command == null || !(options ? nix.registry) || config.nix.registry == { } then
+      null
+    else
+      pkgs.writeText "registry.json" (
+        builtins.toJSON {
+          version = 2;
+          flakes = lib.mapAttrsToList (_: entry: { inherit (entry) from to exact; }) config.nix.registry;
+        }
+      );
 
   # ===========================================================================
   # Recipe mode off: say what will go wrong
@@ -313,6 +325,14 @@ in
       readOnly = true;
       default = command;
       description = "The flatnix command for the app search, null to find it on NixOS.";
+    };
+
+    registry = lib.mkOption {
+      type = lib.types.nullOr lib.types.package;
+      internal = true;
+      readOnly = true;
+      default = registry;
+      description = "The flake registry of Home Manager for the app search, null without one.";
     };
 
     launchers = lib.mkOption {

@@ -126,6 +126,10 @@ class OpenTest(unittest.TestCase):
         search.icon = lambda attribute: None
         sys.modules["search"] = search
         run = load("run", "run.py")
+        # The computer that runs the tests may have flatnix
+        no_flatnix = mock.patch.object(run.sandbox, "is_used", lambda: False)
+        no_flatnix.start()
+        self.addCleanup(no_flatnix.stop)
         for number in run.STOP_SIGNALS:
             self.addCleanup(signal.signal, number, signal.getsignal(number))
         self.addCleanup(signal.set_wakeup_fd, -1)

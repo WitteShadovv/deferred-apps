@@ -58,7 +58,10 @@ let
 
   cli = pkgs.callPackage ../cli { };
   # The command with the app search, and the files for the desktops
-  search = pkgs.callPackage ../search { flatnix = cfg.flatnix.command; };
+  search = pkgs.callPackage ../search {
+    flatnix = cfg.flatnix.command;
+    flakeRegistry = cfg.flatnix.registry;
+  };
 
   inherit (import ../lib/keep-for.nix { inherit pkgs lib; }) mkExpireScript;
 
