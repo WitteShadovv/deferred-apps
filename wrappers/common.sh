@@ -838,6 +838,7 @@ The option minFreeSpaceMb keeps $_deferred_MIN_FREE_SPACE_MB MiB free."
 # zenity ends with the status that variables such as ZENITY_CANCEL and DIALOG_ESC hold.
 # With a 0 in one of them, Cancel would be a yes. Only for run_child: it replaces the
 # shell, so the app still gets the variables.
+# shellcheck disable=SC2329 # called by run_child
 ask_zenity() {
   unset -v "${!ZENITY_@}" "${!DIALOG_@}"
   unlocked zenity --question "$@"
