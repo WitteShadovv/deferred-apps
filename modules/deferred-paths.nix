@@ -39,7 +39,7 @@ let
   sleepingDir = "${user}.sleeping";
   stateDir = "/var/lib/${user}";
 
-  inherit (import ../package.nix { inherit pkgs lib; }) isDerivationUnfree keepsRecipe;
+  inherit (import ../package.nix { inherit pkgs lib; }) isDerivationUnfree hasStorePath keepsRecipe;
 
   # For the deferred-apps command. A list, because toJSON treats a set with a member
   # called outPath as a package.
@@ -228,6 +228,10 @@ in
           # It becomes part of unit names and command lines
           assertion = builtins.match "[A-Za-z0-9_][A-Za-z0-9._-]{0,99}" name != null;
           message = "deferred-apps: paths cannot have a folder named '${name}': use letters, digits, '.', '_' and '-'.";
+        }
+        {
+          assertion = hasStorePath package;
+          message = "deferred-apps: paths.${name} is content-addressed or depends on such a package. Its store path is not known before it is built.";
         }
         {
           assertion = keepsRecipe pathCfg.keepDrv package || !isDerivationUnfree package;
