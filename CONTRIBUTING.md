@@ -56,11 +56,12 @@ GitHub reads `dependabot.yml` and the schedules from `main`. It disables schedul
 
 1. Edit the [versions that no script updates](#version-edits-by-hand). Run `./scripts/update-app-ids.py`, which adds the IDs of new apps to `lib/app-ids.json`. Merge both into `development`.
 2. Run the `Prepare release` workflow with the version, for example `0.4.0`. It opens a pull request against `development`. This updates the tarball version and hash in `README.md` and moves the changelog fragments into `CHANGELOG.md`.
-3. Approve its CI run, review it and merge it. Merge `development` into `main`.
-4. Tag that commit on `main` and push the tag: `git tag v0.4.0 && git push origin v0.4.0`. The `Release` workflow runs all of CI, checks the hash and the changelog and publishes the release.
-5. Run `./scripts/check-templates.sh`. It fetches the new release like a user would.
+3. Approve its CI run, review it and merge it. Merge `development` into your local `main` with `git merge --no-ff development`. Do not push `main` yet.
+4. Tag that commit and push only the tag: `git tag v0.4.0 && git push origin v0.4.0`. The `Release` workflow runs all of CI, checks the hash and the changelog and publishes the release.
+5. Push `main` when the release is published: `git push origin main`.
+6. Run `./scripts/check-templates.sh`. It fetches the new release like a user would.
 
-Push the tag right after the merge into `main`. `nix flake init -t` reads the default branch, so the templates name the new release from then on.
+The README and the templates on `main` name the new release. With this order it exists before anybody reads about it.
 
 The hash covers every file except `README.md`, `CHANGELOG.md` and `changelog.d/`. If any other file changes between steps 2 and 4, the `Release` workflow stops. Prepare the release again in that case.
 
