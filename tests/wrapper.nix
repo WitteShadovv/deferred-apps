@@ -552,6 +552,22 @@ let
     $CC -shared -fPIC -o "$out" slow.c
   '';
 
+  # For bash, the clock is an hour behind once the file $CLOCK_BACK exists
+  clockBack = pkgs.runCommandCC "clock-back.so" { } ''
+    echo '#include <stdlib.h>
+    #include <sys/time.h>
+    #include <time.h>
+    #include <unistd.h>
+    int gettimeofday(struct timeval *restrict now, void *restrict zone) {
+      struct timespec time;
+      clock_gettime(CLOCK_REALTIME, &time);
+      now->tv_sec = time.tv_sec - (access(getenv("CLOCK_BACK"), F_OK) == 0 ? 3600 : 0);
+      now->tv_usec = time.tv_nsec / 1000;
+      return 0;
+    }' > clock.c
+    $CC -shared -fPIC -o "$out" clock.c
+  '';
+
   notificationServer = lib.getExe (pkgs.python3.withPackages (python: [ python.dbus-next ]));
 
   mkRuntimeCheck =
@@ -581,9 +597,10 @@ let
       # Export every word of the wrapper that could be a variable, except those
       # that have a meaning for the wrapper, for bash or for this test
       grep -oE '[A-Za-z_][A-Za-z0-9_]*' wrapper | sort -u | grep -vxE \
-        '_|_deferred_.*|PATH|HOME|XDG_.*|TERM|LC_ALL|IFS|SECONDS|BASH.*|DEFERRED_APPS_OFFLINE' > names
+        '_|_deferred_.*|PATH|HOME|XDG_.*|TERM|LC_ALL|IFS|SECONDS|BASH.*|DEFERRED_APPS_OFFLINE|POSIXLY_CORRECT' > names
       for word in DATA_DIR STATE_DIR LOG_FILE ICON EXE; do echo "$word"; done >> names
-      sed 's/.*/&=of the user: &/' names | sort -u > expected
+      # Every bash that is called "sh" gives this variable the value "y"
+      { sed 's/.*/&=of the user: &/' names; echo POSIXLY_CORRECT=y; } | sort -u > expected
       [ "$(wc -l < expected)" -gt 100 ] || fail "found too few names"
       mapfile -t variables < expected
       expect_unchanged() {
@@ -604,6 +621,9 @@ let
       env "''${variables[@]}" ./wrapper 2> stderr || fail "third launch"
       expect_unchanged seen-by-app
       ! grep -q _deferred_ seen-by-app || fail "the app sees variables of the wrapper"
+      # Only if the user has it
+      ./wrapper 2> stderr || fail "launch without the variables"
+      ! grep POSIXLY_CORRECT seen-by-app || fail "the app sees a variable of bash"
     '';
 
   # Checks that hold for both modes
@@ -733,6 +753,7 @@ in
           "package.sh"
           "pname.sh"
           "flatnix.sh"
+          "ask-sandbox.sh"
         ]
       }
       touch $out
@@ -2564,7 +2585,13 @@ in
     eventually grep -q "70% done, " "$NOTIFICATIONS"
     ! grep -qx "close $id" "$NOTIFICATIONS" || fail "the Stop button is gone"
 
-    touch go700 go800
+    # Also if the clock was set back after the click
+    touch -d "1 hour" "''${DOWNLOAD%.download}.notice"
+    sleep 2.1
+    touch go700
+    eventually grep -q "80% done, " "$NOTIFICATIONS"
+
+    touch go800
     end_first
     [ "$first_status" = 0 ] || fail "first click: $first_status"
     [ ! -e "''${DOWNLOAD%.download}.shown" ] || fail "left a file behind"
@@ -3357,7 +3384,7 @@ in
   wrapper-environment-update = mkUpdateCheck "wrapper-environment-update" { } ''
     printf '#!%s\nenv > seen-by-app\n' "$BASH" > "$OLD/bin/fake"
     grep -oE '[A-Za-z_][A-Za-z0-9_]*' wrapper | sort -u | grep -vxE \
-      '_|_deferred_.*|PATH|HOME|XDG_.*|TERM|LC_ALL|IFS|SECONDS|BASH.*|DEFERRED_APPS_OFFLINE' |
+      '_|_deferred_.*|PATH|HOME|XDG_.*|TERM|LC_ALL|IFS|SECONDS|BASH.*|DEFERRED_APPS_OFFLINE|POSIXLY_CORRECT' |
       sed 's/.*/&=of the user: &/' > expected
     mapfile -t variables < expected
     env "''${variables[@]}" ./wrapper 2> stderr || fail "launch"
@@ -3848,6 +3875,38 @@ in
     exec 8>&-
   '';
 
+  # For example by the time server, once there is a network
+  wrapper-clock-set-back = mkRuntimeCheck "wrapper-clock-set-back" (packageApp { }) ''
+    sed 's|^_deferred_PROGRESS_PAUSE=2|_deferred_PROGRESS_PAUSE=1|' wrapper > impatient
+    cat impatient > wrapper
+    {
+      echo '@nix {"action":"start","id":21,"type":100}'
+      echo '@nix {"action":"result","fields":[100,1000],"id":1,"type":106}'
+      for percent in 40 50; do
+        echo "until $PWD/go$percent"
+        echo '@nix {"action":"result","fields":['$percent'0,0,0,0],"id":21,"type":105}'
+      done
+      echo "until $PWD/end"
+    } > log
+    export FAKE_LOG="$PWD/log" CLOCK_BACK="$PWD/back"
+    LD_PRELOAD=${clockBack} "$BASH" -c 'touch back; [ "$SECONDS" -lt -3000 ]' || fail "this should test another clock"
+    rm back
+    LD_PRELOAD=${clockBack} ./wrapper > stdout 2> stderr &
+    wrapper=$!
+    eventually called "Download size"
+    sleep 1.1
+    touch go40
+    eventually called "40% done"
+    touch back
+    sleep 1.1
+    touch go50
+    eventually grep -q "^50$" "$XDG_RUNTIME_DIR/deferred-apps/fake.download"
+    sleep 0.5
+    called "50% done" || fail "the notification stays at 40%"
+    touch end
+    wait "$wrapper" || fail "exit status $?"
+  '';
+
   # Every pause is longer than the limit, which is shortened to a second
   wrapper-stall = mkRuntimeCheck "wrapper-stall" (packageApp { }) ''
     sed 's|^_deferred_STALL_AFTER=30|_deferred_STALL_AFTER=1|; s|^_deferred_PROGRESS_PAUSE=2|_deferred_PROGRESS_PAUSE=9|' wrapper > impatient
@@ -4059,6 +4118,19 @@ in
     ANSWER=1 launch
     [ "$status" = 1 ] || fail "should exit with 1, got $status"
     [ "$(downloads)" = 0 ] || fail "downloaded without consent"
+
+    # The real one ends with the status that these variables hold
+    cp fakes/zenity plain-zenity
+    { echo "#!$BASH"; echo 'exit "''${ZENITY_CANCEL-''${DIALOG_CANCEL-1}}"'; } > fakes/zenity
+    for name in ZENITY_CANCEL DIALOG_CANCEL; do
+      export "$name=0"
+      launch
+      unset "$name"
+      [ "$status" = 1 ] || fail "$name: should exit with 1, got $status"
+      [ "$(downloads)" = 0 ] || fail "$name: downloaded without consent"
+    done
+    cp plain-zenity fakes/zenity
+
     launch
     launched ""
     called "Download Fake (8.1 MiB)?" || fail "should ask with the size"

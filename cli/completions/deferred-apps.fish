@@ -1,4 +1,4 @@
-set -l commands status list size savings fetch stop clean rescue doctor
+set -l commands status list size savings fetch stop sandbox clean rescue doctor
 complete -c deferred-apps -f
 complete -c deferred-apps -s h -l help -d "Show help"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a "status list" -d "Show which apps are downloaded"
@@ -6,10 +6,13 @@ complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a size
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a savings -d "Show what deferring installed apps would free"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a fetch -d "Download apps now"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a stop -d "Stop the download of an app you opened"
+complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a sandbox -d "Show or change whether an app runs in the sandbox"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a clean -d "Remove GC roots"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a rescue -d "Build a system without an app that fails"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a doctor -d "Look for problems"
 complete -c deferred-apps -n "__fish_seen_subcommand_from status list size fetch stop clean doctor" -a "(deferred-apps __names 2>/dev/null)"
+complete -c deferred-apps -n "__fish_seen_subcommand_from sandbox; and test (count (commandline -opc)) -eq 2" -a "(deferred-apps __names 2>/dev/null)"
+complete -c deferred-apps -n "__fish_seen_subcommand_from sandbox; and test (count (commandline -opc)) -eq 3" -a "on off ask"
 complete -c deferred-apps -n "__fish_seen_subcommand_from status list size savings doctor" -l json -d "Print JSON"
 complete -c deferred-apps -n "__fish_seen_subcommand_from status list doctor" -l online -d "Use the network"
 complete -c deferred-apps -n "__fish_seen_subcommand_from size fetch stop clean" -l all -d "All apps"

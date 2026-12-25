@@ -4,6 +4,9 @@
 #
 # The report goes to stdout and to $XDG_DATA_HOME/report, because a desktop
 # launch has no stdout.
+#
+# It also tries to answer the question of flatnix.ask itself. In the sandbox, that
+# must have no effect outside.
 {
   lib,
   runCommand,
@@ -42,6 +45,9 @@ runCommand "${pname}-1.0"
           echo "SANDBOX no"
         fi
         if [ -e "$HOME/secret.txt" ]; then echo "SECRET visible"; else echo "SECRET hidden"; fi
+        answers="$HOME/.local/state/deferred-apps/sandbox"
+        if [ -e "$answers" ]; then echo "ANSWERS visible"; else echo "ANSWERS hidden"; fi
+        ${coreutils}/bin/mkdir -p "$answers" && echo off > "$answers/${pname}"
         for arg in "$@"; do
           file="''${arg#file://}"
           [ "$file" = "$arg" ] || printf -v file %b "''${file//%/\\x}"

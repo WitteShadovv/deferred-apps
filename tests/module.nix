@@ -141,6 +141,27 @@ in
       [ "$left" = "cowsay-2 jq other tree tree-2" ] || fail "left: $left"
       grep -q hello log || fail "should say what it removed"
 
+      # Home Manager has the same app, and its launcher makes the same links. The longer
+      # time counts, and gcRoot = true is forever.
+      profile="$HOME/.nix-profile/share/deferred-apps/apps.d"
+      mkdir -p "$profile"
+      # Usage: other <settings in its manifest> <links that stay>
+      other() {
+        echo '{"displayName":"\"gcRoot\":true","exe":"hello",'"$1"',"mode":"package"}' > "$profile/hello.json"
+        cp -a before/. "$roots"
+        "$script" > log
+        left=$(cd "$roots" && shopt -s nullglob && echo hello* .update-*)
+        [ "$left" = "$2" ] || fail "with $1: $left"
+        [ ! -L "$roots/cowsay" ] || fail "should only keep links of that app"
+      }
+      mv before/.update-tree before/.update-hello
+      other '"gcRoot":true,"keepForHours":null' "hello hello-2 .update-hello"
+      other '"gcRoot":true,"keepForHours":2400' "hello hello-2 .update-hello"
+      other '"gcRoot":true,"keepForHours":24' ""
+      other '"gcRoot":true,"keepForHours":1440' ""
+      other '"gcRoot":false,"keepForHours":null' ""
+      rm -r "$profile"
+
       # Something else with the name of an app
       ln -sfn "$PWD/outside" "$roots/hello"
       touch -h -d "900 days ago" "$roots/hello"

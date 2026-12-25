@@ -76,6 +76,15 @@ fi
 git rm --quiet docs/smoke-test.md
 git commit --quiet --message 'new documentation'
 
+# The hash is that of the commit. The changelog and the README do not count.
+printf '# not committed\n' >> package.nix
+if ./scripts/prepare-release.sh --version "$version" > /dev/null 2>&1; then
+  fail 'a release was prepared with changes that its hash does not cover'
+fi
+[[ $(git status --porcelain) == ' M package.nix' ]] || fail 'a refused preparation changed files'
+git checkout --quiet -- package.nix
+printf '\n' >> README.md
+
 # The final release needs no further change. Its notes hold those of the
 # candidate, also when it is prepared again later because of another change.
 prepare_and_check "$version"
@@ -84,12 +93,17 @@ if grep -qF "## $candidate " CHANGELOG.md; then
   fail 'CHANGELOG.md lists the candidate next to its final release'
 fi
 sed -i "s/^## $version - .*/## $version - 2000-01-01/" CHANGELOG.md
+# Text that somebody has added by hand stays
+sed -i "/^## $version /a \\\nSmoke test: an introduction.\\n\\n### Known problems\\n\\n- Smoke test: by hand." CHANGELOG.md
 printf -- '- Smoke test: after the candidate.\n' > changelog.d/smoke-test.added.md
 git add --all
 git commit --quiet --message 'second change'
 prepare_and_check "$version"
 expect_note "$version" '- Smoke test: in the candidate.'
 expect_note "$version" '- Smoke test: after the candidate.'
+expect_note "$version" 'Smoke test: an introduction.'
+expect_note "$version" '### Known problems'
+expect_note "$version" '- Smoke test: by hand.'
 if grep -qF "## $version - 2000-01-01" CHANGELOG.md; then
   fail 'preparing again kept the date of the first preparation'
 fi

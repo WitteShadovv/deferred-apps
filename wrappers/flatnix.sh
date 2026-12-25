@@ -4,6 +4,14 @@
 # flatnix recipe mode: download the app, let Nix build and check its sandbox
 # wrapper, start the app through that wrapper. See docs/flatnix.md.
 #
+# lib/flatnix-recipe.nix assembles a launcher from:
+#
+#   #!<bash> -p
+#   _deferred_NAME='value'   the configuration of the app
+#   flatnix.sh               this file
+#   ask-sandbox.sh           only with flatnix.ask
+#   main "$@"
+#
 # Rules for this file:
 #   - Never start the app any other way. Every failure ends in `die`.
 #   - The path to start is what Nix prints for the recipe, asked again at every
@@ -204,5 +212,3 @@ main() {
   PATH="$_deferred_USER_PATH"
   exec "${_deferred_COMMAND[@]}"
 }
-
-main "$@"

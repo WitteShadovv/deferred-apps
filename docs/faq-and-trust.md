@@ -48,6 +48,7 @@ Deferred Apps collects no data.
 |---|---|---|
 | `~/.local/state/deferred-apps/log` | messages of the last download of each app | after a start without a terminal |
 | `~/.local/state/deferred-apps/updates` | versions you used before | `updates = "background"` |
+| `~/.local/state/deferred-apps/sandbox` | your answers to the question about the sandbox | [`flatnix.ask`](flatnix.md#ask-at-the-first-launch) |
 | `~/.local/share/deferred-apps/gcroots` | links that keep apps | `gcRoot = true` or `keepFor` |
 | `~/.local/share/deferred-apps/keep-for` or `keep-for-home` | names of the apps with a timer | `keepFor` |
 | `~/.local/share/deferred-apps/locks` | empty lock files | the session has no `XDG_RUNTIME_DIR` |
@@ -68,7 +69,7 @@ To look at a script before you change your configuration, build one for the pack
 ```bash
 nix build --impure -o hello-wrapper --expr '
   let
-    f = builtins.getFlake "github:WitteShadovv/deferred-apps/v0.5.1";
+    f = builtins.getFlake "github:WitteShadovv/deferred-apps/v0.6.0";
     s = builtins.currentSystem;
   in f.lib.${s}.mkDeferredApp {
     package = f.inputs.nixpkgs.legacyPackages.${s}.hello;

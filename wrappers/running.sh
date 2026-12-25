@@ -84,11 +84,13 @@ was_withdrawn() {
 # Was there an answer to a click in the last seconds? GNOME shows one popup at a time.
 # As long as the progress renews its own, the answer with the Stop button is not seen.
 is_answering() {
-  local notice="${_deferred_LOCK_FILE%.lock}.notice" now changed
+  local notice="${_deferred_LOCK_FILE%.lock}.notice" now changed age
   [ -n "$_deferred_LOCK_FILE" ] && [ -e "$notice" ] || return 1
   printf -v now '%(%s)T' -1
   changed=$(stat -c %Y -- "$notice" 2>/dev/null) || return 1
-  [ $((now - changed)) -lt "$_deferred_ANSWER_TIME" ]
+  age=$((now - changed))
+  # Less than 0 if the clock was set back
+  [ "$age" -ge 0 ] && [ "$age" -lt "$_deferred_ANSWER_TIME" ]
 }
 _deferred_ANSWER_TIME=10 # seconds
 

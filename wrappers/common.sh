@@ -624,6 +624,7 @@ update_status() {
 }
 
 show_progress() {
+  local pause=$((SECONDS - _deferred_LAST_UPDATE))
   if [ "$1" = "$_deferred_PERCENT" ] && [ -z "$_deferred_STALLED" ]; then
     return 0
   fi
@@ -633,8 +634,8 @@ show_progress() {
     printf '\r\033[K%s: %s%%' "$_deferred_PNAME" "$1" >&2
     _deferred_BAR_SHOWN=1
   fi
-  if [ -n "$_deferred_STALLED" ] ||
-    [ $((SECONDS - _deferred_LAST_UPDATE)) -ge "$_deferred_PROGRESS_PAUSE" ]; then
+  # Less than 0 if the clock was set back
+  if [ -n "$_deferred_STALLED" ] || [ "$pause" -ge "$_deferred_PROGRESS_PAUSE" ] || [ "$pause" -lt 0 ]; then
     _deferred_STALLED=""
     update_status "$1% done${_deferred_DOWNLOAD_SIZE:+, download size: $_deferred_DOWNLOAD_SIZE}"
   fi
@@ -834,6 +835,15 @@ The option minFreeSpaceMb keeps $_deferred_MIN_FREE_SPACE_MB MiB free."
   fi
 }
 
+# zenity ends with the status that variables such as ZENITY_CANCEL and DIALOG_ESC hold.
+# With a 0 in one of them, Cancel would be a yes. Only for run_child: it replaces the
+# shell, so the app still gets the variables.
+# shellcheck disable=SC2329 # called by run_child
+ask_zenity() {
+  unset -v "${!ZENITY_@}" "${!DIALOG_@}"
+  unlocked zenity --question "$@"
+}
+
 ask_user() {
   local answer details="size unknown" question
   if [ -n "$_deferred_WILL_BUILD" ]; then
@@ -850,8 +860,7 @@ ask_user() {
       [yY] | [yY][eE][sS]) return 0 ;;
     esac
   elif command -v zenity >/dev/null 2>&1; then
-    run_child unlocked zenity --question --title="Download" --text="$question" \
-      >/dev/null 2>&1 && return 0
+    run_child ask_zenity --title="Download" --text="$question" >/dev/null 2>&1 && return 0
   elif command -v kdialog >/dev/null 2>&1; then
     run_child unlocked kdialog --title "Download" --yesno "<qt>$question</qt>" >/dev/null 2>&1 && return 0
   else
@@ -1204,8 +1213,10 @@ Available: $_deferred_programs"
   # quick.sh may have tried it already. Twice would only repeat the message of bash.
   _deferred_status="$_deferred_EXEC_STATUS"
   if [ -z "$_deferred_status" ]; then
+    [ -z "$_deferred_POSIXLY_CORRECT" ] || export POSIXLY_CORRECT=y
     exec "$_deferred_program" "$@"
     _deferred_status=$?
+    set +o posix
   fi
   set -e
   # Some versions of bash return 126 for both reasons

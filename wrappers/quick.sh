@@ -54,8 +54,10 @@ if _deferred_can_start; then
   # As in run_app, which also explains a failure
   shopt -s execfail
   set +e
+  [ -z "$_deferred_POSIXLY_CORRECT" ] || export POSIXLY_CORRECT=y
   exec "$_deferred_OUT_PATH/bin/$_deferred_EXE" "$@"
   _deferred_EXEC_STATUS=$?
+  set +o posix
   set -e
   shopt -u execfail
 fi

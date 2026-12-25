@@ -58,7 +58,9 @@ in
 
     nix.settings = {
       substituters = lib.mkForce [ "http://127.0.0.1:${toString port}?trusted=1" ];
-      connect-timeout = 2;
+      # Nix lets a second download wait for the first one, and that counts, too. A server
+      # that is off refuses at once.
+      connect-timeout = 300;
       download-attempts = 1;
     };
 

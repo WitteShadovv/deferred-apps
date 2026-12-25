@@ -30,6 +30,7 @@ nix run github:WitteShadovv/deferred-apps#deferred-apps -- status
 | `fetch NAME...\|--all` | Downloads apps now. | yes |
 | `fetch --updates [NAME...]` | Downloads updates of the apps you use. | yes |
 | `stop NAME...\|--all` | Stops downloads that were started by opening an app. | no |
+| `sandbox NAME [on\|off\|ask]` | Shows or changes whether an app runs in the flatnix sandbox. | no |
 | `clean NAME...\|--stale\|--all` | Removes GC root links. | no |
 | `rescue FLAKE#NAME` | Builds your system without the one app that fails to build. | yes |
 | `doctor [--json]` | Looks for problems with Nix, the manifests and the GC roots. | only with `--online` |
@@ -109,6 +110,19 @@ blender: stopped
 This is the same as the Stop button that [a second click](options.md#a-second-click-and-stopping-a-download) shows. The app does not open. It also stops an update that downloads [in the background](options.md#updates-in-the-background) until the next start.
 
 It only stops launchers of your own user. It does not reach `deferred-apps fetch`, the [fetch service](selinux.md#the-fetch-service), [folders](deferred-folders.md) or [flatnix's recipe mode](flatnix.md). Press Ctrl+C to stop `fetch`.
+
+### Run an app with or without the sandbox
+
+This is for apps with [`flatnix.ask`](flatnix.md#ask-at-the-first-launch). It shows or changes your answer:
+
+```console
+$ deferred-apps sandbox gimp
+gimp: runs without a sandbox
+$ deferred-apps sandbox gimp on
+gimp: runs in the sandbox
+```
+
+`off` runs the app without the sandbox and `ask` removes the answer. The change applies from the next launch on. For an app without the question, the command prints an error.
 
 ### Free space
 

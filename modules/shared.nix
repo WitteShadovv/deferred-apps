@@ -642,6 +642,7 @@ let
       map
         (link: {
           name = link;
+          app = name;
           hours = baseLib.durationToHours "keepFor" app.keepFor;
         })
         (
