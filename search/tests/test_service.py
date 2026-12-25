@@ -246,7 +246,16 @@ class BusTest(test_run.Case):
         super().setUp()
         program = Path(self.path("program"))
         program.mkdir()
-        for name in ("main", "open", "run", "sandbox", "search", "service", "window"):
+        for name in (
+            "main",
+            "open",
+            "entries",
+            "run",
+            "sandbox",
+            "search",
+            "service",
+            "window",
+        ):
             text = (HERE / f"{name}.py").read_text()
             for old, new in (
                 ('STORE_DIR = "/nix/store"', f"STORE_DIR = {self.store!r}"),

@@ -121,7 +121,7 @@ if step == "wrap" and not scenario.get("lines"):
         os.makedirs(wrapper + "/bin")
         os.mkdir(wrapper + "/nix-support")
         with open(f"{wrapper}/bin/{program}", "w") as file:
-            file.write(f'#!/bin/sh\nFAKE_SANDBOX={app_id} exec {request["outpath"]}/bin/{program}\n')
+            file.write(f'#!/bin/sh\nFAKE_SANDBOX={app_id} exec {request["outpath"]}/bin/{program} "$@"\n')
         os.chmod(f"{wrapper}/bin/{program}", 0o755)
         group = {"appId": app_id, "bins": [program]}
         with open(wrapper + "/nix-support/flatnix-manifest.json", "w") as file:
@@ -284,6 +284,7 @@ class Case(unittest.TestCase):
                     #!/bin/sh
                     echo "{file} {version}${{FAKE_SANDBOX:+ in $FAKE_SANDBOX}}" >>"$FAKE_BASE/started"
                     grep -E '^Sig(Blk|Ign)' /proc/$$/status >"$FAKE_BASE/signals"
+                    [ $# = 0 ] || printf '%s\\0' "$@" >>"$FAKE_BASE/arguments"
                     echo text of the app
                     echo $$ >"$FAKE_BASE/app-pid"
                     [ -z "$FAKE_APP_RUNS" ] || exec sleep 60
@@ -474,7 +475,8 @@ class Start(Case):
                 )
                 os.makedirs(self.ready_made + "/share/applications")
                 self.write(
-                    self.ready_made + "/share/applications/a.desktop", "Exec=right %U\n"
+                    self.ready_made + "/share/applications/a.desktop",
+                    "[Desktop Entry]\nExec=right %U\n",
                 )
                 self.write_json(
                     "index.json", {"apps": {self.found["name"]: entry("Viewer")}}
@@ -495,11 +497,56 @@ class Start(Case):
                 for file, program in (entries or {"a": "window"}).items():
                     self.write(
                         f"{self.ready_made}/share/applications/{file}.desktop",
-                        f"Exec={program} %U\n",
+                        f"[Desktop Entry]\nExec={program} %U\n",
                     )
                 self.write_json("index.json", {"apps": {name: entry("X")}})
                 self.assertEqual(self.run_app(name, "--yes")[0], 0)
                 self.assertEqual(self.read("started"), f"{expected} 1\n")
+
+    # With files
+
+    def entry_for_files(self, command, directory=None):
+        directory = f"{directory or self.ready_made}/share/applications"
+        os.makedirs(directory, exist_ok=True)
+        self.write(f"{directory}/x.desktop", f"[Desktop Entry]\nExec={command}\n")
+
+    def arguments_of_the_app(self):
+        return self.read("arguments").split("\0")[:-1]
+
+    def test_files(self):
+        self.entry_for_files("env A=b viewer --open %F")
+        files = ["/x/a b.ods", "/x/$(id);'\"`.ods", "/x/new\nline", "/x/--yes", "/x/%U"]
+        flags = [flag for file in files for flag in ("--file", file)]
+        self.assertEqual(self.run_app("viewer", *flags)[0], run.EXIT_NOT_ACCEPTED)
+        self.assertEqual(self.read("started"), "")
+        self.assertEqual(self.run_app("viewer", "--yes", *flags)[0], 0)
+        self.assertEqual(self.arguments_of_the_app(), ["--open", *files])
+        # The second start asks nothing, and one without files has no arguments
+        os.unlink(self.path("arguments"))
+        self.assertEqual(self.run_app("viewer", "--file", "/x/b")[0], 0)
+        self.assertEqual(self.arguments_of_the_app(), ["--open", "/x/b"])
+        os.unlink(self.path("arguments"))
+        self.assertEqual(self.run_app("viewer")[0], 0)
+        self.assertEqual(self.read("arguments"), "")
+
+    def test_relative_file(self):
+        self.assertEqual(self.run_app("viewer", "--yes", "--file=-x.ods")[0], 0)
+        self.assertEqual(self.arguments_of_the_app(), [os.path.abspath("-x.ods")])
+
+    def test_app_that_takes_one_file(self):
+        self.entry_for_files("viewer %u")
+        status, _ = self.run_app("viewer", "--yes", "--file", "/x/a", "--file", "/x/b")
+        self.assertEqual(status, 0)
+        self.wait_until(lambda: len(self.arguments_of_the_app()) == 2)
+        self.assertEqual(
+            sorted(self.arguments_of_the_app()), ["file:///x/a", "file:///x/b"]
+        )
+        self.assertEqual(self.read("started"), "viewer 1\n" * 2)
+
+    def test_entry_of_another_program(self):
+        self.entry_for_files("other --wrong %U")
+        self.assertEqual(self.run_app("viewer", "--yes", "--file", "/x/a")[0], 0)
+        self.assertEqual(self.arguments_of_the_app(), ["/x/a"])
 
     def test_the_app_gets_a_clean_process(self):
         process = self.start("viewer", "--yes", "--events")
@@ -1097,6 +1144,18 @@ class Twice(Case):
         self.assertEqual(self.steps().count("download"), 1)
         self.assertEqual(self.read("started"), "viewer 1\n")
 
+    def test_two_starts_with_files(self):
+        self.scenario["download"]["sleep"] = 1
+        files = ["/x/a", "/x/b"]
+        starts = [
+            self.start("viewer", "--yes", "--events", "--file", file) for file in files
+        ]
+        for process in starts:
+            self.assertEqual(self.finish(process)[0], 0)
+        self.assertEqual(self.steps().count("download"), 1)
+        opened = self.read("arguments").split("\0")[:-1]
+        self.assertEqual(sorted(opened), files)
+
     def test_second_takes_over_after_cancel(self):
         self.scenario["download"]["sleep"] = 1
         first = self.start("viewer", "--yes", "--events")
@@ -1474,6 +1533,68 @@ class Flatnix(Case):
             {"decision": "wrapped", "groups": [group]},
         )
         self.assertEqual(self.run_app("viewer")[0], 0)
+
+    def test_files_are_let_into_the_sandbox(self):
+        """Only the command of flatnix in its own desktop entry does that."""
+        self.accept()
+        launcher = f"{self.store}/{'l' * 32}-flatnix-run"
+        os.makedirs(f"{launcher}/bin")
+        self.write(
+            f"{launcher}/bin/flatnix-run",
+            '#!/bin/sh\necho "launcher in x" >>"$FAKE_BASE/started"\n'
+            'printf "%s\\0" "$@" >"$FAKE_BASE/arguments"\n',
+            0o755,
+        )
+        self.write(f"{self.wrapper}-references", f"{self.outpath}\n{launcher}\n")
+        group = {
+            "appId": "org.flatnix.run.x",
+            "bins": ["viewer"],
+            "profile": "share/x.json",
+            "desktopFiles": ["x.desktop"],
+        }
+        self.write_json(
+            f"{self.wrapper}/{self.MANIFEST}",
+            {"decision": "wrapped", "groups": [group]},
+        )
+        applications = f"{self.wrapper}/share/applications"
+        os.makedirs(applications)
+        run_viewer = f"{launcher}/bin/flatnix-run --profile {self.wrapper}/share/x.json"
+        program = f"{self.outpath}/bin/viewer"
+        right = f"{run_viewer} --file-forwarding -- {program} @@u %U @@"
+
+        def opened(command, name="x"):
+            for file in os.listdir(applications):
+                os.unlink(f"{applications}/{file}")
+            self.write(
+                f"{applications}/{name}.desktop", f"[Desktop Entry]\nExec={command}\n"
+            )
+            self.write("arguments", "")
+            self.assertEqual(self.run_app("viewer", "--file", "/x/a b")[0], 0)
+            return self.read("arguments").split("\0")[:-1]
+
+        self.assertEqual(
+            opened(right),
+            [*run_viewer.split()[1:], "--file-forwarding", "--", program]
+            + ["@@u", "file:///x/a%20b", "@@"],
+        )
+        # An app that says nothing about files
+        self.assertEqual(
+            opened(right.replace(" @@u %U @@", ""))[-4:],
+            [program, "@@", "/x/a b", "@@"],
+        )
+        # Anything else is not used. The program in the wrapper has the same sandbox.
+        planted = self.path("planted")
+        for command, name in (
+            (right, "not-of-flatnix"),
+            (f"{program} %U", "x"),
+            (right.replace(launcher, planted), "x"),
+            (right.replace(f"{self.wrapper}/share", planted), "x"),
+            (right.replace(" --file-forwarding", ""), "x"),
+            (right.replace(program, f"{self.outpath}/bin/other"), "x"),
+            (right.replace(" -- ", " "), "x"),
+        ):
+            with self.subTest(command=command, name=name):
+                self.assertEqual(opened(command, name), ["/x/a b"])
 
     def test_wrappers_that_lead_outside(self):
         self.accept()

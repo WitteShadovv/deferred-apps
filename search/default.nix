@@ -43,6 +43,7 @@
   dbus,
   glib,
   desktop-file-utils,
+  shared-mime-info,
   gnome-shell,
   kdePackages,
   nix,
@@ -58,6 +59,12 @@ let
   # The same values as in service.py
   busName = "io.github.witteshadovv.DeferredApps.Search";
   busPath = "/io/github/witteshadovv/DeferredApps/Search";
+
+  # Which apps open which files, from the menu entries that the launchers use as well
+  fileTypes = runCommandLocal "deferred-apps-search-types" { } ''
+    ${python} -I ${./file-types.py} ${./index.json} ${../lib/desktop-entries.json} \
+      ${shared-mime-info}/share/mime ${./desktop/open-file.desktop} "$out"
+  '';
 
   # What GTK looks for at run time. Only these files, because the packages with the
   # originals would add tools and settings that the window does not need.
@@ -130,12 +137,15 @@ let
         FONTCONFIG_FILE = makeFontsConf { fontDirectories = [ dejavu_fonts ]; };
         DEFERRED_APPS_SEARCH_ICONS = icons;
         DEFERRED_APPS_SEARCH_JEEPNEY = jeepney;
+        XDG_DATA_DIRS = "${shared-mime-info}/share";
         DEFERRED_APPS_SEARCH_GNOME_XML = "${interfaces}/gnome.xml";
         DEFERRED_APPS_SEARCH_KRUNNER_XML = "${interfaces}/krunner.xml";
         source = lib.fileset.toSource {
           root = ./.;
           fileset = lib.fileset.unions [
             ./main.py
+            ./entries.py
+            ./file-types.py
             ./index.json
             ./open.py
             ./queries.json
@@ -153,6 +163,7 @@ let
         cp -r "$source" source
         chmod -R u+w source
         cp ${window} source/window.py
+        cp ${fileTypes}/types.json source/types.json
 
         # A display for the window. The server writes its number as soon as it is ready,
         # and keeps the picture in a file.
@@ -180,7 +191,8 @@ let
       ''
         export HOME="$PWD/home" XDG_RUNTIME_DIR="$PWD"
         mkdir "$HOME"
-        desktop-file-validate ${files}/share/applications/deferred-apps-search.desktop
+        desktop-file-validate ${files}/share/applications/deferred-apps-search.desktop \
+          ${files}/share/deferred-apps-files/*.desktop
         if grep -rn '@[a-z]*@' ${files}/share; then
           echo "FAIL: a placeholder is left"
           exit 1
@@ -223,6 +235,7 @@ let
 
   files = runCommand "deferred-apps-search-files" { } ''
     program="$out/libexec/deferred-apps-search"
+    install -Dm644 ${./entries.py} "$program/entries.py"
     install -Dm644 ${./open.py} "$program/open.py"
     install -Dm644 ${./run.py} "$program/run.py"
     install -Dm644 ${./sandbox.py} "$program/sandbox.py"
@@ -230,6 +243,7 @@ let
     install -Dm644 ${./service.py} "$program/service.py"
     install -Dm644 ${window} "$program/window.py"
     install -Dm644 ${./index.json} "$program/index.json"
+    install -Dm644 ${fileTypes}/types.json "$program/types.json"
 
     # -I: ignore PYTHONPATH and the like, the command must not run foreign code
     install -Dm755 ${./main.py} "$program/main.py"
@@ -254,6 +268,9 @@ let
     # The menu entry, which the search of GNOME needs as well, and what GNOME, KRunner
     # and the bus read to find the service
     install -Dm644 ${./desktop/deferred-apps-search.desktop} "$out/share/applications/deferred-apps-search.desktop"
+    # Only for `openUnknownFiles`, see ../lib/open-with.nix. The name sorts after the
+    # launchers of the configuration.
+    install -Dm644 ${fileTypes}/open-file.desktop "$out/share/deferred-apps-files/zz-get-apps.desktop"
     install -Dm644 ${./desktop/search-provider.ini} "$out/share/gnome-shell/search-providers/deferred-apps-search.ini"
     install -Dm644 ${./desktop/krunner.desktop} "$out/share/krunner/dbusplugins/deferred-apps-search.desktop"
     install -Dm644 ${./desktop/dbus.service} "$out/share/dbus-1/services/${busName}.service"

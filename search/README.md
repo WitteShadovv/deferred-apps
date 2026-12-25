@@ -142,6 +142,33 @@ With flatnix delete these, too:
 rm -rf "/var/lib/deferred-apps-search/$UID" "/run/user/$UID/deferred-apps-search"
 ```
 
+## Files that no app opens
+
+With this option the window also suggests apps for files. Add it next to `search.enable`:
+
+```nix
+programs.deferredApps.search.openUnknownFiles = true;
+```
+
+Rebuild, then log out and in again. Open an `.ods` file without an office suite, and the window lists LibreOffice and others. Pick one, and it opens the file after the download. If no app in the list fits, type a name or a purpose. The app you pick then gets the file.
+
+Apps that you have used before come first. After them come viewers and players, sorted by how often people installed them on Flathub last month. Browsers are last.
+
+Installed apps and [launchers](../docs/options.md#desktop-entries) keep their files. The window only opens for a type that none of them knows. There is one exception. Many documents are archives inside, such as ZIP, RAR or gzip files. An archive manager could open them, but the window comes first there. You find the archive manager under "Open with".
+
+The window does not open by itself for a few types that it could take from an installed app. Raw photos in the formats CR3, RAF and ORF are among them. Use `deferred-apps open --file` for these.
+
+The type comes from the MIME database of your desktop. Text files, folders and links are left out.
+
+In the sandbox of flatnix the app can read the file you opened, also if it has no access to your other files.
+
+You can do the same in a terminal:
+
+```bash
+deferred-apps open --file budget.ods
+deferred-apps run gnumeric --yes --file budget.ods
+```
+
 ## Which nixpkgs
 
 Apps come from the entry `nixpkgs` of your flake registry. Set `DEFERRED_APPS_NIXPKGS` to a path or a flake reference to use another one. The window shows the revision, and a warning if it is not pinned. Your overlays and your nixpkgs configuration are not used.

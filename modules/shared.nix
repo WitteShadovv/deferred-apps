@@ -627,8 +627,17 @@ let
 
   # The launchers under "Open with". They would start an app outside of flatnix.
   hasFlatnix = options ? security && options.security ? flatnix && config.security.flatnix.enable;
-  opensFiles = !hasFlatnix && lib.any (launcher: launcher ? filesItem) wrappers;
-  openWith = import ../lib/open-with.nix { inherit pkgs lib; } wrappers;
+  launchersWithFiles = lib.optionals (!hasFlatnix) (lib.filter (l: l ? filesItem) wrappers);
+  opensUnknownFiles = cfg.search.enable && cfg.search.openUnknownFiles;
+  opensFiles = launchersWithFiles != [ ];
+  mkOpenWith = import ../lib/open-with.nix { inherit pkgs lib; };
+  # In the order that desktops read them. The search starts its apps in the sandbox of
+  # flatnix itself.
+  openWith = mkOpenWith "deferred-apps-open" launchersWithFiles;
+  openUnknown = mkOpenWith "deferred-apps-open-unknown" [ search ];
+  openDirectories =
+    lib.optional opensFiles "/share/deferred-apps-open"
+    ++ lib.optional opensUnknownFiles "/share/deferred-apps-open-unknown";
 
   # All packages for the profile (shared between NixOS and HM)
   deferredPackages =
@@ -983,6 +992,21 @@ in
       '';
     };
 
+    search.openUnknownFiles = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      example = true;
+      description = ''
+        Whether to suggest apps for files that no app on this computer opens.
+
+        A window lists the apps for the file. It asks before the download and then
+        opens the file. Installed apps and launchers come first. Text files are left
+        out.
+
+        Needs `search.enable`.
+      '';
+    };
+
     launchers = lib.mkOption {
       type = lib.types.lazyAttrsOf lib.types.package;
       readOnly = true;
@@ -1171,7 +1195,8 @@ in
             system.build.deferredApps = allPackages;
 
             environment = {
-              systemPackages = deferredPackages ++ lib.optional opensFiles openWith;
+              systemPackages =
+                deferredPackages ++ lib.optional opensFiles openWith ++ lib.optional opensUnknownFiles openUnknown;
 
               # Link desktop entries, icons and manifests into the system profile
               pathsToLink = [
@@ -1185,11 +1210,11 @@ in
                 "/share/krunner/dbusplugins"
                 "/share/noctalia-plugin"
               ]
-              ++ lib.optional opensFiles "/share/deferred-apps-open";
+              ++ openDirectories;
 
               # After the other directories, see ../lib/open-with.nix
-              profileRelativeSessionVariables = lib.mkIf opensFiles {
-                XDG_DATA_DIRS = lib.mkAfter [ "/share/deferred-apps-open" ];
+              profileRelativeSessionVariables = lib.mkIf (openDirectories != [ ]) {
+                XDG_DATA_DIRS = lib.mkAfter openDirectories;
               };
             };
 
@@ -1220,11 +1245,23 @@ in
             }
             # After the other directories, see ../lib/open-with.nix. `xdg.systemDirs.data`
             # would put it before them. The path stays the same after a rebuild, because
-            # a session reads this only once.
+            # a session reads this only once. The entry for unknown files stays the last
+            # one, also if NixOS has it.
             // lib.optionalAttrs (options ? home.sessionVariablesExtra) {
-              sessionVariablesExtra = lib.mkIf opensFiles ''
-                export XDG_DATA_DIRS="''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:${config.xdg.dataHome}/deferred-apps/open-with"
-              '';
+              sessionVariablesExtra = lib.mkIf (opensFiles || opensUnknownFiles) (
+                ''
+                  export XDG_DATA_DIRS="''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+                ''
+                + lib.optionalString opensFiles ''
+                  _deferred_dirs="''${XDG_DATA_DIRS%%/share/deferred-apps-open-unknown*}"
+                  [ "$_deferred_dirs" = "$XDG_DATA_DIRS" ] || _deferred_dirs="''${_deferred_dirs%:*}"
+                  XDG_DATA_DIRS="$_deferred_dirs:${config.xdg.dataHome}/deferred-apps/open-with''${XDG_DATA_DIRS#"$_deferred_dirs"}"
+                  unset _deferred_dirs
+                ''
+                + lib.optionalString opensUnknownFiles ''
+                  XDG_DATA_DIRS="$XDG_DATA_DIRS:${config.xdg.dataHome}/deferred-apps/open-unknown"
+                ''
+              );
             };
           }
           // lib.optionalAttrs (options ? xdg.dataFile && options ? submoduleSupport.externalPackageInstall) {
@@ -1233,6 +1270,9 @@ in
               # the system
               "deferred-apps/open-with" = lib.mkIf opensFiles {
                 source = "${openWith}/share/deferred-apps-open";
+              };
+              "deferred-apps/open-unknown" = lib.mkIf opensUnknownFiles {
+                source = "${openUnknown}/share/deferred-apps-open-unknown";
               };
               # With home-manager.useUserPackages, NixOS builds the profile and links only
               # what its own pathsToLink names. A Home Manager module cannot change that,

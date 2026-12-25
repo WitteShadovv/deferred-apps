@@ -1,6 +1,6 @@
 """The start path of deferred-apps: look an app up, download it, become it.
 
-    deferred-apps run ATTRIBUTE [--yes | --accept OUTPATH] [--events]
+    deferred-apps run ATTRIBUTE [--yes | --accept OUTPATH] [--events] [--file FILE]...
 
 One lookup in nixpkgs serves free and unfree apps. It also writes the derivation,
 which is what unfree apps are built from. After it:
@@ -30,7 +30,6 @@ import json
 import os
 import re
 import select
-import shlex
 import signal
 import stat
 import subprocess
@@ -40,6 +39,7 @@ import time
 from dataclasses import dataclass
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+import entries
 import sandbox
 
 import search
@@ -1366,17 +1366,40 @@ def wrap(nixpkgs, attribute, found, program, box, report):
     raise explain(output, f"The sandbox for {found['name']} could not be prepared.")
 
 
-def program_of(app, box):
-    """The program to start. With flatnix, raises sandbox.Refused if it has no sandbox."""
+def commands_of(app, box, files):
+    """The command to start, or several for an app that takes one file at a time.
+
+    With flatnix, raises sandbox.Refused if the app has no sandbox.
+    """
     if box is None:
-        return os.path.join(app["outpath"], "bin", app["program"])
-    wrapper = app["wrapper"]
-    program = sandbox.sandboxed_program(wrapper, app["program"], box.app_id)
-    # Only something that Nix has built or downloaded has references
-    status, output = nix_output(["nix-store", "--query", "--references", wrapper])
-    if status != 0 or app["outpath"] not in output.splitlines():
-        raise sandbox.Refused(f"{wrapper} is not a wrapper of {app['outpath']}")
-    return program
+        program = os.path.join(app["outpath"], "bin", app["program"])
+        words = file_words(app["outpath"], program) if files else None
+    else:
+        wrapper = app["wrapper"]
+        program = sandbox.sandboxed_program(wrapper, app["program"], box.app_id)
+        # Only something that Nix has built or downloaded has references
+        status, output = nix_output(["nix-store", "--query", "--references", wrapper])
+        references = output.splitlines()
+        if status != 0 or app["outpath"] not in references:
+            raise sandbox.Refused(f"{wrapper} is not a wrapper of {app['outpath']}")
+        words = files and sandbox.file_words(wrapper, app["program"], references)
+    if not files:
+        return [[program]]
+    return entries.with_files(words or [program], files)
+
+
+def file_words(outpath, program):
+    """How the desktop entry of the app starts this program with a file, or None."""
+    name = os.path.basename(program)
+    found = []
+    for file, keys, words in entries.read(os.path.join(outpath, "share/applications")):
+        # The program can come after `env NAME=value`
+        place = next(
+            (i for i, w in enumerate(words) if os.path.basename(w) == name), None
+        )
+        if place is not None:
+            found.append((file, keys, [program, *words[place + 1 :]]))
+    return entries.best(found)
 
 
 # ----------------------------------------------------------------------------
@@ -1394,22 +1417,8 @@ def is_program_name(name):
 
 def desktop_programs(outpath):
     """Programs that the desktop entries of the package start."""
-    directory = os.path.join(outpath, "share/applications")
-    try:
-        files = sorted(f for f in os.listdir(directory) if f.endswith(".desktop"))
-    except OSError:
-        return
-    for file in files:
-        try:
-            with open(os.path.join(directory, file), encoding="utf-8") as entry:
-                command = next(
-                    (line[5:] for line in entry if line.startswith("Exec=")), ""
-                )
-            words = shlex.split(command)
-        except (OSError, ValueError):
-            continue
-        if words:
-            yield os.path.basename(words[0])
+    for _, _, words in entries.read(os.path.join(outpath, "share/applications")):
+        yield os.path.basename(words[0])
 
 
 def find_program(found):
@@ -1443,8 +1452,12 @@ def find_program(found):
     )
 
 
-def hand_over(program, report, lock=None):
-    """Become the app. Returns only by an exception, and then nothing was started."""
+def hand_over(commands, report, lock=None):
+    """Become the app. Returns only by an exception, and then nothing was started.
+
+    With several commands, the others start next to it.
+    """
+    command, *others = commands
     environment = dict(os.environ)
     if sandbox.is_used():
         # The launcher of flatnix can ask Nix something outside of the sandbox
@@ -1481,7 +1494,9 @@ def hand_over(program, report, lock=None):
     # In a terminal, Ctrl+C counts up to here: it ends this process before the start
     signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
     try:
-        os.execve(program, [program], environment)
+        for other in others:
+            os.posix_spawn(other[0], other, environment)
+        os.execve(command[0], command, environment)
     except OSError as error:
         if lock is not None:
             lock.forget_start()  # so that whoever waits does not count on it
@@ -1489,7 +1504,7 @@ def hand_over(program, report, lock=None):
             why = "This system cannot run the program of this app."
         else:
             why = "This system did not allow the app to start."
-        raise Failure("failed", why, f"{program}: {error.strerror}") from None
+        raise Failure("failed", why, f"{command[0]}: {error.strerror}") from None
 
 
 # ----------------------------------------------------------------------------
@@ -1523,20 +1538,22 @@ def prepare(nixpkgs, attribute, box):
     return found, examine(found, box)
 
 
-def start_again(app, box, report):
+def start_again(app, box, report, files):
     """Start an accepted app. Returns if its wrapper has to be built again."""
     try:
-        program = program_of(app, box)
+        commands = commands_of(app, box, files)
     except sandbox.Refused:
         return
-    hand_over(program, report)
+    hand_over(commands, report)
 
 
-def run(attribute, accept, report, began=None):
+def run(attribute, accept, report, began=None, files=()):
     """Start the app. Returns an exit status only if that did not happen.
 
-    `accept` is the store path that the user has agreed to, or True for any.
+    `accept` is the store path that the user has agreed to, or True for any. `files` are
+    absolute paths for the app to open.
     """
+    files = list(files)
     began = time.time_ns() if began is None else began
     box = sandbox_for(check(attribute))
     nixpkgs = find_nixpkgs()
@@ -1544,7 +1561,7 @@ def run(attribute, accept, report, began=None):
     if isinstance(accept, str) and before and before["outpath"] != accept:
         before = None  # the question was about another version
     if starts_at_once(nixpkgs, before, box):
-        start_again(before, box, report)
+        start_again(before, box, report, files)
     if box is not None:
         check_sandbox(box)
 
@@ -1563,7 +1580,7 @@ def run(attribute, accept, report, began=None):
                 percent=None,
                 text="Starting the version that is already here",
             )
-            start_again(before, box, report)
+            start_again(before, box, report, files)
         raise
 
     # An app that was accepted and is still here. The path is the same, also when
@@ -1579,7 +1596,8 @@ def run(attribute, accept, report, began=None):
 
     lock = Lock(attribute)
     lock.take(report)
-    if lock.started_since(began):
+    # The other start does not know the files
+    if not files and lock.started_since(began):
         started = accepted_app(attribute, box)
         if started and started["outpath"] == found["outpath"]:
             report("starting")
@@ -1601,7 +1619,7 @@ def run(attribute, accept, report, began=None):
         app["sandbox"] = box.key
         app["app_id"] = box.app_id
     try:
-        program = program_of(app, box)
+        commands = commands_of(app, box, files)
     except sandbox.Refused as refused:
         raise Failure(
             "sandbox",
@@ -1612,7 +1630,7 @@ def run(attribute, accept, report, began=None):
     write_json(state_directory("accepted", f"{attribute}.json"), app)
     if box is not None:
         write_json(os.path.join(accepted_directory(box), f"{attribute}.json"), app)
-    hand_over(program, report, lock)
+    hand_over(commands, report, lock)
     return EXIT_FAILED  # not reached
 
 
@@ -1632,6 +1650,13 @@ def main(argv=None):
     parser.add_argument(
         "--events", action="store_true", help="print one JSON object per event"
     )
+    parser.add_argument(
+        "--file",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help="open this file, can be given more than once",
+    )
     arguments = parser.parse_args(argv)
 
     catch_stop_signals()
@@ -1639,7 +1664,8 @@ def main(argv=None):
     try:
         try:
             accept = arguments.yes or arguments.accept
-            status = run(arguments.attribute, accept, report, began)
+            files = list(map(os.path.abspath, arguments.file))
+            status = run(arguments.attribute, accept, report, began, files)
         except OSError as error:
             code = "disk" if error.errno in (errno.ENOSPC, errno.EDQUOT) else "failed"
             message = (

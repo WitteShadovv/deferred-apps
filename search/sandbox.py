@@ -22,6 +22,8 @@ import os
 import re
 import stat
 
+import entries
+
 # The Home Manager module puts the path of flatnix's command here, and a directory with
 # Nix. On NixOS both are found at their fixed places.
 FLATNIX = ""
@@ -239,23 +241,18 @@ def has_only(directory, files):
     return True
 
 
-def sandboxed_program(wrapper, program, app_id):
-    """The path of the program in a wrapper of flatnix. Raises Refused.
+def inside(wrapper, path):
+    path = os.path.join(wrapper, path)
+    real = os.path.realpath(path)
+    if not real.startswith(wrapper + "/") or not os.path.isfile(real):
+        raise Refused(f"{path} is missing, or it is not a part of the wrapper")
+    return path
 
-    The rules are those of `flatnix run` and of ../lib/flatnix-check.py: the manifest
-    says "wrapped", a group that is not passed through has the program, and the program
-    lies in the wrapper itself.
-    """
 
-    def inside(path):
-        path = os.path.join(wrapper, path)
-        real = os.path.realpath(path)
-        if not real.startswith(wrapper + "/") or not os.path.isfile(real):
-            raise Refused(f"{path} is missing, or it is not a part of the wrapper")
-        return path
-
+def group_of(wrapper, program):
+    """What the manifest says about the sandbox of a program. Raises Refused."""
     try:
-        with open(inside(MANIFEST), encoding="utf-8") as file:
+        with open(inside(wrapper, MANIFEST), encoding="utf-8") as file:
             manifest = json.load(file)
     except (OSError, ValueError, RecursionError) as error:
         raise Refused(f"the manifest cannot be read: {error}") from None
@@ -265,15 +262,67 @@ def sandboxed_program(wrapper, program, app_id):
         group = next(g for g in manifest["groups"] if program in g["bins"])
         if group.get("passthrough") is not None:
             raise Refused(f"{program} is not sandboxed: {group['passthrough']}")
-        given = group["appId"]
-        right = given == app_id if app_id else given.startswith(RUN_ID)
+        if not isinstance(group["appId"], str):
+            raise TypeError("the ID is not a text")
     except StopIteration:
         raise Refused(f"no sandbox has the program {program}") from None
     except (AttributeError, LookupError, TypeError) as error:
         raise Refused(f"the manifest makes no sense: {error!r}") from None
-    if not right:
+    return group
+
+
+def sandboxed_program(wrapper, program, app_id):
+    """The path of the program in a wrapper of flatnix. Raises Refused.
+
+    The rules are those of `flatnix run` and of ../lib/flatnix-check.py: the manifest
+    says "wrapped", a group that is not passed through has the program, and the program
+    lies in the wrapper itself.
+    """
+    given = group_of(wrapper, program)["appId"]
+    if not (given == app_id if app_id else given.startswith(RUN_ID)):
         raise Refused(f"it is a sandbox for {given}")
-    return inside(os.path.join("bin", program))
+    return inside(wrapper, os.path.join("bin", program))
+
+
+def file_words(wrapper, program, references):
+    """How flatnix starts a program and lets it see the opened files, or None.
+
+    Only the desktop entries of flatnix do that. The rules are those of
+    ../lib/flatnix-check.py: it is the launcher of flatnix with the profile of this
+    sandbox. `references` are what the wrapper needs, so the launcher is one of them.
+    """
+    group = group_of(wrapper, program)
+    profile = os.path.join(wrapper, str(group.get("profile")))
+    names = group.get("desktopFiles")
+    found = []
+    for name, keys, words in entries.read(os.path.join(wrapper, "share/applications")):
+        launcher = words[0].removesuffix("/bin/flatnix-run")
+        if (
+            isinstance(names, list)
+            and name in names
+            and launcher != words[0]
+            and launcher in references
+            and words[1:3] == ["--profile", profile]
+            and "--" in words
+            and "--file-forwarding" in words[3 : words.index("--")]
+            and os.path.basename(started_program(words)) == program
+        ):
+            inside(wrapper, os.path.join("share/applications", name))
+            if not entries.takes_files(words):
+                # Without these marks the sandbox would not have the file
+                words = [*words, "@@", "%F", "@@"]
+            found.append((name, keys, words))
+    return entries.best(found)
+
+
+def started_program(words):
+    """The program after `--`, also behind `env NAME=value`"""
+    rest = words[words.index("--") + 1 :]
+    if rest and os.path.basename(rest[0]) == "env":
+        rest = rest[1:]
+        while rest and ("=" in rest[0] or rest[0].startswith("-")):
+            rest = rest[1:]
+    return rest[0] if rest else ""
 
 
 def wrapper_of(path, store_directory, program):

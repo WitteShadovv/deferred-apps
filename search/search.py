@@ -15,6 +15,8 @@ import unicodedata
 import sandbox
 
 INDEX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.json")
+# file-types.py writes it when the search is built
+TYPES = os.path.join(os.path.dirname(INDEX), "types.json")
 DEFAULT_LIMIT = 10
 MAX_LIMIT = 100
 MAX_QUERY = 200
@@ -64,6 +66,7 @@ STOPWORDS = frozenset(
 )
 
 _index = None
+_types = None
 
 
 def load_index():
@@ -73,6 +76,15 @@ def load_index():
         with open(INDEX, encoding="utf-8") as file:
             _index = json.load(file)["apps"]
     return _index
+
+
+def load_types():
+    """The apps that open a file: type -> attributes."""
+    global _types
+    if _types is None:
+        with open(TYPES, encoding="utf-8") as file:
+            _types = json.load(file)
+    return _types
 
 
 def fold(text):
@@ -246,6 +258,38 @@ def rank(words, index, ready=frozenset()):
             a,
         ),
     )
+
+
+def for_file(kinds, ready=frozenset()):
+    """The apps that open a file, best first.
+
+    `kinds` has the type of the file and then the more general ones, which only count if
+    no app has the first.
+    """
+    index, types = load_index(), load_types()
+    exact, general = kinds[:1], kinds[1:]
+    found = set()
+    for names in (exact, general):
+        found = {a for name in names for a in types.get(name, ()) if a in index}
+        if found:
+            break
+
+    def key(attribute):
+        entry = index[attribute]
+        categories = set(entry["categories"])
+        return (
+            attribute not in ready,
+            # Browsers open nearly everything, and rarely as people want it
+            "WebBrowser" in categories,
+            entry["unfree"],
+            # To look at a picture nobody needs an editor
+            not categories & {"Viewer", "Player", "Archiving"},
+            -entry.get("installs", 0),
+            fold(entry["name"]),
+            attribute,
+        )
+
+    return [result(attribute, ready) for attribute in sorted(found, key=key)]
 
 
 def icon(attribute):

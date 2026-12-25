@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Get Apps
+Comment=Find an app that opens this file
+Exec=@command@ open --file %F
+Icon=@icon@
+NoDisplay=true
+StartupNotify=true
+MimeType=@types@

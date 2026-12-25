@@ -17,6 +17,7 @@ import signal
 import subprocess
 import sys
 import time
+from urllib.parse import unquote
 
 import run
 from run import one_line
@@ -249,11 +250,13 @@ class Session:
     stays in `ending` until it is gone. This process does not end before that.
     """
 
-    def __init__(self, words=""):
+    def __init__(self, words="", files=(), kinds=()):
         self.gui = load_window()
         self.gui.check_display()
         self.loop = self.gui.Loop(self.failed)
-        self.window = self.gui.Window(self, words)
+        # What the picked app will open
+        self.files = list(files)
+        self.window = self.gui.Window(self, words, self.files, kinds)
         self.app = None  # the picked app
         self.card = None  # its page, a moment later
         self.lock = None
@@ -382,7 +385,8 @@ class Session:
     def begin(self, work=None):
         self.status = 130
         try:
-            self.work = work = work or Run(self.app["attribute"], *self.flags)
+            files = [flag for file in self.files for flag in ("--file", file)]
+            self.work = work = work or Run(self.app["attribute"], *self.flags, *files)
         except OSError as error:
             self.cannot_start(error)
             return
@@ -592,14 +596,17 @@ def report_no_window(error):
     return 1
 
 
-def pick(words, message=None):
-    """The window with the list, for desktops and moments without a search."""
+def pick(words, message=None, files=(), kinds=()):
+    """The window with the list, for desktops and moments without a search.
+
+    With files, it starts with the apps that open them.
+    """
     if not has_display():
         print_error(f"{NO_DISPLAY} search")
         return 1
     try:
         run.catch_stop_signals()
-        session = Session(one_line(words, search.MAX_QUERY))
+        session = Session(one_line(words, search.MAX_QUERY), files, kinds)
         session.window.show_search()
         if message:
             session.window.tell(message)
@@ -608,6 +615,40 @@ def pick(words, message=None):
         return 128 + cancelled.number
     except OSError as error:
         return report_no_window(error)
+
+
+def local_path(text):
+    """The path of a file. Some programs give file:///a%20b, also where a path belongs."""
+    for start in ("file:///", "file://localhost/"):
+        if text.startswith(start):
+            return "/" + os.fsdecode(
+                unquote(text[len(start) :], errors="surrogateescape")
+            )
+    return os.path.abspath(text)
+
+
+def open_files(texts):
+    """Find an app for files that no app on this computer opens."""
+    if not texts:
+        return pick("")
+    if not has_display():
+        print_error(f"{NO_DISPLAY} search")
+        return 1
+    files = [file for file in map(local_path, texts) if os.path.isfile(file)]
+    if not files:
+        print_error("The file was not found.", texts[0])
+        pick("", "The file was not found.")
+        return 1
+    try:
+        kinds = load_window().file_kinds(files)
+    except OSError as error:
+        return report_no_window(error)
+    # One app opens them all, so they have to be of the same kind
+    same = [file for file in files if kinds[file] == kinds[files[0]]]
+    message = None
+    if len(same) < len(files):
+        message = "The files are of different kinds. Only the first kind is opened."
+    return pick("", message, same, kinds[files[0]])
 
 
 def open_app(attribute):

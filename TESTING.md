@@ -83,6 +83,7 @@ nix build .#vmTests.first-launch -L
 | `plasma` | the same on a real KDE Plasma desktop, also a failed download and a popup that the user closes |
 | `search-gnome` | the [app search](search/README.md) in the overview of GNOME: results, the window with the question, a closed window during a download, a start without one, the list behind the icon |
 | `search-plasma` | the same in KRunner, with the results below installed apps |
+| `open-file-gnome`, `open-file-plasma` | [a file that no app opens](search/README.md#files-that-no-app-opens): the list, the download, the app with the file, and a file that an installed app keeps |
 
 ## Test helpers
 

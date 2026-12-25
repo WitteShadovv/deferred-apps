@@ -15,7 +15,8 @@
       "needs_module": null,
       "program": "1password",
       "icon_name": "1password",
-      "app_id": "com.onepassword.OnePassword"
+      "app_id": "com.onepassword.OnePassword",
+      "installs": 4200
     },
     "abiword": {
       "name": "AbiWord",
@@ -29,7 +30,8 @@
       "needs_module": null,
       "program": "abiword",
       "icon_name": "abiword",
-      "app_id": "com.abisource.AbiWord"
+      "app_id": "com.abisource.AbiWord",
+      "installs": 1800
     },
     "aegisub": {
       "name": "Aegisub",
@@ -43,7 +45,8 @@
       "needs_module": null,
       "program": "aegisub",
       "icon_name": "aegisub",
-      "app_id": "org.aegisub.Aegisub"
+      "app_id": "org.aegisub.Aegisub",
+      "installs": 720
     },
     "aisleriot": {
       "name": "AisleRiot",
@@ -57,7 +60,8 @@
       "needs_module": null,
       "program": "sol",
       "icon_name": "gnome-aisleriot",
-      "app_id": "org.gnome.Aisleriot"
+      "app_id": "org.gnome.Aisleriot",
+      "installs": 5000
     },
     "alacritty": {
       "name": "Alacritty",
@@ -71,7 +75,8 @@
       "needs_module": null,
       "program": "alacritty",
       "icon_name": "Alacritty",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "amberol": {
       "name": "Amberol",
@@ -85,7 +90,8 @@
       "needs_module": null,
       "program": "amberol",
       "icon_name": "io.bassi.Amberol",
-      "app_id": "io.bassi.Amberol"
+      "app_id": "io.bassi.Amberol",
+      "installs": 5200
     },
     "android-studio": {
       "name": "Android Studio",
@@ -99,7 +105,8 @@
       "needs_module": null,
       "program": "android-studio",
       "icon_name": "android-studio",
-      "app_id": "com.google.AndroidStudio"
+      "app_id": "com.google.AndroidStudio",
+      "installs": 10000
     },
     "anki": {
       "name": "Anki",
@@ -113,7 +120,8 @@
       "needs_module": null,
       "program": "anki",
       "icon_name": "anki",
-      "app_id": "net.ankiweb.Anki"
+      "app_id": "net.ankiweb.Anki",
+      "installs": 11000
     },
     "anydesk": {
       "name": "AnyDesk",
@@ -127,7 +135,8 @@
       "needs_module": null,
       "program": "anydesk",
       "icon_name": "anydesk",
-      "app_id": "com.anydesk.Anydesk"
+      "app_id": "com.anydesk.Anydesk",
+      "installs": 14000
     },
     "ardour": {
       "name": "Ardour",
@@ -141,7 +150,8 @@
       "needs_module": null,
       "program": "ardour9",
       "icon_name": "ardour",
-      "app_id": "org.ardour.Ardour"
+      "app_id": "org.ardour.Ardour",
+      "installs": 4900
     },
     "kdePackages.ark": {
       "name": "Ark",
@@ -155,7 +165,8 @@
       "needs_module": null,
       "program": "ark",
       "icon_name": "ark",
-      "app_id": "org.kde.ark"
+      "app_id": "org.kde.ark",
+      "installs": 5100
     },
     "audacity": {
       "name": "Audacity",
@@ -169,7 +180,8 @@
       "needs_module": null,
       "program": "audacity",
       "icon_name": "audacity",
-      "app_id": "org.audacityteam.Audacity"
+      "app_id": "org.audacityteam.Audacity",
+      "installs": 22000
     },
     "wesnoth": {
       "name": "Battle for Wesnoth",
@@ -183,7 +195,8 @@
       "needs_module": null,
       "program": "wesnoth",
       "icon_name": "wesnoth-icon",
-      "app_id": "org.wesnoth.Wesnoth"
+      "app_id": "org.wesnoth.Wesnoth",
+      "installs": 1700
     },
     "bitwarden-desktop": {
       "name": "Bitwarden",
@@ -197,7 +210,8 @@
       "needs_module": null,
       "program": "bitwarden",
       "icon_name": "bitwarden",
-      "app_id": "com.bitwarden.desktop"
+      "app_id": "com.bitwarden.desktop",
+      "installs": 47000
     },
     "bleachbit": {
       "name": "BleachBit",
@@ -211,7 +225,8 @@
       "needs_module": null,
       "program": "bleachbit",
       "icon_name": "bleachbit",
-      "app_id": "org.bleachbit.BleachBit"
+      "app_id": "org.bleachbit.BleachBit",
+      "installs": 6000
     },
     "blender": {
       "name": "Blender",
@@ -225,7 +240,8 @@
       "needs_module": null,
       "program": "blender",
       "icon_name": "blender",
-      "app_id": "org.blender.Blender"
+      "app_id": "org.blender.Blender",
+      "installs": 27000
     },
     "blueman": {
       "name": "Blueman",
@@ -239,7 +255,8 @@
       "needs_module": "services.blueman.enable",
       "program": "blueman-manager",
       "icon_name": "blueman",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "bottles": {
       "name": "Bottles",
@@ -253,7 +270,8 @@
       "needs_module": null,
       "program": "bottles",
       "icon_name": "com.usebottles.bottles",
-      "app_id": "com.usebottles.bottles"
+      "app_id": "com.usebottles.bottles",
+      "installs": 120000
     },
     "brave": {
       "name": "Brave",
@@ -267,7 +285,8 @@
       "needs_module": null,
       "program": "brave",
       "icon_name": "brave-browser",
-      "app_id": "com.brave.Browser"
+      "app_id": "com.brave.Browser",
+      "installs": 150000
     },
     "bruno": {
       "name": "Bruno",
@@ -281,7 +300,8 @@
       "needs_module": null,
       "program": "bruno",
       "icon_name": "application-default-icon",
-      "app_id": "com.usebruno.Bruno"
+      "app_id": "com.usebruno.Bruno",
+      "installs": 3800
     },
     "calibre": {
       "name": "calibre",
@@ -295,7 +315,8 @@
       "needs_module": null,
       "program": "calibre",
       "icon_name": "calibre-gui",
-      "app_id": "com.calibre_ebook.calibre"
+      "app_id": "com.calibre_ebook.calibre",
+      "installs": 11000
     },
     "celluloid": {
       "name": "Celluloid",
@@ -309,7 +330,8 @@
       "needs_module": null,
       "program": "celluloid",
       "icon_name": "io.github.celluloid_player.Celluloid",
-      "app_id": "io.github.celluloid_player.Celluloid"
+      "app_id": "io.github.celluloid_player.Celluloid",
+      "installs": 7400
     },
     "cheese": {
       "name": "Cheese",
@@ -323,7 +345,8 @@
       "needs_module": null,
       "program": "cheese",
       "icon_name": "org.gnome.Cheese",
-      "app_id": "org.gnome.Cheese"
+      "app_id": "org.gnome.Cheese",
+      "installs": 110
     },
     "chromium": {
       "name": "Chromium",
@@ -337,7 +360,8 @@
       "needs_module": null,
       "program": "chromium",
       "icon_name": "chromium",
-      "app_id": "org.chromium.Chromium"
+      "app_id": "org.chromium.Chromium",
+      "installs": 42000
     },
     "claws-mail": {
       "name": "Claws Mail",
@@ -351,7 +375,8 @@
       "needs_module": null,
       "program": "claws-mail",
       "icon_name": "claws-mail",
-      "app_id": "org.claws_mail.Claws-Mail"
+      "app_id": "org.claws_mail.Claws-Mail",
+      "installs": 460
     },
     "cozy": {
       "name": "Cozy",
@@ -365,7 +390,8 @@
       "needs_module": null,
       "program": "com.github.geigi.cozy",
       "icon_name": "com.github.geigi.cozy",
-      "app_id": "com.github.geigi.cozy"
+      "app_id": "com.github.geigi.cozy",
+      "installs": 1600
     },
     "cpu-x": {
       "name": "CPU-X",
@@ -379,7 +405,8 @@
       "needs_module": null,
       "program": "cpu-x",
       "icon_name": "io.github.thetumultuousunicornofdarkness.cpu-x",
-      "app_id": "io.github.thetumultuousunicornofdarkness.cpu-x"
+      "app_id": "io.github.thetumultuousunicornofdarkness.cpu-x",
+      "installs": 10000
     },
     "curtail": {
       "name": "Curtail",
@@ -393,7 +420,8 @@
       "needs_module": null,
       "program": "curtail",
       "icon_name": "com.github.huluti.Curtail",
-      "app_id": "com.github.huluti.Curtail"
+      "app_id": "com.github.huluti.Curtail",
+      "installs": 2000
     },
     "darktable": {
       "name": "Darktable",
@@ -407,7 +435,8 @@
       "needs_module": null,
       "program": "darktable",
       "icon_name": "darktable",
-      "app_id": "org.darktable.Darktable"
+      "app_id": "org.darktable.Darktable",
+      "installs": 7200
     },
     "davinci-resolve": {
       "name": "DaVinci Resolve",
@@ -421,7 +450,8 @@
       "needs_module": null,
       "program": "davinci-resolve",
       "icon_name": "davinci-resolve",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "sqlitebrowser": {
       "name": "DB Browser for SQLite",
@@ -435,7 +465,8 @@
       "needs_module": null,
       "program": "sqlitebrowser",
       "icon_name": "sqlitebrowser",
-      "app_id": "org.sqlitebrowser.sqlitebrowser"
+      "app_id": "org.sqlitebrowser.sqlitebrowser",
+      "installs": 2800
     },
     "dbeaver-bin": {
       "name": "DBeaver",
@@ -449,7 +480,8 @@
       "needs_module": null,
       "program": "dbeaver",
       "icon_name": "dbeaver",
-      "app_id": "io.dbeaver.DBeaverCommunity"
+      "app_id": "io.dbeaver.DBeaverCommunity",
+      "installs": 10000
     },
     "deluge": {
       "name": "Deluge",
@@ -463,7 +495,8 @@
       "needs_module": null,
       "program": "deluge",
       "icon_name": "deluge",
-      "app_id": "org.deluge_torrent.deluge"
+      "app_id": "org.deluge_torrent.deluge",
+      "installs": 2200
     },
     "dia": {
       "name": "Dia",
@@ -477,7 +510,8 @@
       "needs_module": null,
       "program": "dia",
       "icon_name": "dia",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "dialect": {
       "name": "Dialect",
@@ -491,7 +525,8 @@
       "needs_module": null,
       "program": "dialect",
       "icon_name": "app.drey.Dialect",
-      "app_id": "app.drey.Dialect"
+      "app_id": "app.drey.Dialect",
+      "installs": 2800
     },
     "digikam": {
       "name": "digiKam",
@@ -505,7 +540,8 @@
       "needs_module": null,
       "program": "digikam",
       "icon_name": "digikam",
-      "app_id": "org.kde.digikam"
+      "app_id": "org.kde.digikam",
+      "installs": 5300
     },
     "dino": {
       "name": "Dino",
@@ -519,7 +555,8 @@
       "needs_module": null,
       "program": "dino",
       "icon_name": "im.dino.Dino",
-      "app_id": "im.dino.Dino"
+      "app_id": "im.dino.Dino",
+      "installs": 750
     },
     "discord": {
       "name": "Discord",
@@ -533,7 +570,8 @@
       "needs_module": null,
       "program": "Discord",
       "icon_name": "discord",
-      "app_id": "com.discordapp.Discord"
+      "app_id": "com.discordapp.Discord",
+      "installs": 150000
     },
     "baobab": {
       "name": "Disk Usage Analyzer",
@@ -547,7 +585,8 @@
       "needs_module": null,
       "program": "baobab",
       "icon_name": "org.gnome.baobab",
-      "app_id": "org.gnome.baobab"
+      "app_id": "org.gnome.baobab",
+      "installs": 27000
     },
     "simple-scan": {
       "name": "Document Scanner",
@@ -561,7 +600,8 @@
       "needs_module": null,
       "program": "simple-scan",
       "icon_name": "org.gnome.SimpleScan",
-      "app_id": "org.gnome.SimpleScan"
+      "app_id": "org.gnome.SimpleScan",
+      "installs": 12000
     },
     "kdePackages.dolphin": {
       "name": "Dolphin",
@@ -575,7 +615,8 @@
       "needs_module": null,
       "program": "dolphin",
       "icon_name": "org.kde.dolphin",
-      "app_id": "org.kde.dolphin"
+      "app_id": "org.kde.dolphin",
+      "installs": 13000
     },
     "dolphin-emu": {
       "name": "Dolphin Emulator",
@@ -589,7 +630,8 @@
       "needs_module": null,
       "program": "dolphin-emu",
       "icon_name": "dolphin-emu",
-      "app_id": "org.DolphinEmu.dolphin-emu"
+      "app_id": "org.DolphinEmu.dolphin-emu",
+      "installs": 45000
     },
     "drawio": {
       "name": "draw.io",
@@ -603,7 +645,8 @@
       "needs_module": null,
       "program": "drawio",
       "icon_name": "drawio",
-      "app_id": "com.jgraph.drawio.desktop"
+      "app_id": "com.jgraph.drawio.desktop",
+      "installs": 6900
     },
     "drawing": {
       "name": "Drawing",
@@ -617,7 +660,8 @@
       "needs_module": null,
       "program": "drawing",
       "icon_name": "com.github.maoschanz.drawing",
-      "app_id": "com.github.maoschanz.drawing"
+      "app_id": "com.github.maoschanz.drawing",
+      "installs": 5700
     },
     "dropbox": {
       "name": "Dropbox",
@@ -631,7 +675,8 @@
       "needs_module": null,
       "program": "dropbox",
       "icon_name": "dropbox",
-      "app_id": "com.dropbox.Client"
+      "app_id": "com.dropbox.Client",
+      "installs": 3700
     },
     "deja-dup": {
       "name": "Déjà Dup",
@@ -645,7 +690,8 @@
       "needs_module": null,
       "program": "deja-dup",
       "icon_name": "org.gnome.DejaDup",
-      "app_id": "org.gnome.DejaDup"
+      "app_id": "org.gnome.DejaDup",
+      "installs": 10000
     },
     "easyeffects": {
       "name": "Easy Effects",
@@ -659,7 +705,8 @@
       "needs_module": null,
       "program": "easyeffects",
       "icon_name": "com.github.wwmm.easyeffects",
-      "app_id": "com.github.wwmm.easyeffects"
+      "app_id": "com.github.wwmm.easyeffects",
+      "installs": 27000
     },
     "element-desktop": {
       "name": "Element",
@@ -673,7 +720,8 @@
       "needs_module": null,
       "program": "element-desktop",
       "icon_name": "element",
-      "app_id": "im.riot.Riot"
+      "app_id": "im.riot.Riot",
+      "installs": 6900
     },
     "kdePackages.elisa": {
       "name": "Elisa",
@@ -687,7 +735,8 @@
       "needs_module": null,
       "program": "elisa",
       "icon_name": "elisa",
-      "app_id": "org.kde.elisa"
+      "app_id": "org.kde.elisa",
+      "installs": 3800
     },
     "emacs": {
       "name": "Emacs",
@@ -701,7 +750,8 @@
       "needs_module": null,
       "program": "emacs",
       "icon_name": "emacs",
-      "app_id": "org.gnu.emacs"
+      "app_id": "org.gnu.emacs",
+      "installs": 930
     },
     "errands": {
       "name": "Errands",
@@ -715,7 +765,8 @@
       "needs_module": null,
       "program": "errands",
       "icon_name": "gnome-todo",
-      "app_id": "io.github.mrvladus.List"
+      "app_id": "io.github.mrvladus.List",
+      "installs": 1800
     },
     "evince": {
       "name": "Evince",
@@ -729,7 +780,8 @@
       "needs_module": null,
       "program": "evince",
       "icon_name": "org.gnome.Evince",
-      "app_id": "org.gnome.Evince"
+      "app_id": "org.gnome.Evince",
+      "installs": 2500
     },
     "evolution": {
       "name": "Evolution",
@@ -743,7 +795,8 @@
       "needs_module": null,
       "program": "evolution",
       "icon_name": "evolution",
-      "app_id": "org.gnome.Evolution"
+      "app_id": "org.gnome.Evolution",
+      "installs": 5300
     },
     "eyedropper": {
       "name": "Eyedropper",
@@ -757,7 +810,8 @@
       "needs_module": null,
       "program": "eyedropper",
       "icon_name": "com.github.finefindus.eyedropper",
-      "app_id": "com.github.finefindus.eyedropper"
+      "app_id": "com.github.finefindus.eyedropper",
+      "installs": 2900
     },
     "mediawriter": {
       "name": "Fedora Media Writer",
@@ -771,7 +825,8 @@
       "needs_module": null,
       "program": "mediawriter",
       "icon_name": "org.fedoraproject.MediaWriter",
-      "app_id": "org.fedoraproject.MediaWriter"
+      "app_id": "org.fedoraproject.MediaWriter",
+      "installs": 33000
     },
     "file-roller": {
       "name": "File Roller",
@@ -785,7 +840,8 @@
       "needs_module": null,
       "program": "file-roller",
       "icon_name": "org.gnome.FileRoller",
-      "app_id": "org.gnome.FileRoller"
+      "app_id": "org.gnome.FileRoller",
+      "installs": 9000
     },
     "kdePackages.filelight": {
       "name": "Filelight",
@@ -799,7 +855,8 @@
       "needs_module": null,
       "program": "filelight",
       "icon_name": "filelight",
-      "app_id": "org.kde.filelight"
+      "app_id": "org.kde.filelight",
+      "installs": 7900
     },
     "filezilla": {
       "name": "FileZilla",
@@ -813,7 +870,8 @@
       "needs_module": null,
       "program": "filezilla",
       "icon_name": "filezilla",
-      "app_id": "org.filezillaproject.Filezilla"
+      "app_id": "org.filezillaproject.Filezilla",
+      "installs": 10000
     },
     "firefox": {
       "name": "Firefox",
@@ -827,7 +885,8 @@
       "needs_module": null,
       "program": "firefox",
       "icon_name": "firefox",
-      "app_id": "org.mozilla.firefox"
+      "app_id": "org.mozilla.firefox",
+      "installs": 220000
     },
     "flameshot": {
       "name": "Flameshot",
@@ -841,7 +900,8 @@
       "needs_module": null,
       "program": "flameshot",
       "icon_name": "flameshot",
-      "app_id": "org.flameshot.Flameshot"
+      "app_id": "org.flameshot.Flameshot",
+      "installs": 11000
     },
     "foliate": {
       "name": "Foliate",
@@ -855,7 +915,8 @@
       "needs_module": null,
       "program": "foliate",
       "icon_name": "com.github.johnfactotum.Foliate",
-      "app_id": "com.github.johnfactotum.Foliate"
+      "app_id": "com.github.johnfactotum.Foliate",
+      "installs": 14000
     },
     "font-manager": {
       "name": "Font Manager",
@@ -869,7 +930,8 @@
       "needs_module": null,
       "program": "font-manager",
       "icon_name": "org.gnome.FontManager",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "fractal": {
       "name": "Fractal",
@@ -883,7 +945,8 @@
       "needs_module": null,
       "program": "fractal",
       "icon_name": "org.gnome.Fractal",
-      "app_id": "org.gnome.Fractal"
+      "app_id": "org.gnome.Fractal",
+      "installs": 1200
     },
     "fragments": {
       "name": "Fragments",
@@ -897,7 +960,8 @@
       "needs_module": null,
       "program": "fragments",
       "icon_name": "de.haeckerfelix.Fragments",
-      "app_id": "de.haeckerfelix.Fragments"
+      "app_id": "de.haeckerfelix.Fragments",
+      "installs": 4200
     },
     "freecad": {
       "name": "FreeCAD",
@@ -911,7 +975,8 @@
       "needs_module": null,
       "program": "freecad",
       "icon_name": "org.freecad.FreeCAD",
-      "app_id": "org.freecad.FreeCAD"
+      "app_id": "org.freecad.FreeCAD",
+      "installs": 30000
     },
     "freeplane": {
       "name": "Freeplane",
@@ -925,7 +990,8 @@
       "needs_module": null,
       "program": "freeplane",
       "icon_name": "freeplane",
-      "app_id": "org.freeplane.App"
+      "app_id": "org.freeplane.App",
+      "installs": 1200
     },
     "freetube": {
       "name": "FreeTube",
@@ -939,7 +1005,8 @@
       "needs_module": null,
       "program": "freetube",
       "icon_name": "freetube",
-      "app_id": "io.freetubeapp.FreeTube"
+      "app_id": "io.freetubeapp.FreeTube",
+      "installs": 37000
     },
     "fsearch": {
       "name": "FSearch",
@@ -953,7 +1020,8 @@
       "needs_module": null,
       "program": "fsearch",
       "icon_name": "preferences-system-search",
-      "app_id": "io.github.cboxdoerfer.FSearch"
+      "app_id": "io.github.cboxdoerfer.FSearch",
+      "installs": 2900
     },
     "gcompris": {
       "name": "GCompris",
@@ -967,7 +1035,8 @@
       "needs_module": null,
       "program": "gcompris-qt",
       "icon_name": "gcompris-qt",
-      "app_id": "org.kde.gcompris"
+      "app_id": "org.kde.gcompris",
+      "installs": 5700
     },
     "geany": {
       "name": "Geany",
@@ -981,7 +1050,8 @@
       "needs_module": null,
       "program": "geany",
       "icon_name": "geany",
-      "app_id": "org.geany.Geany"
+      "app_id": "org.geany.Geany",
+      "installs": 1400
     },
     "geary": {
       "name": "Geary",
@@ -995,7 +1065,8 @@
       "needs_module": null,
       "program": "geary",
       "icon_name": "geary",
-      "app_id": "org.gnome.Geary"
+      "app_id": "org.gnome.Geary",
+      "installs": 2100
     },
     "geogebra6": {
       "name": "GeoGebra",
@@ -1009,7 +1080,8 @@
       "needs_module": null,
       "program": "geogebra",
       "icon_name": "geogebra",
-      "app_id": "org.geogebra.GeoGebra"
+      "app_id": "org.geogebra.GeoGebra",
+      "installs": 5900
     },
     "gimp": {
       "name": "GIMP",
@@ -1023,7 +1095,8 @@
       "needs_module": null,
       "program": "gimp",
       "icon_name": "gimp",
-      "app_id": "org.gimp.GIMP"
+      "app_id": "org.gimp.GIMP",
+      "installs": 55000
     },
     "gitg": {
       "name": "gitg",
@@ -1037,7 +1110,8 @@
       "needs_module": null,
       "program": "gitg",
       "icon_name": "gitg",
-      "app_id": "org.gnome.gitg"
+      "app_id": "org.gnome.gitg",
+      "installs": 800
     },
     "github-desktop": {
       "name": "GitHub Desktop",
@@ -1051,7 +1125,8 @@
       "needs_module": null,
       "program": "github-desktop",
       "icon_name": "github-desktop",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "gnome-boxes": {
       "name": "GNOME Boxes",
@@ -1065,7 +1140,8 @@
       "needs_module": null,
       "program": "gnome-boxes",
       "icon_name": "org.gnome.Boxes",
-      "app_id": "org.gnome.Boxes"
+      "app_id": "org.gnome.Boxes",
+      "installs": 16000
     },
     "gnome-calculator": {
       "name": "GNOME Calculator",
@@ -1079,7 +1155,8 @@
       "needs_module": null,
       "program": "gnome-calculator",
       "icon_name": "org.gnome.Calculator",
-      "app_id": "org.gnome.Calculator"
+      "app_id": "org.gnome.Calculator",
+      "installs": 23000
     },
     "gnome-calendar": {
       "name": "GNOME Calendar",
@@ -1093,7 +1170,8 @@
       "needs_module": null,
       "program": "gnome-calendar",
       "icon_name": "org.gnome.Calendar",
-      "app_id": "org.gnome.Calendar"
+      "app_id": "org.gnome.Calendar",
+      "installs": 13000
     },
     "snapshot": {
       "name": "GNOME Camera",
@@ -1107,7 +1185,8 @@
       "needs_module": null,
       "program": "snapshot",
       "icon_name": "org.gnome.Snapshot",
-      "app_id": "org.gnome.Snapshot"
+      "app_id": "org.gnome.Snapshot",
+      "installs": 23000
     },
     "gnome-characters": {
       "name": "GNOME Characters",
@@ -1121,7 +1200,8 @@
       "needs_module": null,
       "program": "gnome-characters",
       "icon_name": "org.gnome.Characters",
-      "app_id": "org.gnome.Characters"
+      "app_id": "org.gnome.Characters",
+      "installs": 11000
     },
     "gnome-chess": {
       "name": "GNOME Chess",
@@ -1135,7 +1215,8 @@
       "needs_module": null,
       "program": "gnome-chess",
       "icon_name": "org.gnome.Chess",
-      "app_id": "org.gnome.Chess"
+      "app_id": "org.gnome.Chess",
+      "installs": 4000
     },
     "gnome-clocks": {
       "name": "GNOME Clocks",
@@ -1149,7 +1230,8 @@
       "needs_module": null,
       "program": "gnome-clocks",
       "icon_name": "org.gnome.clocks",
-      "app_id": "org.gnome.clocks"
+      "app_id": "org.gnome.clocks",
+      "installs": 15000
     },
     "gnome-connections": {
       "name": "GNOME Connections",
@@ -1163,7 +1245,8 @@
       "needs_module": null,
       "program": "gnome-connections",
       "icon_name": "org.gnome.Connections",
-      "app_id": "org.gnome.Connections"
+      "app_id": "org.gnome.Connections",
+      "installs": 8700
     },
     "gnome-contacts": {
       "name": "GNOME Contacts",
@@ -1177,7 +1260,8 @@
       "needs_module": null,
       "program": "gnome-contacts",
       "icon_name": "org.gnome.Contacts",
-      "app_id": "org.gnome.Contacts"
+      "app_id": "org.gnome.Contacts",
+      "installs": 9700
     },
     "gnome-disk-utility": {
       "name": "GNOME Disks",
@@ -1191,7 +1275,8 @@
       "needs_module": null,
       "program": "gnome-disks",
       "icon_name": "org.gnome.DiskUtility",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "nautilus": {
       "name": "GNOME Files",
@@ -1205,7 +1290,8 @@
       "needs_module": null,
       "program": "nautilus",
       "icon_name": "org.gnome.Nautilus",
-      "app_id": "org.gnome.Nautilus"
+      "app_id": "org.gnome.Nautilus",
+      "installs": 250
     },
     "gnome-maps": {
       "name": "GNOME Maps",
@@ -1219,7 +1305,8 @@
       "needs_module": null,
       "program": "gnome-maps",
       "icon_name": "org.gnome.Maps",
-      "app_id": "org.gnome.Maps"
+      "app_id": "org.gnome.Maps",
+      "installs": 14000
     },
     "gnome-mines": {
       "name": "GNOME Mines",
@@ -1233,7 +1320,8 @@
       "needs_module": null,
       "program": "gnome-mines",
       "icon_name": "org.gnome.Mines",
-      "app_id": "org.gnome.Mines"
+      "app_id": "org.gnome.Mines",
+      "installs": 1900
     },
     "gnome-screenshot": {
       "name": "GNOME Screenshot",
@@ -1247,7 +1335,8 @@
       "needs_module": null,
       "program": "gnome-screenshot",
       "icon_name": "org.gnome.Screenshot",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "gnome-sudoku": {
       "name": "GNOME Sudoku",
@@ -1261,7 +1350,8 @@
       "needs_module": null,
       "program": "gnome-sudoku",
       "icon_name": "org.gnome.Sudoku",
-      "app_id": "org.gnome.Sudoku"
+      "app_id": "org.gnome.Sudoku",
+      "installs": 2200
     },
     "gnome-system-monitor": {
       "name": "GNOME System Monitor",
@@ -1275,7 +1365,8 @@
       "needs_module": null,
       "program": "gnome-system-monitor",
       "icon_name": "org.gnome.SystemMonitor",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "gnome-text-editor": {
       "name": "GNOME Text Editor",
@@ -1289,7 +1380,8 @@
       "needs_module": null,
       "program": "gnome-text-editor",
       "icon_name": "org.gnome.TextEditor",
-      "app_id": "org.gnome.TextEditor"
+      "app_id": "org.gnome.TextEditor",
+      "installs": 16000
     },
     "gnome-weather": {
       "name": "GNOME Weather",
@@ -1303,7 +1395,8 @@
       "needs_module": null,
       "program": "gnome-weather",
       "icon_name": "org.gnome.Weather",
-      "app_id": "org.gnome.Weather"
+      "app_id": "org.gnome.Weather",
+      "installs": 15000
     },
     "epiphany": {
       "name": "GNOME Web",
@@ -1317,7 +1410,8 @@
       "needs_module": null,
       "program": "epiphany",
       "icon_name": "org.gnome.Epiphany",
-      "app_id": "org.gnome.Epiphany"
+      "app_id": "org.gnome.Epiphany",
+      "installs": 4500
     },
     "gnucash": {
       "name": "GnuCash",
@@ -1331,7 +1425,8 @@
       "needs_module": null,
       "program": "gnucash",
       "icon_name": "gnucash",
-      "app_id": "org.gnucash.GnuCash"
+      "app_id": "org.gnucash.GnuCash",
+      "installs": 1900
     },
     "gnumeric": {
       "name": "Gnumeric",
@@ -1345,7 +1440,8 @@
       "needs_module": null,
       "program": "gnumeric",
       "icon_name": "gnumeric",
-      "app_id": "org.gnumeric.Gnumeric"
+      "app_id": "org.gnumeric.Gnumeric",
+      "installs": 950
     },
     "godot": {
       "name": "Godot",
@@ -1359,7 +1455,8 @@
       "needs_module": null,
       "program": "godot",
       "icon_name": "godot",
-      "app_id": "org.godotengine.Godot"
+      "app_id": "org.godotengine.Godot",
+      "installs": 9200
     },
     "goldendict-ng": {
       "name": "GoldenDict-ng",
@@ -1373,7 +1470,8 @@
       "needs_module": null,
       "program": "goldendict",
       "icon_name": "goldendict",
-      "app_id": "io.github.xiaoyifang.goldendict_ng"
+      "app_id": "io.github.xiaoyifang.goldendict_ng",
+      "installs": 1300
     },
     "google-chrome": {
       "name": "Google Chrome",
@@ -1387,7 +1485,8 @@
       "needs_module": null,
       "program": "google-chrome-stable",
       "icon_name": "google-chrome",
-      "app_id": "com.google.Chrome"
+      "app_id": "com.google.Chrome",
+      "installs": 170000
     },
     "gparted": {
       "name": "GParted",
@@ -1401,7 +1500,8 @@
       "needs_module": null,
       "program": "gparted",
       "icon_name": "gparted",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "gpodder": {
       "name": "gPodder",
@@ -1415,7 +1515,8 @@
       "needs_module": null,
       "program": "gpodder",
       "icon_name": "gpodder",
-      "app_id": "org.gpodder.gpodder"
+      "app_id": "org.gpodder.gpodder",
+      "installs": 470
     },
     "gpu-screen-recorder-gtk": {
       "name": "GPU Screen Recorder",
@@ -1429,7 +1530,8 @@
       "needs_module": "programs.gpu-screen-recorder.enable",
       "program": "gpu-screen-recorder-gtk",
       "icon_name": "com.dec05eba.gpu_screen_recorder",
-      "app_id": "com.dec05eba.gpu_screen_recorder"
+      "app_id": "com.dec05eba.gpu_screen_recorder",
+      "installs": 17000
     },
     "gradia": {
       "name": "Gradia",
@@ -1443,7 +1545,8 @@
       "needs_module": null,
       "program": "gradia",
       "icon_name": "applets-screenshooter",
-      "app_id": "be.alexandervanhee.gradia"
+      "app_id": "be.alexandervanhee.gradia",
+      "installs": 12000
     },
     "gramps": {
       "name": "Gramps",
@@ -1457,7 +1560,8 @@
       "needs_module": null,
       "program": "gramps",
       "icon_name": "gramps",
-      "app_id": "org.gramps_project.Gramps"
+      "app_id": "org.gramps_project.Gramps",
+      "installs": 1400
     },
     "gthumb": {
       "name": "gThumb",
@@ -1471,7 +1575,8 @@
       "needs_module": null,
       "program": "gthumb",
       "icon_name": "org.gnome.gThumb",
-      "app_id": "org.gnome.gThumb"
+      "app_id": "org.gnome.gThumb",
+      "installs": 2500
     },
     "kdePackages.gwenview": {
       "name": "Gwenview",
@@ -1485,7 +1590,8 @@
       "needs_module": null,
       "program": "gwenview",
       "icon_name": "gwenview",
-      "app_id": "org.kde.gwenview"
+      "app_id": "org.kde.gwenview",
+      "installs": 8200
     },
     "handbrake": {
       "name": "HandBrake",
@@ -1499,7 +1605,8 @@
       "needs_module": null,
       "program": "ghb",
       "icon_name": "fr.handbrake.ghb",
-      "app_id": "fr.handbrake.ghb"
+      "app_id": "fr.handbrake.ghb",
+      "installs": 24000
     },
     "hardinfo2": {
       "name": "HardInfo2",
@@ -1513,7 +1620,8 @@
       "needs_module": null,
       "program": "hardinfo2",
       "icon_name": "hardinfo2",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "haruna": {
       "name": "Haruna",
@@ -1527,7 +1635,8 @@
       "needs_module": null,
       "program": "haruna",
       "icon_name": "haruna",
-      "app_id": "org.kde.haruna"
+      "app_id": "org.kde.haruna",
+      "installs": 11000
     },
     "heroic": {
       "name": "Heroic Games Launcher",
@@ -1541,7 +1650,8 @@
       "needs_module": null,
       "program": "heroic",
       "icon_name": "heroic",
-      "app_id": "com.heroicgameslauncher.hgl"
+      "app_id": "com.heroicgameslauncher.hgl",
+      "installs": 93000
     },
     "homebank": {
       "name": "HomeBank",
@@ -1555,7 +1665,8 @@
       "needs_module": null,
       "program": "homebank",
       "icon_name": "homebank",
-      "app_id": "fr.free.Homebank"
+      "app_id": "fr.free.Homebank",
+      "installs": 2900
     },
     "impression": {
       "name": "Impression",
@@ -1569,7 +1680,8 @@
       "needs_module": null,
       "program": "impression",
       "icon_name": "usb-creator-gtk",
-      "app_id": "io.gitlab.adhami3310.Impression"
+      "app_id": "io.gitlab.adhami3310.Impression",
+      "installs": 21000
     },
     "inkscape": {
       "name": "Inkscape",
@@ -1583,7 +1695,8 @@
       "needs_module": null,
       "program": "inkscape",
       "icon_name": "org.inkscape.Inkscape",
-      "app_id": "org.inkscape.Inkscape"
+      "app_id": "org.inkscape.Inkscape",
+      "installs": 21000
     },
     "insomnia": {
       "name": "Insomnia",
@@ -1597,7 +1710,8 @@
       "needs_module": null,
       "program": "insomnia",
       "icon_name": "insomnia",
-      "app_id": "rest.insomnia.Insomnia"
+      "app_id": "rest.insomnia.Insomnia",
+      "installs": 1400
     },
     "jellyfin-desktop": {
       "name": "Jellyfin",
@@ -1611,7 +1725,8 @@
       "needs_module": null,
       "program": "jellyfin-desktop",
       "icon_name": "jellyfin",
-      "app_id": "org.jellyfin.JellyfinDesktop"
+      "app_id": "org.jellyfin.JellyfinDesktop",
+      "installs": 23000
     },
     "joplin-desktop": {
       "name": "Joplin",
@@ -1625,7 +1740,8 @@
       "needs_module": null,
       "program": "joplin-desktop",
       "icon_name": "joplin",
-      "app_id": "net.cozic.joplin_desktop"
+      "app_id": "net.cozic.joplin_desktop",
+      "installs": 7500
     },
     "karere": {
       "name": "Karere",
@@ -1639,7 +1755,8 @@
       "needs_module": null,
       "program": "karere",
       "icon_name": "whatsapp",
-      "app_id": "io.github.tobagin.karere"
+      "app_id": "io.github.tobagin.karere",
+      "installs": 5700
     },
     "kdePackages.kate": {
       "name": "Kate",
@@ -1653,7 +1770,8 @@
       "needs_module": null,
       "program": "kate",
       "icon_name": "kate",
-      "app_id": "org.kde.kate"
+      "app_id": "org.kde.kate",
+      "installs": 7600
     },
     "kdePackages.kcalc": {
       "name": "KCalc",
@@ -1667,7 +1785,8 @@
       "needs_module": null,
       "program": "kcalc",
       "icon_name": "kcalc",
-      "app_id": "org.kde.kcalc"
+      "app_id": "org.kde.kcalc",
+      "installs": 6800
     },
     "kdePackages.kdeconnect-kde": {
       "name": "KDE Connect",
@@ -1681,7 +1800,8 @@
       "needs_module": "programs.kdeconnect.enable",
       "program": "kdeconnect-app",
       "icon_name": "kdeconnect",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "kdePackages.partitionmanager": {
       "name": "KDE Partition Manager",
@@ -1695,7 +1815,8 @@
       "needs_module": "programs.partition-manager.enable",
       "program": "partitionmanager",
       "icon_name": "partitionmanager",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "kdePackages.kdenlive": {
       "name": "Kdenlive",
@@ -1709,7 +1830,8 @@
       "needs_module": null,
       "program": "kdenlive",
       "icon_name": "kdenlive",
-      "app_id": "org.kde.kdenlive"
+      "app_id": "org.kde.kdenlive",
+      "installs": 36000
     },
     "keepassxc": {
       "name": "KeePassXC",
@@ -1723,7 +1845,8 @@
       "needs_module": null,
       "program": "keepassxc",
       "icon_name": "keepassxc",
-      "app_id": "org.keepassxc.KeePassXC"
+      "app_id": "org.keepassxc.KeePassXC",
+      "installs": 28000
     },
     "kicad-small": {
       "name": "KiCad",
@@ -1737,7 +1860,8 @@
       "needs_module": null,
       "program": "kicad",
       "icon_name": "kicad",
-      "app_id": "org.kicad.KiCad"
+      "app_id": "org.kicad.KiCad",
+      "installs": 79000
     },
     "kid3": {
       "name": "Kid3",
@@ -1751,7 +1875,8 @@
       "needs_module": null,
       "program": "kid3",
       "icon_name": "kid3",
-      "app_id": "org.kde.kid3"
+      "app_id": "org.kde.kid3",
+      "installs": 2600
     },
     "kitty": {
       "name": "kitty",
@@ -1765,7 +1890,8 @@
       "needs_module": null,
       "program": "kitty",
       "icon_name": "kitty",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "klavaro": {
       "name": "Klavaro",
@@ -1779,7 +1905,8 @@
       "needs_module": null,
       "program": "klavaro",
       "icon_name": "klavaro",
-      "app_id": "net.sourceforge.Klavaro"
+      "app_id": "net.sourceforge.Klavaro",
+      "installs": 730
     },
     "kdePackages.kleopatra": {
       "name": "Kleopatra",
@@ -1793,7 +1920,8 @@
       "needs_module": null,
       "program": "kleopatra",
       "icon_name": "kleopatra",
-      "app_id": "org.kde.kleopatra"
+      "app_id": "org.kde.kleopatra",
+      "installs": 1600
     },
     "kdePackages.kmail": {
       "name": "KMail",
@@ -1807,7 +1935,8 @@
       "needs_module": null,
       "program": "kmail",
       "icon_name": "kmail",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "kmymoney": {
       "name": "KMyMoney",
@@ -1821,7 +1950,8 @@
       "needs_module": null,
       "program": "kmymoney",
       "icon_name": "kmymoney",
-      "app_id": "org.kde.kmymoney"
+      "app_id": "org.kde.kmymoney",
+      "installs": 1300
     },
     "kodi": {
       "name": "Kodi",
@@ -1835,7 +1965,8 @@
       "needs_module": null,
       "program": "kodi",
       "icon_name": "kodi",
-      "app_id": "tv.kodi.Kodi"
+      "app_id": "tv.kodi.Kodi",
+      "installs": 17000
     },
     "kdePackages.kolourpaint": {
       "name": "KolourPaint",
@@ -1849,7 +1980,8 @@
       "needs_module": null,
       "program": "kolourpaint",
       "icon_name": "kolourpaint",
-      "app_id": "org.kde.kolourpaint"
+      "app_id": "org.kde.kolourpaint",
+      "installs": 6400
     },
     "komikku": {
       "name": "Komikku",
@@ -1863,7 +1995,8 @@
       "needs_module": null,
       "program": "komikku",
       "icon_name": "info.febvre.Komikku",
-      "app_id": "info.febvre.Komikku"
+      "app_id": "info.febvre.Komikku",
+      "installs": 3800
     },
     "kooha": {
       "name": "Kooha",
@@ -1877,7 +2010,8 @@
       "needs_module": null,
       "program": "kooha",
       "icon_name": "io.github.seadve.Kooha",
-      "app_id": "io.github.seadve.Kooha"
+      "app_id": "io.github.seadve.Kooha",
+      "installs": 7900
     },
     "kdePackages.korganizer": {
       "name": "KOrganizer",
@@ -1891,7 +2025,8 @@
       "needs_module": null,
       "program": "korganizer",
       "icon_name": "korganizer",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "krita": {
       "name": "Krita",
@@ -1905,7 +2040,8 @@
       "needs_module": null,
       "program": "krita",
       "icon_name": "krita",
-      "app_id": "org.kde.krita"
+      "app_id": "org.kde.krita",
+      "installs": 31000
     },
     "ksnip": {
       "name": "ksnip",
@@ -1919,7 +2055,8 @@
       "needs_module": null,
       "program": "ksnip",
       "icon_name": "ksnip",
-      "app_id": "org.ksnip.ksnip"
+      "app_id": "org.ksnip.ksnip",
+      "installs": 1500
     },
     "leocad": {
       "name": "LeoCAD",
@@ -1933,7 +2070,8 @@
       "needs_module": null,
       "program": "leocad",
       "icon_name": "leocad",
-      "app_id": "org.leocad.LeoCAD"
+      "app_id": "org.leocad.LeoCAD",
+      "installs": 1400
     },
     "librecad": {
       "name": "LibreCAD",
@@ -1947,7 +2085,8 @@
       "needs_module": null,
       "program": "librecad",
       "icon_name": "librecad",
-      "app_id": "org.librecad.librecad"
+      "app_id": "org.librecad.librecad",
+      "installs": 3100
     },
     "libreoffice": {
       "name": "LibreOffice",
@@ -1961,7 +2100,8 @@
       "needs_module": null,
       "program": "libreoffice",
       "icon_name": "libreoffice-startcenter",
-      "app_id": "org.libreoffice.LibreOffice"
+      "app_id": "org.libreoffice.LibreOffice",
+      "installs": 58000
     },
     "librewolf": {
       "name": "LibreWolf",
@@ -1975,7 +2115,8 @@
       "needs_module": null,
       "program": "librewolf",
       "icon_name": "librewolf",
-      "app_id": "io.gitlab.librewolf-community"
+      "app_id": "io.gitlab.librewolf-community",
+      "installs": 48000
     },
     "liferea": {
       "name": "Liferea",
@@ -1989,7 +2130,8 @@
       "needs_module": null,
       "program": "liferea",
       "icon_name": "liferea",
-      "app_id": "net.sourceforge.liferea"
+      "app_id": "net.sourceforge.liferea",
+      "installs": 340
     },
     "lmms": {
       "name": "LMMS",
@@ -2003,7 +2145,8 @@
       "needs_module": null,
       "program": "lmms",
       "icon_name": "lmms",
-      "app_id": "io.lmms.LMMS"
+      "app_id": "io.lmms.LMMS",
+      "installs": 3400
     },
     "localsend": {
       "name": "LocalSend",
@@ -2017,7 +2160,8 @@
       "needs_module": null,
       "program": "localsend_app",
       "icon_name": "localsend",
-      "app_id": "org.localsend.localsend_app"
+      "app_id": "org.localsend.localsend_app",
+      "installs": 75000
     },
     "logseq": {
       "name": "Logseq",
@@ -2031,7 +2175,8 @@
       "needs_module": null,
       "program": "logseq-og",
       "icon_name": "logseq",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "lollypop": {
       "name": "Lollypop",
@@ -2045,7 +2190,8 @@
       "needs_module": null,
       "program": "lollypop",
       "icon_name": "org.gnome.Lollypop",
-      "app_id": "org.gnome.Lollypop"
+      "app_id": "org.gnome.Lollypop",
+      "installs": 1600
     },
     "losslesscut-bin": {
       "name": "LosslessCut",
@@ -2059,7 +2205,8 @@
       "needs_module": null,
       "program": "losslesscut",
       "icon_name": "losslesscut",
-      "app_id": "no.mifi.losslesscut"
+      "app_id": "no.mifi.losslesscut",
+      "installs": 7200
     },
     "loupe": {
       "name": "Loupe",
@@ -2073,7 +2220,8 @@
       "needs_module": null,
       "program": "loupe",
       "icon_name": "org.gnome.Loupe",
-      "app_id": "org.gnome.Loupe"
+      "app_id": "org.gnome.Loupe",
+      "installs": 25000
     },
     "luanti": {
       "name": "Luanti",
@@ -2087,7 +2235,8 @@
       "needs_module": null,
       "program": "luanti",
       "icon_name": "minetest",
-      "app_id": "org.luanti.luanti"
+      "app_id": "org.luanti.luanti",
+      "installs": 6400
     },
     "lyx": {
       "name": "LyX",
@@ -2101,7 +2250,8 @@
       "needs_module": null,
       "program": "lyx",
       "icon_name": "lyx",
-      "app_id": "org.lyx.LyX"
+      "app_id": "org.lyx.LyX",
+      "installs": 350
     },
     "gnome-mahjongg": {
       "name": "Mahjongg",
@@ -2115,7 +2265,8 @@
       "needs_module": null,
       "program": "gnome-mahjongg",
       "icon_name": "org.gnome.Mahjongg",
-      "app_id": "org.gnome.Mahjongg"
+      "app_id": "org.gnome.Mahjongg",
+      "installs": 4600
     },
     "kdePackages.marble": {
       "name": "Marble",
@@ -2129,7 +2280,8 @@
       "needs_module": null,
       "program": "marble",
       "icon_name": "marble",
-      "app_id": "org.kde.marble"
+      "app_id": "org.kde.marble",
+      "installs": 1100
     },
     "mattermost-desktop": {
       "name": "Mattermost",
@@ -2143,7 +2295,8 @@
       "needs_module": null,
       "program": "mattermost-desktop",
       "icon_name": "mattermost-desktop",
-      "app_id": "com.mattermost.Desktop"
+      "app_id": "com.mattermost.Desktop",
+      "installs": 1700
     },
     "mcomix": {
       "name": "MComix",
@@ -2157,7 +2310,8 @@
       "needs_module": null,
       "program": "mcomix",
       "icon_name": "mcomix",
-      "app_id": "net.sourceforge.mcomix"
+      "app_id": "net.sourceforge.mcomix",
+      "installs": 770
     },
     "meld": {
       "name": "Meld",
@@ -2171,7 +2325,8 @@
       "needs_module": null,
       "program": "meld",
       "icon_name": "meld",
-      "app_id": "org.gnome.meld"
+      "app_id": "org.gnome.meld",
+      "installs": 2400
     },
     "mgba": {
       "name": "mGBA",
@@ -2185,7 +2340,8 @@
       "needs_module": null,
       "program": "mgba-qt",
       "icon_name": "io.mgba.mGBA",
-      "app_id": "io.mgba.mGBA"
+      "app_id": "io.mgba.mGBA",
+      "installs": 5900
     },
     "microsoft-edge": {
       "name": "Microsoft Edge",
@@ -2199,7 +2355,8 @@
       "needs_module": null,
       "program": "microsoft-edge-stable",
       "icon_name": "microsoft-edge",
-      "app_id": "com.microsoft.Edge"
+      "app_id": "com.microsoft.Edge",
+      "installs": 27000
     },
     "mission-center": {
       "name": "Mission Center",
@@ -2213,7 +2370,8 @@
       "needs_module": null,
       "program": "missioncenter",
       "icon_name": "io.missioncenter.MissionCenter",
-      "app_id": "io.missioncenter.MissionCenter"
+      "app_id": "io.missioncenter.MissionCenter",
+      "installs": 46000
     },
     "mixxx": {
       "name": "Mixxx",
@@ -2227,7 +2385,8 @@
       "needs_module": null,
       "program": "mixxx",
       "icon_name": "mixxx",
-      "app_id": "org.mixxx.Mixxx"
+      "app_id": "org.mixxx.Mixxx",
+      "installs": 5100
     },
     "moonlight-qt": {
       "name": "Moonlight",
@@ -2241,7 +2400,8 @@
       "needs_module": null,
       "program": "moonlight",
       "icon_name": "moonlight",
-      "app_id": "com.moonlight_stream.Moonlight"
+      "app_id": "com.moonlight_stream.Moonlight",
+      "installs": 30000
     },
     "mousepad": {
       "name": "Mousepad",
@@ -2255,7 +2415,8 @@
       "needs_module": null,
       "program": "mousepad",
       "icon_name": "org.xfce.mousepad",
-      "app_id": "org.xfce.mousepad"
+      "app_id": "org.xfce.mousepad",
+      "installs": 1400
     },
     "mpv": {
       "name": "mpv Media Player",
@@ -2269,7 +2430,8 @@
       "needs_module": null,
       "program": "mpv",
       "icon_name": "mpv",
-      "app_id": "io.mpv.Mpv"
+      "app_id": "io.mpv.Mpv",
+      "installs": 12000
     },
     "mullvad-vpn": {
       "name": "Mullvad VPN",
@@ -2283,7 +2445,8 @@
       "needs_module": "services.mullvad-vpn.enable",
       "program": "mullvad-vpn",
       "icon_name": "mullvad-vpn",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "mumble": {
       "name": "Mumble",
@@ -2297,7 +2460,8 @@
       "needs_module": null,
       "program": "mumble",
       "icon_name": "mumble",
-      "app_id": "info.mumble.Mumble"
+      "app_id": "info.mumble.Mumble",
+      "installs": 1200
     },
     "musescore": {
       "name": "MuseScore Studio",
@@ -2311,7 +2475,8 @@
       "needs_module": null,
       "program": "mscore",
       "icon_name": "musescore",
-      "app_id": "org.musescore.MuseScore"
+      "app_id": "org.musescore.MuseScore",
+      "installs": 3900
     },
     "picard": {
       "name": "MusicBrainz Picard",
@@ -2325,7 +2490,8 @@
       "needs_module": null,
       "program": "picard",
       "icon_name": "org.musicbrainz.Picard",
-      "app_id": "org.musicbrainz.Picard"
+      "app_id": "org.musicbrainz.Picard",
+      "installs": 5200
     },
     "mypaint": {
       "name": "MyPaint",
@@ -2339,7 +2505,8 @@
       "needs_module": null,
       "program": "mypaint",
       "icon_name": "mypaint",
-      "app_id": "org.mypaint.MyPaint"
+      "app_id": "org.mypaint.MyPaint",
+      "installs": 1300
     },
     "naps2": {
       "name": "NAPS2",
@@ -2353,7 +2520,8 @@
       "needs_module": null,
       "program": "naps2",
       "icon_name": "com.naps2.Naps2",
-      "app_id": "com.naps2.Naps2"
+      "app_id": "com.naps2.Naps2",
+      "installs": 6300
     },
     "nemo": {
       "name": "Nemo",
@@ -2367,7 +2535,8 @@
       "needs_module": null,
       "program": "nemo",
       "icon_name": "nemo",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "newsflash": {
       "name": "Newsflash",
@@ -2381,7 +2550,8 @@
       "needs_module": null,
       "program": "io.gitlab.news_flash.NewsFlash",
       "icon_name": "com.gitlab.newsflash",
-      "app_id": "io.gitlab.news_flash.NewsFlash"
+      "app_id": "io.gitlab.news_flash.NewsFlash",
+      "installs": 5100
     },
     "nextcloud-client": {
       "name": "Nextcloud",
@@ -2395,7 +2565,8 @@
       "needs_module": null,
       "program": "nextcloud",
       "icon_name": "Nextcloud",
-      "app_id": "com.nextcloud.desktopclient.nextcloud"
+      "app_id": "com.nextcloud.desktopclient.nextcloud",
+      "installs": 8900
     },
     "nomacs": {
       "name": "nomacs",
@@ -2409,7 +2580,8 @@
       "needs_module": null,
       "program": "nomacs",
       "icon_name": "nomacs",
-      "app_id": "org.nomacs.ImageLounge"
+      "app_id": "org.nomacs.ImageLounge",
+      "installs": 1700
     },
     "normcap": {
       "name": "NormCap",
@@ -2423,7 +2595,8 @@
       "needs_module": null,
       "program": "normcap",
       "icon_name": "normcap",
-      "app_id": "com.github.dynobo.normcap"
+      "app_id": "com.github.dynobo.normcap",
+      "installs": 2900
     },
     "obs-studio": {
       "name": "OBS Studio",
@@ -2437,7 +2610,8 @@
       "needs_module": null,
       "program": "obs",
       "icon_name": "com.obsproject.Studio",
-      "app_id": "com.obsproject.Studio"
+      "app_id": "com.obsproject.Studio",
+      "installs": 87000
     },
     "obsidian": {
       "name": "Obsidian",
@@ -2451,7 +2625,8 @@
       "needs_module": null,
       "program": "obsidian",
       "icon_name": "obsidian",
-      "app_id": "md.obsidian.Obsidian"
+      "app_id": "md.obsidian.Obsidian",
+      "installs": 56000
     },
     "kdePackages.okular": {
       "name": "Okular",
@@ -2465,7 +2640,8 @@
       "needs_module": null,
       "program": "okular",
       "icon_name": "okular",
-      "app_id": "org.kde.okular"
+      "app_id": "org.kde.okular",
+      "installs": 16000
     },
     "onlyoffice-desktopeditors": {
       "name": "ONLYOFFICE",
@@ -2479,7 +2655,8 @@
       "needs_module": null,
       "program": "onlyoffice-desktopeditors",
       "icon_name": "onlyoffice-desktopeditors",
-      "app_id": "org.onlyoffice.desktopeditors"
+      "app_id": "org.onlyoffice.desktopeditors",
+      "installs": 73000
     },
     "openscad": {
       "name": "OpenSCAD",
@@ -2493,7 +2670,8 @@
       "needs_module": null,
       "program": "openscad",
       "icon_name": "openscad",
-      "app_id": "org.openscad.OpenSCAD"
+      "app_id": "org.openscad.OpenSCAD",
+      "installs": 3600
     },
     "openshot-qt": {
       "name": "OpenShot",
@@ -2507,7 +2685,8 @@
       "needs_module": null,
       "program": "openshot-qt",
       "icon_name": "openshot-qt",
-      "app_id": "org.openshot.OpenShot"
+      "app_id": "org.openshot.OpenShot",
+      "installs": 6000
     },
     "openttd": {
       "name": "OpenTTD",
@@ -2521,7 +2700,8 @@
       "needs_module": null,
       "program": "openttd",
       "icon_name": "openttd",
-      "app_id": "org.openttd.OpenTTD"
+      "app_id": "org.openttd.OpenTTD",
+      "installs": 2400
     },
     "orca-slicer": {
       "name": "OrcaSlicer",
@@ -2535,7 +2715,8 @@
       "needs_module": null,
       "program": "orca-slicer",
       "icon_name": "SuperSlicer",
-      "app_id": "com.orcaslicer.OrcaSlicer"
+      "app_id": "com.orcaslicer.OrcaSlicer",
+      "installs": 26000
     },
     "papers": {
       "name": "Papers",
@@ -2549,7 +2730,8 @@
       "needs_module": null,
       "program": "papers",
       "icon_name": "org.gnome.Papers",
-      "app_id": "org.gnome.Papers"
+      "app_id": "org.gnome.Papers",
+      "installs": 21000
     },
     "parabolic": {
       "name": "Parabolic",
@@ -2563,7 +2745,8 @@
       "needs_module": null,
       "program": "org.nickvision.tubeconverter",
       "icon_name": "org.nickvision.tubeconverter",
-      "app_id": "org.nickvision.tubeconverter"
+      "app_id": "org.nickvision.tubeconverter",
+      "installs": 17000
     },
     "seahorse": {
       "name": "Passwords and Keys",
@@ -2577,7 +2760,8 @@
       "needs_module": null,
       "program": "seahorse",
       "icon_name": "org.gnome.seahorse.Application",
-      "app_id": "org.gnome.seahorse.Application"
+      "app_id": "org.gnome.seahorse.Application",
+      "installs": 1600
     },
     "pcsx2": {
       "name": "PCSX2",
@@ -2591,7 +2775,8 @@
       "needs_module": null,
       "program": "pcsx2-qt",
       "icon_name": "PCSX2",
-      "app_id": "net.pcsx2.PCSX2"
+      "app_id": "net.pcsx2.PCSX2",
+      "installs": 20000
     },
     "pdfarranger": {
       "name": "PDF Arranger",
@@ -2605,7 +2790,8 @@
       "needs_module": null,
       "program": "pdfarranger",
       "icon_name": "pdfarranger",
-      "app_id": "com.github.jeromerobert.pdfarranger"
+      "app_id": "com.github.jeromerobert.pdfarranger",
+      "installs": 19000
     },
     "pear-desktop": {
       "name": "Pear Desktop",
@@ -2619,7 +2805,8 @@
       "needs_module": null,
       "program": "pear-desktop",
       "icon_name": "youtube-music",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "peazip": {
       "name": "PeaZip",
@@ -2633,7 +2820,8 @@
       "needs_module": null,
       "program": "peazip",
       "icon_name": "peazip",
-      "app_id": "io.github.peazip.PeaZip"
+      "app_id": "io.github.peazip.PeaZip",
+      "installs": 29000
     },
     "peek": {
       "name": "Peek",
@@ -2647,7 +2835,8 @@
       "needs_module": null,
       "program": "peek",
       "icon_name": "com.uploadedlobster.peek",
-      "app_id": "com.uploadedlobster.peek"
+      "app_id": "com.uploadedlobster.peek",
+      "installs": 950
     },
     "pika-backup": {
       "name": "Pika Backup",
@@ -2661,7 +2850,8 @@
       "needs_module": null,
       "program": "pika-backup",
       "icon_name": "org.gnome.World.PikaBackup",
-      "app_id": "org.gnome.World.PikaBackup"
+      "app_id": "org.gnome.World.PikaBackup",
+      "installs": 7600
     },
     "pinta": {
       "name": "Pinta",
@@ -2675,7 +2865,8 @@
       "needs_module": null,
       "program": "pinta",
       "icon_name": "pinta",
-      "app_id": "com.github.PintaProject.Pinta"
+      "app_id": "com.github.PintaProject.Pinta",
+      "installs": 22000
     },
     "piper": {
       "name": "Piper",
@@ -2689,7 +2880,8 @@
       "needs_module": "services.ratbagd.enable",
       "program": "piper",
       "icon_name": "org.freedesktop.Piper",
-      "app_id": "org.freedesktop.Piper"
+      "app_id": "org.freedesktop.Piper",
+      "installs": 4100
     },
     "pitivi": {
       "name": "Pitivi",
@@ -2703,7 +2895,8 @@
       "needs_module": null,
       "program": "pitivi",
       "icon_name": "pitivi",
-      "app_id": "org.pitivi.Pitivi"
+      "app_id": "org.pitivi.Pitivi",
+      "installs": 1400
     },
     "planify": {
       "name": "Planify",
@@ -2717,7 +2910,8 @@
       "needs_module": null,
       "program": "io.github.alainm23.planify",
       "icon_name": "com.github.alainm23.planner",
-      "app_id": "io.github.alainm23.planify"
+      "app_id": "io.github.alainm23.planify",
+      "installs": 14000
     },
     "popsicle": {
       "name": "Popsicle",
@@ -2731,7 +2925,8 @@
       "needs_module": null,
       "program": "popsicle-gtk",
       "icon_name": "com.system76.Popsicle",
-      "app_id": "com.system76.Popsicle"
+      "app_id": "com.system76.Popsicle",
+      "installs": 6500
     },
     "postman": {
       "name": "Postman",
@@ -2745,7 +2940,8 @@
       "needs_module": null,
       "program": "postman",
       "icon_name": "postman",
-      "app_id": "com.getpostman.Postman"
+      "app_id": "com.getpostman.Postman",
+      "installs": 6600
     },
     "ppsspp": {
       "name": "PPSSPP",
@@ -2759,7 +2955,8 @@
       "needs_module": null,
       "program": "ppsspp",
       "icon_name": "ppsspp",
-      "app_id": "org.ppsspp.PPSSPP"
+      "app_id": "org.ppsspp.PPSSPP",
+      "installs": 57000
     },
     "system-config-printer": {
       "name": "Printer Settings",
@@ -2773,7 +2970,8 @@
       "needs_module": "programs.system-config-printer.enable",
       "program": "system-config-printer",
       "icon_name": "system-config-printer",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "prismlauncher": {
       "name": "Prism Launcher",
@@ -2787,7 +2985,8 @@
       "needs_module": null,
       "program": "prismlauncher",
       "icon_name": "org.prismlauncher.PrismLauncher",
-      "app_id": "org.prismlauncher.PrismLauncher"
+      "app_id": "org.prismlauncher.PrismLauncher",
+      "installs": 64000
     },
     "proton-vpn": {
       "name": "Proton VPN",
@@ -2801,7 +3000,8 @@
       "needs_module": null,
       "program": "protonvpn-app",
       "icon_name": "proton-vpn-logo",
-      "app_id": "com.protonvpn.www"
+      "app_id": "com.protonvpn.www",
+      "installs": 43000
     },
     "prusa-slicer": {
       "name": "PrusaSlicer",
@@ -2815,7 +3015,8 @@
       "needs_module": null,
       "program": "prusa-slicer",
       "icon_name": "PrusaSlicer",
-      "app_id": "com.prusa3d.PrusaSlicer"
+      "app_id": "com.prusa3d.PrusaSlicer",
+      "installs": 14000
     },
     "ptyxis": {
       "name": "Ptyxis",
@@ -2829,7 +3030,8 @@
       "needs_module": null,
       "program": "ptyxis",
       "icon_name": "org.gnome.Ptyxis",
-      "app_id": "app.devsuite.Ptyxis"
+      "app_id": "app.devsuite.Ptyxis",
+      "installs": 2900
     },
     "qalculate-gtk": {
       "name": "Qalculate!",
@@ -2843,7 +3045,8 @@
       "needs_module": null,
       "program": "qalculate-gtk",
       "icon_name": "qalculate",
-      "app_id": "io.github.Qalculate"
+      "app_id": "io.github.Qalculate",
+      "installs": 1300
     },
     "qbittorrent": {
       "name": "qBittorrent",
@@ -2857,7 +3060,8 @@
       "needs_module": null,
       "program": "qbittorrent",
       "icon_name": "qbittorrent",
-      "app_id": "org.qbittorrent.qBittorrent"
+      "app_id": "org.qbittorrent.qBittorrent",
+      "installs": 56000
     },
     "qgis": {
       "name": "QGIS",
@@ -2871,7 +3075,8 @@
       "needs_module": null,
       "program": "qgis",
       "icon_name": "qgis",
-      "app_id": "org.qgis.qgis"
+      "app_id": "org.qgis.qgis",
+      "installs": 5000
     },
     "rpi-imager": {
       "name": "Raspberry Pi Imager",
@@ -2885,7 +3090,8 @@
       "needs_module": null,
       "program": "rpi-imager",
       "icon_name": "rpi-imager",
-      "app_id": "org.raspberrypi.rpi-imager"
+      "app_id": "org.raspberrypi.rpi-imager",
+      "installs": 6900
     },
     "rawtherapee": {
       "name": "RawTherapee",
@@ -2899,7 +3105,8 @@
       "needs_module": null,
       "program": "rawtherapee",
       "icon_name": "rawtherapee",
-      "app_id": "com.rawtherapee.RawTherapee"
+      "app_id": "com.rawtherapee.RawTherapee",
+      "installs": 2000
     },
     "reaper": {
       "name": "REAPER",
@@ -2913,7 +3120,8 @@
       "needs_module": null,
       "program": "reaper",
       "icon_name": "cockos-reaper",
-      "app_id": "fm.reaper.Reaper"
+      "app_id": "fm.reaper.Reaper",
+      "installs": 4400
     },
     "remmina": {
       "name": "Remmina",
@@ -2927,7 +3135,8 @@
       "needs_module": null,
       "program": "remmina",
       "icon_name": "org.remmina.Remmina",
-      "app_id": "org.remmina.Remmina"
+      "app_id": "org.remmina.Remmina",
+      "installs": 17000
     },
     "resources": {
       "name": "Resources",
@@ -2941,7 +3150,8 @@
       "needs_module": null,
       "program": "resources",
       "icon_name": "org.kde.resourcesMonitor",
-      "app_id": "net.nokyan.Resources"
+      "app_id": "net.nokyan.Resources",
+      "installs": 21000
     },
     "retroarch-bare": {
       "name": "RetroArch",
@@ -2955,7 +3165,8 @@
       "needs_module": null,
       "program": "retroarch",
       "icon_name": "retroarch",
-      "app_id": "org.libretro.RetroArch"
+      "app_id": "org.libretro.RetroArch",
+      "installs": 53000
     },
     "rhythmbox": {
       "name": "Rhythmbox",
@@ -2969,7 +3180,8 @@
       "needs_module": null,
       "program": "rhythmbox",
       "icon_name": "rhythmbox",
-      "app_id": "org.gnome.Rhythmbox3"
+      "app_id": "org.gnome.Rhythmbox3",
+      "installs": 2400
     },
     "rstudio": {
       "name": "RStudio",
@@ -2983,7 +3195,8 @@
       "needs_module": null,
       "program": "rstudio",
       "icon_name": "rstudio",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "rustdesk-flutter": {
       "name": "RustDesk",
@@ -2997,7 +3210,8 @@
       "needs_module": null,
       "program": "rustdesk",
       "icon_name": "rustdesk",
-      "app_id": "com.rustdesk.RustDesk"
+      "app_id": "com.rustdesk.RustDesk",
+      "installs": 32000
     },
     "scribus": {
       "name": "Scribus",
@@ -3011,7 +3225,8 @@
       "needs_module": null,
       "program": "scribus",
       "icon_name": "scribus",
-      "app_id": "net.scribus.Scribus"
+      "app_id": "net.scribus.Scribus",
+      "installs": 3800
     },
     "scummvm": {
       "name": "ScummVM",
@@ -3025,7 +3240,8 @@
       "needs_module": null,
       "program": "scummvm",
       "icon_name": "scummvm",
-      "app_id": "org.scummvm.ScummVM"
+      "app_id": "org.scummvm.ScummVM",
+      "installs": 25000
     },
     "session-desktop": {
       "name": "Session",
@@ -3039,7 +3255,8 @@
       "needs_module": null,
       "program": "session-desktop",
       "icon_name": "session-desktop",
-      "app_id": "network.loki.Session"
+      "app_id": "network.loki.Session",
+      "installs": 3300
     },
     "shortwave": {
       "name": "Shortwave",
@@ -3053,7 +3270,8 @@
       "needs_module": null,
       "program": "shortwave",
       "icon_name": "de.haeckerfelix.Shortwave",
-      "app_id": "de.haeckerfelix.Shortwave"
+      "app_id": "de.haeckerfelix.Shortwave",
+      "installs": 20000
     },
     "shotcut": {
       "name": "Shotcut",
@@ -3067,7 +3285,8 @@
       "needs_module": null,
       "program": "shotcut",
       "icon_name": "org.shotcut.Shotcut",
-      "app_id": "org.shotcut.Shotcut"
+      "app_id": "org.shotcut.Shotcut",
+      "installs": 15000
     },
     "shotwell": {
       "name": "Shotwell",
@@ -3081,7 +3300,8 @@
       "needs_module": null,
       "program": "shotwell",
       "icon_name": "shotwell",
-      "app_id": "org.gnome.Shotwell"
+      "app_id": "org.gnome.Shotwell",
+      "installs": 3900
     },
     "showtime": {
       "name": "Showtime",
@@ -3095,7 +3315,8 @@
       "needs_module": null,
       "program": "showtime",
       "icon_name": "org.gnome.Showtime",
-      "app_id": "org.gnome.Showtime"
+      "app_id": "org.gnome.Showtime",
+      "installs": 22000
     },
     "sigil": {
       "name": "Sigil",
@@ -3109,7 +3330,8 @@
       "needs_module": null,
       "program": "sigil",
       "icon_name": "sigil",
-      "app_id": "com.sigil_ebook.Sigil"
+      "app_id": "com.sigil_ebook.Sigil",
+      "installs": 680
     },
     "signal-desktop": {
       "name": "Signal",
@@ -3123,7 +3345,8 @@
       "needs_module": null,
       "program": "signal-desktop",
       "icon_name": "signal-desktop",
-      "app_id": "org.signal.Signal"
+      "app_id": "org.signal.Signal",
+      "installs": 24000
     },
     "simplescreenrecorder": {
       "name": "SimpleScreenRecorder",
@@ -3137,7 +3360,8 @@
       "needs_module": null,
       "program": "simplescreenrecorder",
       "icon_name": "simplescreenrecorder",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "kdePackages.skanlite": {
       "name": "Skanlite",
@@ -3151,7 +3375,8 @@
       "needs_module": null,
       "program": "skanlite",
       "icon_name": "org.kde.skanlite",
-      "app_id": "org.kde.skanlite"
+      "app_id": "org.kde.skanlite",
+      "installs": 1400
     },
     "slack": {
       "name": "Slack",
@@ -3165,7 +3390,8 @@
       "needs_module": null,
       "program": "slack",
       "icon_name": "slack",
-      "app_id": "com.slack.Slack"
+      "app_id": "com.slack.Slack",
+      "installs": 7900
     },
     "smplayer": {
       "name": "SMPlayer",
@@ -3179,7 +3405,8 @@
       "needs_module": null,
       "program": "smplayer",
       "icon_name": "smplayer",
-      "app_id": "info.smplayer.SMPlayer"
+      "app_id": "info.smplayer.SMPlayer",
+      "installs": 4500
     },
     "solaar": {
       "name": "Solaar",
@@ -3193,7 +3420,8 @@
       "needs_module": "hardware.logitech.wireless.enableGraphical",
       "program": "solaar",
       "icon_name": "solaar",
-      "app_id": "io.github.pwr_solaar.solaar"
+      "app_id": "io.github.pwr_solaar.solaar",
+      "installs": 6200
     },
     "gnome-sound-recorder": {
       "name": "Sound Recorder",
@@ -3207,7 +3435,8 @@
       "needs_module": null,
       "program": "gnome-sound-recorder",
       "icon_name": "org.gnome.SoundRecorder",
-      "app_id": "org.gnome.SoundRecorder"
+      "app_id": "org.gnome.SoundRecorder",
+      "installs": 4400
     },
     "soundconverter": {
       "name": "SoundConverter",
@@ -3221,7 +3450,8 @@
       "needs_module": null,
       "program": "soundconverter",
       "icon_name": "soundconverter",
-      "app_id": "org.soundconverter.SoundConverter"
+      "app_id": "org.soundconverter.SoundConverter",
+      "installs": 2200
     },
     "spotify": {
       "name": "Spotify",
@@ -3235,7 +3465,8 @@
       "needs_module": null,
       "program": "spotify",
       "icon_name": "spotify",
-      "app_id": "com.spotify.Client"
+      "app_id": "com.spotify.Client",
+      "installs": 100000
     },
     "standardnotes": {
       "name": "Standard Notes",
@@ -3249,7 +3480,8 @@
       "needs_module": null,
       "program": "standardnotes",
       "icon_name": "standard-notes",
-      "app_id": "org.standardnotes.standardnotes"
+      "app_id": "org.standardnotes.standardnotes",
+      "installs": 2300
     },
     "steam": {
       "name": "Steam",
@@ -3263,7 +3495,8 @@
       "needs_module": "programs.steam.enable",
       "program": "steam",
       "icon_name": "steam",
-      "app_id": "com.valvesoftware.Steam"
+      "app_id": "com.valvesoftware.Steam",
+      "installs": 89000
     },
     "stellarium": {
       "name": "Stellarium",
@@ -3277,7 +3510,8 @@
       "needs_module": null,
       "program": "stellarium",
       "icon_name": "stellarium",
-      "app_id": "org.stellarium.Stellarium"
+      "app_id": "org.stellarium.Stellarium",
+      "installs": 3800
     },
     "strawberry": {
       "name": "Strawberry",
@@ -3291,7 +3525,8 @@
       "needs_module": null,
       "program": "strawberry",
       "icon_name": "strawberry",
-      "app_id": "org.strawberrymusicplayer.strawberry"
+      "app_id": "org.strawberrymusicplayer.strawberry",
+      "installs": 9300
     },
     "sublime4": {
       "name": "Sublime Text",
@@ -3305,7 +3540,8 @@
       "needs_module": null,
       "program": "subl",
       "icon_name": "sublime-text",
-      "app_id": "com.sublimehq.SublimeText"
+      "app_id": "com.sublimehq.SublimeText",
+      "installs": 3300
     },
     "super-productivity": {
       "name": "Super Productivity",
@@ -3319,7 +3555,8 @@
       "needs_module": null,
       "program": "superproductivity",
       "icon_name": "superproductivity",
-      "app_id": "com.super_productivity.SuperProductivity"
+      "app_id": "com.super_productivity.SuperProductivity",
+      "installs": 4000
     },
     "supertux": {
       "name": "SuperTux",
@@ -3333,7 +3570,8 @@
       "needs_module": null,
       "program": "supertux2",
       "icon_name": "supertux2",
-      "app_id": "org.supertuxproject.SuperTux"
+      "app_id": "org.supertuxproject.SuperTux",
+      "installs": 3500
     },
     "supertuxkart": {
       "name": "SuperTuxKart",
@@ -3347,7 +3585,8 @@
       "needs_module": null,
       "program": "supertuxkart",
       "icon_name": "supertuxkart",
-      "app_id": "net.supertuxkart.SuperTuxKart"
+      "app_id": "net.supertuxkart.SuperTuxKart",
+      "installs": 7800
     },
     "switcheroo": {
       "name": "Switcheroo",
@@ -3361,7 +3600,8 @@
       "needs_module": null,
       "program": "switcheroo",
       "icon_name": "ffmulticonverter",
-      "app_id": "io.gitlab.adhami3310.Converter"
+      "app_id": "io.gitlab.adhami3310.Converter",
+      "installs": 2800
     },
     "syncthingtray": {
       "name": "Syncthing Tray",
@@ -3375,7 +3615,8 @@
       "needs_module": null,
       "program": "syncthingtray",
       "icon_name": "syncthingtray",
-      "app_id": "io.github.martchus.syncthingtray"
+      "app_id": "io.github.martchus.syncthingtray",
+      "installs": 2100
     },
     "synfigstudio": {
       "name": "Synfig Studio",
@@ -3389,7 +3630,8 @@
       "needs_module": null,
       "program": "synfigstudio",
       "icon_name": "synfig_icon",
-      "app_id": "org.synfig.SynfigStudio"
+      "app_id": "org.synfig.SynfigStudio",
+      "installs": 810
     },
     "teams-for-linux": {
       "name": "Teams for Linux",
@@ -3403,7 +3645,8 @@
       "needs_module": null,
       "program": "teams-for-linux",
       "icon_name": "teams-for-linux",
-      "app_id": "com.github.IsmaelMartinez.teams_for_linux"
+      "app_id": "com.github.IsmaelMartinez.teams_for_linux",
+      "installs": 15000
     },
     "teamviewer": {
       "name": "TeamViewer",
@@ -3417,7 +3660,8 @@
       "needs_module": "services.teamviewer.enable",
       "program": "teamviewer",
       "icon_name": "teamviewer",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "telegram-desktop": {
       "name": "Telegram",
@@ -3431,7 +3675,8 @@
       "needs_module": null,
       "program": "Telegram",
       "icon_name": "org.telegram.desktop",
-      "app_id": "org.telegram.desktop"
+      "app_id": "org.telegram.desktop",
+      "installs": 88000
     },
     "texstudio": {
       "name": "TeXstudio",
@@ -3445,7 +3690,8 @@
       "needs_module": null,
       "program": "texstudio",
       "icon_name": "texstudio",
-      "app_id": "org.texstudio.TeXstudio"
+      "app_id": "org.texstudio.TeXstudio",
+      "installs": 1500
     },
     "threema-desktop": {
       "name": "Threema",
@@ -3459,7 +3705,8 @@
       "needs_module": null,
       "program": "threema",
       "icon_name": "internet-chat",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "thunar": {
       "name": "Thunar",
@@ -3473,7 +3720,8 @@
       "needs_module": null,
       "program": "thunar",
       "icon_name": "Thunar",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "tipp10": {
       "name": "TIPP10",
@@ -3487,7 +3735,8 @@
       "needs_module": null,
       "program": "tipp10",
       "icon_name": "tipp10",
-      "app_id": "com.gitlab.tipp10.tipp10"
+      "app_id": "com.gitlab.tipp10.tipp10",
+      "installs": 580
     },
     "tor-browser": {
       "name": "Tor Browser",
@@ -3501,7 +3750,8 @@
       "needs_module": null,
       "program": "tor-browser",
       "icon_name": "torbrowser",
-      "app_id": "org.torproject.torbrowser-launcher"
+      "app_id": "org.torproject.torbrowser-launcher",
+      "installs": 30000
     },
     "transmission_4-gtk": {
       "name": "Transmission",
@@ -3515,7 +3765,8 @@
       "needs_module": null,
       "program": "transmission-gtk",
       "icon_name": "transmission",
-      "app_id": "com.transmissionbt.Transmission"
+      "app_id": "com.transmissionbt.Transmission",
+      "installs": 7000
     },
     "tuxpaint": {
       "name": "Tux Paint",
@@ -3529,7 +3780,8 @@
       "needs_module": null,
       "program": "tuxpaint",
       "icon_name": "tuxpaint",
-      "app_id": "org.tuxpaint.Tuxpaint"
+      "app_id": "org.tuxpaint.Tuxpaint",
+      "installs": 2600
     },
     "cura-appimage": {
       "name": "UltiMaker Cura",
@@ -3543,7 +3795,8 @@
       "needs_module": null,
       "program": "cura",
       "icon_name": "cura-icon",
-      "app_id": "com.ultimaker.cura"
+      "app_id": "com.ultimaker.cura",
+      "installs": 4400
     },
     "upscayl": {
       "name": "Upscayl",
@@ -3557,7 +3810,8 @@
       "needs_module": null,
       "program": "upscayl",
       "icon_name": "org.upscayl.Upscayl",
-      "app_id": "org.upscayl.Upscayl"
+      "app_id": "org.upscayl.Upscayl",
+      "installs": 7800
     },
     "veracrypt": {
       "name": "VeraCrypt",
@@ -3571,7 +3825,8 @@
       "needs_module": null,
       "program": "veracrypt",
       "icon_name": "veracrypt",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "video-downloader": {
       "name": "Video Downloader",
@@ -3585,7 +3840,8 @@
       "needs_module": null,
       "program": "video-downloader",
       "icon_name": "com.github.unrud.VideoDownloader",
-      "app_id": "com.github.unrud.VideoDownloader"
+      "app_id": "com.github.unrud.VideoDownloader",
+      "installs": 25000
     },
     "virt-manager": {
       "name": "Virtual Machine Manager",
@@ -3599,7 +3855,8 @@
       "needs_module": "virtualisation.libvirtd.enable",
       "program": "virt-manager",
       "icon_name": "virt-manager",
-      "app_id": "org.virt_manager.virt-manager"
+      "app_id": "org.virt_manager.virt-manager",
+      "installs": 9100
     },
     "virtualbox": {
       "name": "VirtualBox",
@@ -3613,7 +3870,8 @@
       "needs_module": "virtualisation.virtualbox.host.enable",
       "program": "VirtualBox",
       "icon_name": "virtualbox",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "vscode": {
       "name": "Visual Studio Code",
@@ -3627,7 +3885,8 @@
       "needs_module": null,
       "program": "code",
       "icon_name": "vscode",
-      "app_id": "com.visualstudio.code"
+      "app_id": "com.visualstudio.code",
+      "installs": 51000
     },
     "vivaldi": {
       "name": "Vivaldi",
@@ -3641,7 +3900,8 @@
       "needs_module": null,
       "program": "vivaldi",
       "icon_name": "vivaldi",
-      "app_id": "com.vivaldi.Vivaldi"
+      "app_id": "com.vivaldi.Vivaldi",
+      "installs": 15000
     },
     "vlc": {
       "name": "VLC media player",
@@ -3655,7 +3915,8 @@
       "needs_module": null,
       "program": "vlc",
       "icon_name": "vlc",
-      "app_id": "org.videolan.VLC"
+      "app_id": "org.videolan.VLC",
+      "installs": 97000
     },
     "pavucontrol": {
       "name": "Volume Control",
@@ -3669,7 +3930,8 @@
       "needs_module": null,
       "program": "pavucontrol",
       "icon_name": "pavucontrol",
-      "app_id": "org.pulseaudio.pavucontrol"
+      "app_id": "org.pulseaudio.pavucontrol",
+      "installs": 4700
     },
     "vscodium": {
       "name": "VSCodium",
@@ -3683,7 +3945,8 @@
       "needs_module": null,
       "program": "codium",
       "icon_name": "vscodium",
-      "app_id": "com.vscodium.codium"
+      "app_id": "com.vscodium.codium",
+      "installs": 19000
     },
     "warp": {
       "name": "Warp",
@@ -3697,7 +3960,8 @@
       "needs_module": null,
       "program": "warp",
       "icon_name": "app.drey.Warp",
-      "app_id": "app.drey.Warp"
+      "app_id": "app.drey.Warp",
+      "installs": 4000
     },
     "wire-desktop": {
       "name": "Wire",
@@ -3711,7 +3975,8 @@
       "needs_module": null,
       "program": "wire-desktop",
       "icon_name": "wire-desktop",
-      "app_id": null
+      "app_id": null,
+      "installs": 0
     },
     "wireshark": {
       "name": "Wireshark",
@@ -3725,7 +3990,8 @@
       "needs_module": "programs.wireshark.enable",
       "program": "wireshark",
       "icon_name": "org.wireshark.Wireshark",
-      "app_id": "org.wireshark.Wireshark"
+      "app_id": "org.wireshark.Wireshark",
+      "installs": 4000
     },
     "xmind": {
       "name": "Xmind",
@@ -3739,7 +4005,8 @@
       "needs_module": null,
       "program": "xmind",
       "icon_name": "xmind",
-      "app_id": "net.xmind.XMind"
+      "app_id": "net.xmind.XMind",
+      "installs": 1100
     },
     "xournalpp": {
       "name": "Xournal++",
@@ -3753,7 +4020,8 @@
       "needs_module": null,
       "program": "xournalpp",
       "icon_name": "com.github.xournalpp.xournalpp",
-      "app_id": "com.github.xournalpp.xournalpp"
+      "app_id": "com.github.xournalpp.xournalpp",
+      "installs": 11000
     },
     "zapzap": {
       "name": "ZapZap",
@@ -3767,7 +4035,8 @@
       "needs_module": null,
       "program": "zapzap",
       "icon_name": "com.rtosta.zapzap",
-      "app_id": "com.rtosta.zapzap"
+      "app_id": "com.rtosta.zapzap",
+      "installs": 25000
     },
     "zed-editor": {
       "name": "Zed",
@@ -3781,7 +4050,8 @@
       "needs_module": null,
       "program": "zeditor",
       "icon_name": "zed",
-      "app_id": "dev.zed.Zed"
+      "app_id": "dev.zed.Zed",
+      "installs": 9400
     },
     "zettlr": {
       "name": "Zettlr",
@@ -3795,7 +4065,8 @@
       "needs_module": null,
       "program": "zettlr",
       "icon_name": "zettlr",
-      "app_id": "com.zettlr.Zettlr"
+      "app_id": "com.zettlr.Zettlr",
+      "installs": 1800
     },
     "zoom-us": {
       "name": "Zoom",
@@ -3809,7 +4080,8 @@
       "needs_module": null,
       "program": "zoom",
       "icon_name": "Zoom",
-      "app_id": "us.zoom.Zoom"
+      "app_id": "us.zoom.Zoom",
+      "installs": 22000
     }
   }
 }

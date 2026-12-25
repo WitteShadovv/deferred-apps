@@ -9,21 +9,25 @@
 # one. A code editor would take scripts from the text editor, so text is left out. So are
 # the types of empty and of unknown files. Some entries use an old name for a type, such as
 # application/x-shellscript for text/x-shellscript.
+#
+# The app search has such an entry too, for files that nothing else opens. It has a second
+# directory after this one.
 { pkgs, lib }:
 
-launchers:
+# The name of the directory below share
+name: launchers:
 
-pkgs.runCommandLocal "deferred-apps-open-with"
+pkgs.runCommandLocal name
   {
     nativeBuildInputs = [ pkgs.desktop-file-utils ];
     mime = "${pkgs.shared-mime-info}/share/mime";
     launchers = lib.concatMapStrings (launcher: "${launcher}\n") launchers;
     passAsFile = [ "launchers" ];
-    # The launchers are installed next to it
+    # They are installed next to it
     meta.priority = lib.meta.defaultPriority + 5;
   }
   ''
-    target="$out/share/deferred-apps-open/applications"
+    target="$out/share/${name}/applications"
     mkdir -p "$target"
     while read -r launcher; do
       for file in "$launcher"/share/deferred-apps-files/*.desktop; do

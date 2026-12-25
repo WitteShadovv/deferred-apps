@@ -5,7 +5,8 @@ decides nothing, open.py does that. It uses these parts:
 
   Window(actions, words)    `actions` has the methods pick(attribute), accept(),
                             cancel(), retry(), leave(), close() and failed(), which
-                            the window calls
+                            the window calls. With `files` and their `kinds` it first
+                            lists the apps that open them.
   window.open_card(...)     the page of one app. The card then shows looking_up(),
                             ask(), progress() or error(), always in the same place.
   watch(), after()          call something when a descriptor has data, or later
@@ -296,8 +297,9 @@ def notes(plan):
     return found
 
 
-def accept_label(plan):
-    return "Start" if plan.get("download_bytes") == 0 else "Download and Start"
+def accept_label(plan, files=()):
+    start = "Open" if files else "Start"
+    return start if plan.get("download_bytes") == 0 else f"Download and {start}"
 
 
 def first_step(plan):
@@ -305,6 +307,41 @@ def first_step(plan):
     if accept_label(plan) == "Start":
         return "Starting the app…"
     return "Starting the download…"
+
+
+def file_kinds(paths):
+    """The types of the files, each with the more general types that are in the list.
+
+    They come from the MIME database, which also looks into the file.
+    """
+    name = Gio.FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE
+    try:
+        known = search.load_types()
+    except (OSError, ValueError):
+        known = {}  # The window tells about it
+    found = {}
+    for path in paths:
+        try:
+            info = Gio.File.new_for_path(path).query_info(
+                name, Gio.FileQueryInfoFlags.NONE, None
+            )
+            kind = info.get_content_type()
+        except GLib.Error:
+            kind = None
+        found[path] = [kind] if kind else []
+        found[path] += [
+            other
+            for other in known
+            if kind and other != kind and Gio.content_type_is_a(kind, other)
+        ]
+    return found
+
+
+def file_title(files):
+    """The heading above the apps. The name can be anything."""
+    if len(files) > 1:
+        return f"Apps That Open These {len(files)} Files"
+    return f"Apps That Open “{one_line(os.path.basename(files[0]), 60)}”"
 
 
 def purpose(app):
@@ -412,9 +449,10 @@ class Row(Adw.ActionRow):
 class SearchPage(Adw.NavigationPage):
     """The field and the results."""
 
-    def __init__(self, window, words):
+    def __init__(self, window, words, kinds):
         super().__init__(title=TITLE, tag="search")
         self.window = window
+        self.kinds = kinds
         self.rows = {}
         self.shown = []
         self.waiting = []
@@ -440,7 +478,12 @@ class SearchPage(Adw.NavigationPage):
         self.entry.add_controller(keys)
 
         self.banner = Adw.Banner(use_markup=False)
-        self.heads = [Gtk.Label(xalign=0, css_classes=["heading"]) for _ in range(2)]
+        self.heads = [
+            Gtk.Label(
+                xalign=0, css_classes=["heading"], ellipsize=Pango.EllipsizeMode.MIDDLE
+            )
+            for _ in range(2)
+        ]
         self.lists = []
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         for head in self.heads:
@@ -501,7 +544,7 @@ class SearchPage(Adw.NavigationPage):
     def pick_first(self):
         # The field reports changes a moment later, and Enter can be faster
         self.search()
-        if self.entry.get_text().strip() and self.shown:
+        if (self.entry.get_text().strip() or self.window.files) and self.shown:
             self.window.actions.pick(self.shown[0]["attribute"])
 
     def escape(self):
@@ -521,8 +564,11 @@ class SearchPage(Adw.NavigationPage):
             return
         self.words = words
         try:
-            limit = PICK_RESULTS if words else len(search.load_index())
-            apps = search.search(words, limit, self.ready)
+            if self.window.files and not words:
+                apps = search.for_file(self.kinds, self.ready)
+            else:
+                limit = PICK_RESULTS if words else len(search.load_index())
+                apps = search.search(words, limit, self.ready)
             self.fill(apps, words)
         except Exception as error:  # noqa: BLE001 - a broken list must not end the window
             self.say(
@@ -540,6 +586,15 @@ class SearchPage(Adw.NavigationPage):
         self.shown = apps
         for rows in self.lists:
             rows.remove_all()
+        files = [] if words else self.window.files
+        if not apps and files:
+            self.say(
+                "deferred-apps-search-symbolic",
+                "No App Found for This File",
+                "Search for one above. It opens the file after the download.",
+            )
+            self.window.announce("No app found for this file")
+            return
         if not apps:
             self.say(
                 "deferred-apps-search-symbolic",
@@ -549,9 +604,10 @@ class SearchPage(Adw.NavigationPage):
             self.window.announce("No app found")
             return
         # Without words, the apps that are here come first, under their own heading
-        here = [] if words else [app for app in apps if app["state"] == "ready"]
+        whole = not words and not files
+        here = [app for app in apps if whole and app["state"] == "ready"]
         self.heads[0].set_label("On This Computer")
-        self.heads[1].set_label("All Apps")
+        self.heads[1].set_label(file_title(files) if files else "All Apps")
         self.heads[0].set_visible(bool(here))
         self.lists[0].set_visible(bool(here))
         self.heads[1].set_visible(not words)
@@ -561,7 +617,7 @@ class SearchPage(Adw.NavigationPage):
         self.add_rows(FIRST_ROWS)
         self.stack.set_visible_child_name("list")
         self.scroll.get_vadjustment().set_value(0)
-        if words:
+        if not whole:
             count = len(apps)
             self.window.announce("1 app found" if count == 1 else f"{count} apps found")
 
@@ -750,7 +806,8 @@ class Card(Adw.NavigationPage):
     # States
 
     def looking_up(self, text="Looking the app up…"):
-        button = pill("Download and Start", self.window.actions.accept)
+        text_later = accept_label({}, self.window.files)
+        button = pill(text_later, self.window.actions.accept)
         self.change(button)
         self.forget_timers()  # it stays off
         self.show_facts(self.first_facts)
@@ -765,11 +822,12 @@ class Card(Adw.NavigationPage):
         for text in notes(plan):
             self.notes.append(label(text, xalign=0))
         self.notes.set_visible(bool(notes(plan)))
-        text = accept_label(plan)
+        text = accept_label(plan, self.window.files)
         self.change(pill(text, self.window.actions.accept, "suggested-action"))
         self.say("The package has changed. Please check it again." if changed else "")
         amount = size(plan.get("download_bytes")) or "size unknown"
-        parts = [f"{text}, {amount}" if text != "Start" else text, *notes(plan)]
+        here = plan.get("download_bytes") == 0
+        parts = [text if here else f"{text}, {amount}", *notes(plan)]
         self.window.announce(". ".join(part.rstrip(".") for part in parts))
 
     def progress(self, percent, text):
@@ -827,7 +885,7 @@ class Card(Adw.NavigationPage):
 
 
 class Window(Adw.Window):
-    def __init__(self, actions, words=""):
+    def __init__(self, actions, words="", files=(), kinds=()):
         load_style()
         super().__init__(
             title=TITLE,
@@ -840,8 +898,9 @@ class Window(Adw.Window):
         self.card = None
         self.direct = False
         self.words = words
+        self.files = files
         self.network = None
-        self.page = SearchPage(self, words)
+        self.page = SearchPage(self, words, kinds)
         self.pages = Adw.NavigationView(pop_on_escape=False)
         self.pages.connect("popped", self.left_card)
         self.toasts = Adw.ToastOverlay(child=self.pages)

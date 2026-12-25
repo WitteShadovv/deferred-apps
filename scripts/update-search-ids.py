@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Write "app_id" in search/index.json: which app on Flathub an app of the search is.
+"""Write "app_id" and "installs" in search/index.json: which app on Flathub an app of the
+search is, and how often people installed it there in the last month.
 
 update-search-ids.py [DIRECTORY]
 
@@ -11,6 +12,8 @@ package have to point to the same app, see `signals` and `choose`. The files of 
 packages come from the same index as in update-app-ids.py, and DIRECTORY means the same.
 The list of apps on Flathub and the rules to compare them come from the flatnix in
 tests/flatnix/flake.lock. Look at the changes before you commit them.
+
+The installs only decide the order of the apps for a file.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 INDEX = ROOT / "search/index.json"
@@ -165,6 +169,20 @@ def choose(found: dict[str, set[str]], known: str | None) -> str | None:
     return best[0] if len(best) == 1 else None
 
 
+def installs(app_id: str | None, before: int) -> int:
+    """Two digits are enough. More would change the index every time."""
+    if app_id is None:
+        return 0
+    url = f"https://flathub.org/api/v2/stats/{app_id}"
+    try:
+        with urllib.request.urlopen(url, timeout=30) as answer:
+            count = json.load(answer).get("installs_last_month") or 0
+    except (OSError, ValueError) as error:
+        print(f"no installs: {app_id}: {error}")
+        return before
+    return int(float(f"{count:.1e}"))
+
+
 def write(index: dict) -> str:
     """The index as it is in the repository: lists stay on one line."""
     apps = []
@@ -221,6 +239,7 @@ def main() -> None:
         entry["app_id"] = choose(found, known)
         if entry["app_id"] is None:
             print(f"no ID: {attribute}", {i: sorted(s) for i, s in found.items() if s})
+        entry["installs"] = installs(entry["app_id"], entry.get("installs", 0))
     INDEX.write_text(write(index), encoding="utf-8")
     count = sum(entry["app_id"] is not None for entry in index["apps"].values())
     print(f"{count} of {len(index['apps'])} apps have an ID")

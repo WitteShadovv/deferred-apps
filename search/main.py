@@ -17,9 +17,10 @@ USAGE = """\
 usage: deferred-apps COMMAND
 
   search [--json] [--limit N] WORDS...   find apps by name or purpose, offline
-  run APP [--yes] [--events]             download and start in the terminal
+  run APP [--yes] [--file FILE]...       download and start in the terminal
   open APP                               ask in a window, download, start
   open [--search WORDS...]               search in a window
+  open --file FILE...                    find an app for a file in a window
 """
 
 
@@ -52,6 +53,10 @@ def main(arguments):
 
         words = arguments[1:]
         return opener.pick(" ".join(words[1:] if words[:1] == ["--"] else words))
+    if command == "open" and arguments[0] == "--file":
+        import open as opener
+
+        return opener.open_files(arguments[1:])
     if command == "open" and len(arguments) == 1:
         import open as opener
 

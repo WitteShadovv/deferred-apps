@@ -37,6 +37,7 @@ Some options have their own page:
 | `iconTheme.name` | str | `"Papirus-Dark"` | Directory of the theme in that package |
 | `cli.enable` | bool | `false` | Install the [`deferred-apps` command](cli.md) |
 | `search.enable` | bool | `false` | [Search for apps](../search/README.md) in GNOME, KRunner and Noctalia, and start them without a rebuild. Turns on `security.flatnix.imperativeRun.enable` if you use flatnix |
+| `search.openUnknownFiles` | bool | `false` | Suggest apps for [files that no app opens](../search/README.md#files-that-no-app-opens). Needs `search.enable` |
 | `launchers.<name>` | package, read-only | | The launcher of an app for [other parts of your configuration](#use-an-app-elsewhere-in-the-configuration) |
 
 `keepFor` and `updatesMaxAge` take a number of days or a string like `"12h"`, `"60d"` or `"8w"`.

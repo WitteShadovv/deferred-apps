@@ -3,6 +3,7 @@
 #   - a picked app is downloaded and starts in flatnix's sandbox, with the permissions
 #     of the app on Flathub or with the strict profile
 #   - the second start needs no network
+#   - a file for the app is visible in the sandbox, and nothing next to it
 #   - programs, settings and state files that an app could plant in the home directory
 #     do not lead to a start without a sandbox
 #   - without `flatnix run` nothing starts, and the message names the option
@@ -146,6 +147,13 @@ pkgs.testers.runNixOSTest {
         linger = true;
       };
 
+      # The document portal hands opened files to the sandbox
+      xdg.portal = {
+        enable = true;
+        extraPortals = [ pkgs.xdg-desktop-portal-gtk ];
+        config.common.default = "gtk";
+      };
+
       virtualisation = {
         writableStore = true;
         # It evaluates nixpkgs
@@ -252,6 +260,16 @@ pkgs.testers.runNixOSTest {
         print(f"second start: {time.monotonic() - before:.2f} s")
         assert "Preparing" not in out, out
         start("gnome-system-monitor", "org.flatnix.run.gnome-system-monitor")
+
+    with subtest("The app sees the file that it opens"):
+        machine.succeed(alice("echo the-plan > '/home/alice/my plan;1.txt'"))
+        file = "--file '/home/alice/my plan;1.txt'"
+        for app, app_id, shared in [
+            ("gnome-calculator", "org.gnome.Calculator", "ipc;network;"),
+            ("gnome-system-monitor", "org.flatnix.run.gnome-system-monitor", "ipc;"),
+        ]:
+            out = start(f"{app} {file}", app_id, shared=shared)
+            assert "FILE the-plan" in out, out
 
     with subtest("A changed home directory does not lead out of the sandbox"):
         # Control: this is what a start without a sandbox looks like
