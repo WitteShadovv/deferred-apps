@@ -30,7 +30,8 @@ let
   apps = lib.mapAttrs (_: pkgs.callPackage ./app.nix { }) arguments;
 
   nixpkgs = pkgs.runCommand "nixpkgs" { arguments = builtins.toJSON arguments; } ''
-    cp -r --no-preserve=mode ${pkgs.path} "$out"
+    cp -r ${pkgs.path} "$out"
+    chmod -R u+w "$out"
     cp ${./app.nix} "$out/vmtest-app.nix"
     echo "$arguments" > "$out/vmtest-arguments.json"
     mv "$out/default.nix" "$out/vmtest-default.nix"
@@ -94,7 +95,6 @@ pkgs.testers.runNixOSTest {
         };
         settings = {
           substituters = lib.mkForce [ "http://127.0.0.1:${toString port}?trusted=1" ];
-          flake-registry = "";
           connect-timeout = 2;
           download-attempts = 1;
         };
@@ -167,7 +167,7 @@ pkgs.testers.runNixOSTest {
         machine.fail(f"test -e {CALCULATOR}")
 
     with subtest("An app with an ID gets its permissions on Flathub"):
-        out = start(f"gnome-calculator --accept {CALCULATOR}", "org.gnome.Calculator", shared="network;ipc;")
+        out = start(f"gnome-calculator --accept {CALCULATOR}", "org.gnome.Calculator", shared="ipc;network;")
         assert "BANNER gnome-calculator" in out, out
 
     with subtest("An app without an ID gets the strict profile"):
@@ -176,7 +176,7 @@ pkgs.testers.runNixOSTest {
     with subtest("Later starts build nothing and need no network"):
         machine.succeed("systemctl stop binary-cache.service; nix-collect-garbage")
         before = time.monotonic()
-        out = start("gnome-calculator", "org.gnome.Calculator", shared="network;ipc;")
+        out = start("gnome-calculator", "org.gnome.Calculator", shared="ipc;network;")
         print(f"second start: {time.monotonic() - before:.2f} s")
         assert "Preparing" not in out, out
         start("gnome-system-monitor", "org.flatnix.run.gnome-system-monitor")
@@ -208,7 +208,7 @@ pkgs.testers.runNixOSTest {
         ]:
             state = shlex.quote(json.dumps(good | change))
             machine.succeed(f"echo {state} > {ACCEPTED}/gnome-calculator.json")
-            start("gnome-calculator", "org.gnome.Calculator", env, shared="network;ipc;")
+            start("gnome-calculator", "org.gnome.Calculator", env, shared="ipc;network;")
         # As if it had been accepted before flatnix was there
         old = {name: value for name, value in good.items() if name not in ("wrapper", "sandbox")}
         machine.succeed(f"echo {shlex.quote(json.dumps(old))} > {ACCEPTED}/gnome-calculator.json")
