@@ -1155,7 +1155,12 @@ let
         if mimeTypes != null || !lib.hasInfix "%" desktopExecArgs then
           [ ]
         else
-          lib.filter (x: x != "") (lib.splitString ";" (sourceEntry.fileTypes or ""));
+          # LibreOffice has one entry for each of its programs, and all start the same one
+          lib.unique (
+            lib.concatMap (entry: lib.filter (x: x != "") (lib.splitString ";" entry.fileTypes)) (
+              lib.optionals (sourceEntry ? fileTypes) knownEntries
+            )
+          );
       filesItem = makeDesktopItem {
         name = finalDesktopId;
         exec = desktopExec + desktopExecArgs;

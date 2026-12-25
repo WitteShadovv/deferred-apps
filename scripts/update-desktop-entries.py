@@ -357,7 +357,8 @@ def by_name(
     for attr, package in found.items():
         last = attr.rpartition(".")[2]
         entry = entries.get(attr, [])
-        if last == attr:
+        # With the whole name it is clear that kdePackages.ark is the archive manager
+        if last == attr or last in taken:
             chosen[attr] = entry
         for name in {last, package["pname"], attr.removesuffix("-unwrapped")} - {attr}:
             if entry not in others[name]:

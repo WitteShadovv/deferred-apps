@@ -158,8 +158,10 @@ class NamesTest(unittest.TestCase):
             },
         )
         # In nixpkgs, `edit` can be another app
-        self.assertNotIn("edit", script.by_name(found, entries, {"edit", "calc"}))
-        self.assertIn("calc", script.by_name(found, entries, {"edit", "calc"}))
+        chosen = script.by_name(found, entries, {"edit", "calc"})
+        self.assertNotIn("edit", chosen)
+        self.assertEqual(chosen["kdePackages.edit"], ["kdePackages.edit"])
+        self.assertIn("calc", chosen)
 
 
 class CacheTest(unittest.TestCase):

@@ -444,6 +444,7 @@ in
       handbrake = app "handbrake" "HandBrakeCLI";
       testdisk = app "testdisk" "testdisk";
       rage = app "rage" "rage";
+      libreoffice = app "libreoffice" "libreoffice";
     in
     mkCheck "output-desktop-known-program" (
       # The entry starts gimp-3.2
@@ -460,6 +461,9 @@ in
       # In nixpkgs, enlightenment.rage is a video player and rage encrypts files
       && !(rage ? filesItem)
       && !has rage "Comment=Video player"
+      # From the entry of Calc. The launcher starts the program for all of them.
+      && lib.hasInfix "application/vnd.oasis.opendocument.spreadsheet" libreoffice.filesItem.text
+      && lib.hasInfix "/deferred-libreoffice %U\n" libreoffice.filesItem.text
     );
 
   output-desktop-id-invalid = testShouldFail "output-desktop-id-invalid" (mkDeferredApp {
