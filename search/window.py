@@ -760,7 +760,8 @@ class Card(Adw.NavigationPage):
         self.change(pill(text, self.window.actions.accept, "suggested-action"))
         self.say("The package has changed. Please check it again." if changed else "")
         amount = size(plan.get("download_bytes")) or "size unknown"
-        self.window.announce(f"{text}, {amount}" if text != "Start" else text)
+        parts = [f"{text}, {amount}" if text != "Start" else text, *notes(plan)]
+        self.window.announce(". ".join(part.rstrip(".") for part in parts))
 
     def progress(self, percent, text):
         if not self.busy:

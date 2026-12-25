@@ -572,6 +572,15 @@ class StateTest(unittest.TestCase):
 
     # Screen readers
 
+    def test_the_question_is_read_out_with_its_notes(self):
+        card = self.card()
+        self.window.announce = mock.Mock()
+        card.ask({**PLAN, "will_build": True, "warning": "Not pinned."})
+        self.window.announce.assert_called_once_with(
+            "Download and Start, 123 MB. The files come from the vendor and are prepared"
+            " on this computer. Not pinned"
+        )
+
     def test_no_crash_without_a_bus_for_screen_readers(self):
         code = (
             f"import sys; sys.path[:0] = [{str(HERE)!r}, {str(HERE / 'tests')!r}]\n"
