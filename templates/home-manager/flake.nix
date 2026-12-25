@@ -8,7 +8,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     deferred-apps = {
-      url = "github:WitteShadovv/deferred-apps/v0.5.1";
+      url = "github:WitteShadovv/deferred-apps/v0.6.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
