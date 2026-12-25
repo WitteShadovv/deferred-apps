@@ -156,6 +156,9 @@ in
         found = script.app_ids(listing)
         assert found == expected, found
         assert list(found) == sorted(found)
+        # `edit` is another app in nixpkgs
+        found = script.app_ids(listing, {"edit", "calc"})
+        assert "edit" not in found and "calc" in found, found
 
         ids = json.load(open(sys.argv[2]))
         assert len(ids) >= script.MINIMUM
@@ -167,7 +170,13 @@ in
 
   # Test: the script that writes lib/desktop-entries.json
   lib-desktop-entries-script =
-    pkgs.runCommand "check-lib-desktop-entries-script" { nativeBuildInputs = [ pkgs.python3 ]; }
+    pkgs.runCommand "check-lib-desktop-entries-script"
+      {
+        nativeBuildInputs = [
+          pkgs.python3
+          pkgs.desktop-file-utils
+        ];
+      }
       ''
         python3 -B ${./desktop-entries-test.py} ${../scripts/update-desktop-entries.py} \
           ${../lib/desktop-entries.json}
@@ -232,12 +241,12 @@ in
   # DESKTOP NAME PARAMETER
   # ===========================================================================
 
-  # Test: Auto-generated desktop name (obs-studio -> "Obs Studio")
+  # Test: Auto-generated desktop name (git-crypt -> "Git Crypt")
   lib-desktopName-auto =
-    mkBuildCheck "lib-desktopName-auto" (deferredAppsLib.mkDeferredApp { pname = "obs-studio"; })
+    mkBuildCheck "lib-desktopName-auto" (deferredAppsLib.mkDeferredApp { pname = "git-crypt"; })
       ''
-        grep -q 'Name=Obs Studio' "$drvPath/share/applications/obs-studio.desktop" || \
-          { echo "FAIL: desktop name should be 'Obs Studio'"; exit 1; }
+        grep -q 'Name=Git Crypt' "$drvPath/share/applications/git-crypt.desktop" || \
+          { echo "FAIL: desktop name should be 'Git Crypt'"; exit 1; }
       '';
 
   # Test: Custom desktop name

@@ -341,9 +341,9 @@ in
 
   # Test: Desktop name is generated from package pname
   pkg-desktopName-auto =
-    mkBuildCheck "pkg-desktopName-auto" (deferredAppsLib.mkDeferredApp { package = pkgs.obs-studio; })
+    mkBuildCheck "pkg-desktopName-auto" (deferredAppsLib.mkDeferredApp { package = pkgs.git-crypt; })
       ''
-        grep -q 'Name=Obs Studio' "$drvPath/share/applications/obs-studio.desktop" || \
+        grep -q 'Name=Git Crypt' "$drvPath/share/applications/git-crypt.desktop" || \
           { echo "FAIL: desktop name should be generated from pname"; exit 1; }
       '';
 

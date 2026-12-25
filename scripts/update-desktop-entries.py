@@ -29,6 +29,7 @@ import re
 import shlex
 import sys
 import threading
+from collections.abc import Collection
 
 from compression import zstd
 
@@ -57,7 +58,154 @@ KEYS = (
     "Actions",
     "StartupWMClass",
 )
-ACTION_KEYS = ("Name", "Exec")
+# The registered categories of the menu specification. Others are an error in an entry,
+# and so are TrayIcon, Applet and Shell without OnlyShowIn.
+CATEGORIES = frozenset(
+    [
+        "AudioVideo",
+        "Audio",
+        "Video",
+        "Development",
+        "Education",
+        "Game",
+        "Graphics",
+        "Network",
+        "Office",
+        "Science",
+        "Settings",
+        "System",
+        "Utility",
+        "2DGraphics",
+        "3DGraphics",
+        "Accessibility",
+        "ActionGame",
+        "AdventureGame",
+        "Adult",
+        "Amusement",
+        "ArcadeGame",
+        "Archiving",
+        "Art",
+        "ArtificialIntelligence",
+        "Astronomy",
+        "AudioVideoEditing",
+        "Biology",
+        "BlocksGame",
+        "BoardGame",
+        "Building",
+        "COSMIC",
+        "Calculator",
+        "Calendar",
+        "CardGame",
+        "Chart",
+        "Chat",
+        "Chemistry",
+        "Clock",
+        "Compression",
+        "ComputerScience",
+        "ConsoleOnly",
+        "Construction",
+        "ContactManagement",
+        "Core",
+        "DataVisualization",
+        "Database",
+        "Debugger",
+        "DesktopSettings",
+        "Dialup",
+        "Dictionary",
+        "DiscBurning",
+        "Documentation",
+        "Economy",
+        "Electricity",
+        "Electronics",
+        "Email",
+        "Emulator",
+        "Engineering",
+        "Feed",
+        "FileManager",
+        "FileTools",
+        "FileTransfer",
+        "Filesystem",
+        "Finance",
+        "FlowChart",
+        "GNOME",
+        "GTK",
+        "GUIDesigner",
+        "Geography",
+        "Geology",
+        "Geoscience",
+        "HamRadio",
+        "HardwareSettings",
+        "History",
+        "Humanities",
+        "IDE",
+        "IRCClient",
+        "ImageProcessing",
+        "InstantMessaging",
+        "Java",
+        "KDE",
+        "KidsGame",
+        "LXQt",
+        "Languages",
+        "Literature",
+        "LogicGame",
+        "Maps",
+        "Math",
+        "MedicalSoftware",
+        "Midi",
+        "Mixer",
+        "Monitor",
+        "Motif",
+        "Music",
+        "News",
+        "NumericalAnalysis",
+        "OCR",
+        "P2P",
+        "PDA",
+        "PackageManager",
+        "ParallelComputing",
+        "Photography",
+        "Physics",
+        "Player",
+        "Presentation",
+        "Printing",
+        "Profiling",
+        "ProjectManagement",
+        "Publishing",
+        "Qt",
+        "RasterGraphics",
+        "Recorder",
+        "RemoteAccess",
+        "RevisionControl",
+        "Robotics",
+        "RolePlaying",
+        "Scanning",
+        "Security",
+        "Sequencer",
+        "Shooter",
+        "Simulation",
+        "Spirituality",
+        "Sports",
+        "SportsGame",
+        "Spreadsheet",
+        "StrategyGame",
+        "TV",
+        "Telephony",
+        "TelephonyTools",
+        "TerminalEmulator",
+        "TextEditor",
+        "TextTools",
+        "Translation",
+        "Tuner",
+        "VectorGraphics",
+        "VideoConference",
+        "Viewer",
+        "WebBrowser",
+        "WebDevelopment",
+        "WordProcessor",
+        "XFCE",
+    ]
+)
+FIELD_CODE = re.compile(r"(?<!\S)%[fFuU](?!\S)")
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
 FAILURES = (OSError, ValueError, LookupError, http.client.HTTPException, zstd.ZstdError)
 LARGEST = 100_000  # bytes of a desktop entry
@@ -83,13 +231,32 @@ def load(name: str):
 
 def command(line: str) -> str | None:
     """An Exec line without what belongs to one build: the program and its arguments."""
-    program, _, arguments = line.partition(" ")
-    program = program.strip('"').rpartition("/")[2]
+    # The variables are for the installed app, and a launcher starts the app by itself
+    line = re.sub(r"^(\S*/)?env\s+(\w+=\S*\s+)*", "", line)
+    # The arguments in there are for the shell
+    if inner := re.match(r"(?:\S*/)?(?:ba)?sh -c [\"']?([\w.+/-]+)", line):
+        line = inner[1]
+    if quoted := re.match(r'"([^"]*)"(.*)', line):
+        program, arguments = quoted[1], quoted[2].strip()
+    else:
+        program, _, arguments = line.partition(" ")
+    program = program.rpartition("/")[2]
     if not re.fullmatch(r"[\w.+-]+", program):
         return None
     if "/nix/store/" in arguments:
-        arguments = " ".join(re.findall(r"(?<!\S)%[fFuU](?!\S)", arguments)[:1])
+        arguments = " ".join(FIELD_CODE.findall(arguments)[:1])
+    # Only one of them is allowed
+    if len(FIELD_CODE.findall(arguments)) > 1:
+        first = FIELD_CODE.search(arguments).end()
+        rest = FIELD_CODE.sub("", arguments[first:]).split()
+        arguments = " ".join([arguments[:first], *rest])
     return f"{program} {arguments}".strip()
+
+
+def categories(value: str) -> str:
+    """Only what desktop-file-validate accepts. A launcher with others does not build."""
+    names = [n for n in value.split(";") if n in CATEGORIES or n.startswith("X-")]
+    return "".join(f"{name};" for name in names)
 
 
 def parse(text: str) -> dict[str, dict[str, str]] | None:
@@ -115,6 +282,10 @@ def parse(text: str) -> dict[str, dict[str, str]] | None:
     # An icon in the store belongs to one build as well
     if "/" in main.get("Icon", ""):
         del entry["Desktop Entry"]["Icon"]
+    if kept := categories(main.get("Categories", "")):
+        entry["Desktop Entry"]["Categories"] = kept
+    else:
+        entry["Desktop Entry"].pop("Categories", None)
     if main.get("Terminal") != "true":
         entry["Desktop Entry"].pop("Terminal", None)
     for action in filter(None, main.get("Actions", "").split(";")):
@@ -126,20 +297,37 @@ def parse(text: str) -> dict[str, dict[str, str]] | None:
     return entry
 
 
+def words(entry: dict) -> list[str]:
+    """The program of an entry and its arguments, without the places for files."""
+    line = entry["Desktop Entry"]["Exec"]
+    try:
+        parts = shlex.split(line)
+    except ValueError:
+        parts = line.split()
+    return [part for part in parts if not part.startswith("%")]
+
+
 def sort_key(item: tuple[str, dict]) -> tuple:
     """The entry of the app itself comes first. Others start it for a special purpose."""
     file, entry = item
-    try:
-        words = shlex.split(entry["Desktop Entry"]["Exec"])
-    except ValueError:
-        words = entry["Desktop Entry"]["Exec"].split()
-    return len([w for w in words if not w.startswith("%")]), len(file), file
+    return len(words(entry)), len(file), file
+
+
+def without_variants(entries: list[dict]) -> list[dict]:
+    """ZynAddSubFX has one entry for each sound system and none for the app itself. No
+    script can know which of them is right, so leave all of them out."""
+    programs = collections.defaultdict(list)
+    for entry in entries:
+        program, *arguments = words(entry)
+        programs[program].append(arguments)
+    unclear = {p for p, found in programs.items() if len(found) > 1 and all(found)}
+    return [entry for entry in entries if words(entry)[0] not in unclear]
 
 
 def visible(files: dict[str, str]) -> list[dict]:
     """The entries of one package, from the texts of its files."""
     found = [(file, entry) for file, text in files.items() if (entry := parse(text))]
-    return [entry for _, entry in sorted(found, key=sort_key)]
+    return without_variants([entry for _, entry in sorted(found, key=sort_key)])
 
 
 # ----------------------------------------------------------------------------
@@ -160,7 +348,9 @@ def packages(listing: str) -> dict[str, dict]:
     return found
 
 
-def by_name(found: dict[str, dict], entries: dict[str, list]) -> dict[str, list]:
+def by_name(
+    found: dict[str, dict], entries: dict[str, list], taken: Collection[str] = ()
+) -> dict[str, list]:
     """The entries under every name that a launcher may ask for, like in app_ids()."""
     chosen = {}
     others = collections.defaultdict(list)
@@ -173,7 +363,7 @@ def by_name(found: dict[str, dict], entries: dict[str, list]) -> dict[str, list]
             if entry not in others[name]:
                 others[name].append(entry)
     for name, candidates in others.items():
-        if name not in chosen and len(candidates) == 1:
+        if name not in chosen and name not in taken and len(candidates) == 1:
             chosen[name] = candidates[0]
     return {name: chosen[name] for name in sorted(chosen) if chosen[name]}
 
@@ -335,7 +525,9 @@ def main() -> None:
     options = parser.parse_args()
     sys.argv[1:] = [options.directory] if options.directory else []
 
-    found = packages(load("update-app-ids").listing(FILES))
+    app_ids = load("update-app-ids")
+    found = packages(app_ids.listing(FILES))
+    taken = app_ids.strangers({attr: p["pname"] for attr, p in found.items()})
     apps = set(json.loads(KNOWN_APPS.read_text(encoding="utf-8"))["apps"])
     entries, skipped, failed = read_all(found, Cache(), options.max_mb * 1e6, apps)
     for path, error in sorted(failed.items()):
@@ -343,10 +535,11 @@ def main() -> None:
     if len(failed) > len(found) / 50:
         raise SystemExit(f"{len(failed)} packages failed, {TARGET} is unchanged")
 
-    result = by_name({a: p for a, p in found.items() if a in entries}, entries)
+    read = {a: p for a, p in found.items() if a in entries}
+    result = by_name(read, entries, taken)
     # What was not read this time stays as it was
     known = json.loads(TARGET.read_text(encoding="utf-8")) if TARGET.exists() else {}
-    for name in by_name(found, {attr: [{}] for attr in skipped}):
+    for name in by_name(found, {attr: [{}] for attr in skipped}, taken):
         if name in known:
             result.setdefault(name, known[name])
     if len(result) < MINIMUM:

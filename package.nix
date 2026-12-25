@@ -478,6 +478,64 @@ let
   # Written by scripts/update-desktop-entries.py.
   getKnownEntries = getKnown ./lib/desktop-entries.json [ ];
 
+  # The entries from getKnownEntries that fit an app. The scripts do not know which program
+  # the launcher starts. testdisk only has the entry of QPhotoRec, a second program.
+  #
+  # An entry for exe is used as a whole. If only the names agree, such as MPlayer with
+  # gmplayer, its texts are right, but its arguments and file types are for the other one.
+  fitKnownEntries =
+    exe: names: entries:
+    let
+      # gimp-3.2, djview4 and xournalpp-wrapper start the same app
+      programOf =
+        exec:
+        let
+          program = lib.toLower (baseNameOf (lib.head (lib.splitString " " exec)));
+          parts = builtins.match "(.*[a-z+])([-_]?[0-9][0-9.]*|[-_](wrapper|launcher))" program;
+        in
+        if parts == null then program else lib.head parts;
+      startsApp = exec: programOf exec == programOf exe;
+      plain =
+        name:
+        lib.concatStrings (
+          lib.filter lib.isString (
+            builtins.split "[^a-z0-9]" (lib.replaceStrings [ "+" ] [ "p" ] (lib.toLower name))
+          )
+        );
+      withExe =
+        section:
+        if startsApp (section.Exec or "") then
+          section
+          // {
+            Exec = lib.concatStringsSep " " ([ exe ] ++ lib.tail (lib.splitString " " section.Exec));
+          }
+        else
+          section;
+      fit =
+        entry:
+        let
+          main = entry."Desktop Entry";
+        in
+        if startsApp main.Exec then
+          [ (lib.mapAttrs (_: withExe) entry) ]
+        else if lib.elem (plain main.Name) (map plain names) then
+          [
+            {
+              "Desktop Entry" = removeAttrs main [
+                "Exec"
+                "Terminal"
+                "MimeType"
+                "Actions"
+              ];
+            }
+          ]
+        else
+          [ ];
+      isExact = entry: getExecArgs exe entry."Desktop Entry".Exec != null;
+      sorted = lib.partition isExact entries;
+    in
+    lib.concatMap fit (sorted.right ++ sorted.wrong);
+
   # The arguments after the program of an Exec line, or null if the line starts
   # another program than exe
   getExecArgs =
@@ -843,7 +901,7 @@ let
           # Not in the entry in the menu, see filesItem
           fileTypes = entry."Desktop Entry".MimeType or "";
         }
-      ) (getKnownEntries knownName);
+      ) (fitKnownEntries finalExe [ knownName finalExe ] (getKnownEntries knownName));
 
       # An app the user renamed (spotify-unstable) needs a name of its own
       isRenamed = pnameOverride != null && hasPackage && pnameOverride != pkgPname;

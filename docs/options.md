@@ -136,7 +136,7 @@ To change an app from `packages` or `cliPackages`, use its `pname`. It can diffe
 
 ## Desktop entries
 
-The launcher takes over the name, categories, file types, search words, right-click actions and window class of the app. It knows them for about 2,900 names in nixpkgs, from the definition of the package or from a list that comes with Deferred Apps. About 900 names in the list have file types.
+The launcher takes over the name, categories, file types, search words, right-click actions and window class of the app. It knows them for more than 2,200 apps in nixpkgs, from the definition of the package or from a list that comes with Deferred Apps. More than 600 of the apps in the list have file types.
 
 For other apps you can set them yourself, and you can change what was taken over. Without `mimeTypes` the app does not appear under "Open with". Without `categories` it goes into "Utility", which many menus call "Accessories".
 

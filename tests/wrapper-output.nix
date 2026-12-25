@@ -423,6 +423,45 @@ in
       }) "Name=Fancy!"
     );
 
+  # The program of an entry decides what a launcher takes from it
+  output-desktop-known-program =
+    let
+      # Packages that are only a name and a program
+      app =
+        pname: mainProgram:
+        mkDeferredApp {
+          package = pkgs.hello // {
+            inherit pname;
+            meta = pkgs.hello.meta // {
+              inherit mainProgram;
+            };
+          };
+        };
+      has = launcher: line: lib.hasInfix "\n${line}\n" launcher.desktopItem.text;
+      hasKey = launcher: key: lib.hasInfix "\n${key}=" launcher.desktopItem.text;
+      gimp = app "gimp" "gimp";
+      djview = app "djview" "djview";
+      handbrake = app "handbrake" "HandBrakeCLI";
+      testdisk = app "testdisk" "testdisk";
+      rage = app "rage" "rage";
+    in
+    mkCheck "output-desktop-known-program" (
+      # The entry starts gimp-3.2
+      has gimp "Name=GNU Image Manipulation Program"
+      && lib.hasInfix "image/png" gimp.filesItem.text
+      # djview4 %f: a file name, not a URL
+      && lib.hasInfix "/deferred-djview %f\n" djview.filesItem.text
+      # The entry starts ghb. HandBrakeCLI cannot open a video in a window.
+      && has handbrake "Name=HandBrake"
+      && hasKey handbrake "Categories"
+      && !(handbrake ? filesItem)
+      # The only entry is for QPhotoRec
+      && has testdisk "Name=Testdisk"
+      # In nixpkgs, enlightenment.rage is a video player and rage encrypts files
+      && !(rage ? filesItem)
+      && !has rage "Comment=Video player"
+    );
+
   output-desktop-id-invalid = testShouldFail "output-desktop-id-invalid" (mkDeferredApp {
     pname = "hello";
     desktopId = "../evil";

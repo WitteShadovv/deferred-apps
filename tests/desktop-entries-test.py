@@ -6,8 +6,11 @@ desktop-entries-test.py SCRIPT LIST
 import importlib.util
 import io
 import json
+import pathlib
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 from compression import zstd
@@ -55,6 +58,10 @@ class ParseTest(unittest.TestCase):
             f"app --data {STORE}-data-1/share %f": "app %f",
             f"app --data {STORE}-data-1/share": "app",
             f"app --url=%u --data {STORE}-data-1/share": "app",
+            "env A=1 B= app --new %F": "app --new %F",
+            f"/usr/bin/env A=1 {STORE}-app-1/bin/app %F": "app %F",
+            'sh -c "app >/dev/null 2>&1"': "app",
+            "app %u --x %U": "app %u --x",
         }
         for line, expected in cases.items():
             with self.subTest(line):
@@ -72,6 +79,7 @@ class ParseTest(unittest.TestCase):
             ["Name=X"],
             ["Exec=x"],
             ["Name=X", "Exec=$(touch x)"],
+            ["Name=X", 'Exec="Two Words" %u'],
         ):
             with self.subTest(lines):
                 self.assertIsNone(script.parse(entry(*lines)))
@@ -81,6 +89,29 @@ class ParseTest(unittest.TestCase):
     def test_control_characters_are_left_out(self):
         found = script.parse(entry("Name=X", "Comment=a\x1b[31mb", "Exec=x"))
         self.assertEqual(found, {"Desktop Entry": {"Name": "X", "Exec": "x"}})
+
+    def test_categories_that_would_stop_a_build(self):
+        cases = {
+            "Audio;AudioEditing;X-Jack": "Audio;X-Jack;",
+            "TrayIcon;Utility;": "Utility;",
+            "Graphics,2DGraphics;": None,
+        }
+        for value, expected in cases.items():
+            with self.subTest(value):
+                found = script.parse(entry("Name=X", "Exec=x", f"Categories={value}"))
+                self.assertEqual(found["Desktop Entry"].get("Categories"), expected)
+
+    def test_variants_without_the_app_itself(self):
+        def names(*lines):
+            files = {
+                f"{number}.desktop": entry(f"Name={number}", f"Exec={line}")
+                for number, line in enumerate(lines)
+            }
+            return [e["Desktop Entry"]["Name"] for e in script.visible(files)]
+
+        self.assertEqual(names("synth -O oss", "synth -O jack", "other"), ["2"])
+        self.assertEqual(names("synth -O oss", "synth %f"), ["1", "0"])
+        self.assertEqual(names("synth -O oss"), ["0"])
 
     def test_the_app_itself_comes_first(self):
         files = {
@@ -126,6 +157,9 @@ class NamesTest(unittest.TestCase):
                 "some-attr": ["some-attr"],
             },
         )
+        # In nixpkgs, `edit` can be another app
+        self.assertNotIn("edit", script.by_name(found, entries, {"edit", "calc"}))
+        self.assertIn("calc", script.by_name(found, entries, {"edit", "calc"}))
 
 
 class CacheTest(unittest.TestCase):
@@ -231,6 +265,37 @@ class ListTest(unittest.TestCase):
                 self.assertLessEqual(set(entry["Desktop Entry"]), set(script.KEYS))
                 self.assertTrue(entry["Desktop Entry"]["Name"])
                 self.assertTrue(re.match(r"[\w.+-]+", entry["Desktop Entry"]["Exec"]))
+
+    def test_every_entry_is_valid(self):
+        """The build of a launcher stops if its entry is not."""
+        with open(LIST, encoding="utf-8") as file:
+            known = json.load(file)
+        with tempfile.TemporaryDirectory() as directory:
+            for name, entries in known.items():
+                for number, sections in enumerate(entries):
+                    main = {"Type": "Application"} | sections["Desktop Entry"]
+                    # Launchers leave out actions without a section
+                    actions = [
+                        action
+                        for action in main.pop("Actions", "").split(";")
+                        if f"Desktop Action {action}" in sections
+                    ]
+                    if actions:
+                        main["Actions"] = "".join(f"{action};" for action in actions)
+                    lines = []
+                    for title, values in (sections | {"Desktop Entry": main}).items():
+                        lines.append(f"[{title}]")
+                        lines += [f"{key}={value}" for key, value in values.items()]
+                    path = pathlib.Path(directory, f"{name}-{number}.desktop")
+                    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            files = sorted(map(str, pathlib.Path(directory).iterdir()))
+            result = subprocess.run(
+                ["desktop-file-validate", "--no-hints", "--no-warn-deprecated", *files],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        self.assertEqual(result.returncode, 0, result.stdout[-3000:] + result.stderr)
 
 
 if __name__ == "__main__":
