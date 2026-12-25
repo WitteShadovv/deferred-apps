@@ -4,10 +4,11 @@
 Every launcher ships a manifest, share/deferred-apps/apps.d/<name>.json. This
 command reads the manifests of all profiles and asks Nix about the packages.
 
-Two rules hold everywhere in this file:
+These rules hold everywhere in this file:
   - Text from a manifest is untrusted. `parse_manifest` checks everything that
     becomes a file name or an argument, and `clean` everything that is printed.
-  - Only `clean` removes something: links in our own GC root directory.
+  - Only `clean` and `sandbox` remove something: links in our own GC root directory,
+    and the stored answer of one app.
   - Only `stop` sends a signal: to a launcher of the same user, while it downloads.
 And one for `rescue`: it changes no file and switches to nothing.
 """
@@ -168,6 +169,8 @@ class App:
     updates_in_background: bool
     # With keepCompressed: a file that exists while the app can be unpacked
     compressed_copy: str | None
+    # With flatnix.ask: the launcher asks if the app should run in the sandbox
+    asks_for_sandbox: bool
     manifest: str
 
     @property
@@ -268,6 +271,7 @@ def parse_manifest(data, file_name):
         keep_for_hours=keep_for_hours,
         updates_in_background=text("updates") == "background",
         compressed_copy=compressed_copy,
+        asks_for_sandbox=flag("sandboxQuestion"),
         manifest="",
     )
 
@@ -781,12 +785,16 @@ def report_problems(manifests, need_apps=True):
         warn("found no apps")
 
 
-def update_record(app):
-    """The file with the versions that ran, see wrappers/update.sh."""
+def state_dir():
     state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
         "~/.local/state"
     )
-    return f"{state_home}/deferred-apps/updates/{app.name}"
+    return f"{state_home}/deferred-apps"
+
+
+def update_record(app):
+    """The file with the versions that ran, see wrappers/update.sh."""
+    return f"{state_dir()}/updates/{app.name}"
 
 
 def lock_dir():
@@ -1493,6 +1501,99 @@ def cmd_stop(args):
     if args.all and not found and not failed:
         say("No launcher is downloading anything.")
     return EXIT_FAILED if failed else EXIT_OK
+
+
+SANDBOX_ANSWERS = {"on": b"on\n", "off": b"off\n"}
+
+
+def open_answer_dir(create):
+    """The directory with the answers to flatnix.ask, see wrappers/ask-sandbox.sh.
+    None if there is none that the launchers would use."""
+    path = f"{state_dir()}/sandbox"
+    if not os.path.isabs(path):
+        if create:
+            raise CliError("XDG_STATE_HOME is no absolute path")
+        return None
+    if create:
+        os.umask(0o077)
+        os.makedirs(path, exist_ok=True)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        if create:
+            raise
+        return None
+    if os.fstat(fd).st_uid == os.geteuid():
+        return fd
+    os.close(fd)
+    if create:
+        raise CliError(f"{path} belongs to another user")
+    return None
+
+
+def sandbox_answer(app):
+    """What the launcher would read: "on", "off" or None."""
+    directory = open_answer_dir(create=False)
+    if directory is None:
+        return None
+    try:
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+        with open(os.open(app.name, flags, dir_fd=directory), "rb") as file:
+            info = os.fstat(file.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid():
+                return None
+            text = file.read(16)
+    except OSError:
+        return None
+    finally:
+        os.close(directory)
+    return next((word for word, data in SANDBOX_ANSWERS.items() if data == text), None)
+
+
+def store_sandbox_answer(app, answer):
+    """Replaces the file, so that no link is followed. `ask` removes it."""
+    if answer == "ask":
+        directory = open_answer_dir(create=False)
+        if directory is not None:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(app.name, dir_fd=directory)
+            os.close(directory)
+        return
+    directory = open_answer_dir(create=True)
+    # The name of an app never starts with a dot
+    temporary = f".{app.name}.{os.urandom(6).hex()}"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+    try:
+        with open(os.open(temporary, flags, 0o600, dir_fd=directory), "wb") as file:
+            file.write(SANDBOX_ANSWERS[answer])
+        os.rename(temporary, app.name, src_dir_fd=directory, dst_dir_fd=directory)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary, dir_fd=directory)
+        raise
+    finally:
+        os.close(directory)
+
+
+def cmd_sandbox(args):
+    (app,) = select_apps(load_manifests(), [args.name])
+    if not app.asks_for_sandbox:
+        raise CliError(
+            f"{app.name} does not ask about a sandbox, its configuration decides that "
+            "(option flatnix.ask)"
+        )
+    if args.answer:
+        try:
+            store_sandbox_answer(app, args.answer)
+        except OSError as error:
+            raise CliError(f"cannot store the answer: {error.strerror}") from None
+    texts = {
+        "on": "runs in the sandbox",
+        "off": "runs without a sandbox",
+        None: "asks at the next launch",
+    }
+    say(f"{app.name}: {texts[sandbox_answer(app)]}")
+    return EXIT_OK
 
 
 def confirm(question, refusal):
@@ -2990,6 +3091,23 @@ def build_parser():
         "the system fetch service, folders, or apps in the recipe mode of flatnix.",
     )
     stop.add_argument("--all", action="store_true", help="all of these downloads")
+
+    sandbox = commands.add_parser(
+        "sandbox",
+        help="show or change whether an app runs in the sandbox",
+        description="For apps that ask at the first launch whether to run in the sandbox "
+        "of flatnix (option flatnix.ask). Shows the answer, or changes it from the next "
+        "launch on.",
+        allow_abbrev=False,
+    )
+    sandbox.add_argument("name", type=app_name, metavar="NAME", help="name of an app")
+    sandbox.add_argument(
+        "answer",
+        nargs="?",
+        choices=["on", "off", "ask"],
+        help="run in the sandbox, run without one, or ask again",
+    )
+    sandbox.set_defaults(run=cmd_sandbox)
 
     clean_parser = command(
         "clean",
