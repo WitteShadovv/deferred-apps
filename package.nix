@@ -438,13 +438,13 @@ let
     ).sections;
 
   # The desktop entry that a package generates with makeDesktopItem, parsed.
-  # Its text is known at evaluation, so nothing is built or downloaded.
+  # Its text is known at evaluation, so nothing is built or downloaded. Other packages
+  # ship it as a file. For them this uses `known`, the entries from getKnownEntries.
   #
   # Some packages have entries for several programs, so this prefers the one
-  # that starts exe. Returns { } if it is not clear which entry is the right one,
-  # and for packages that ship their desktop entry in another way.
+  # that starts exe. Returns { } if it is not clear which entry is the right one.
   getDesktopEntry =
-    exe: pkg:
+    exe: known: pkg:
     let
       items = lib.toList (pkg.desktopItems or [ ]) ++ lib.toList (pkg.desktopItem or [ ]);
       texts = map (item: builtins.unsafeDiscardStringContext item.text) (
@@ -455,19 +455,28 @@ let
         entry: entry ? "Desktop Entry" && (entry."Desktop Entry".NoDisplay or "false") != "true"
       ) (map parseDesktopEntry texts);
       result = builtins.tryEval (builtins.deepSeq visible visible);
-      entries = if result.success then result.value else [ ];
+      own = if result.success then result.value else [ ];
+      entries = if own != [ ] then own else known;
       startsExe = entry: getExecArgs exe (entry."Desktop Entry".Exec or "") != null;
       fallback = if lib.length entries == 1 then lib.head entries else { };
     in
     lib.findFirst startsExe fallback entries;
 
-  # The ID of an app in nixpkgs, such as org.gnome.Calculator, or null. Desktops find the
-  # entry of a window by it. Written by scripts/update-app-ids.py.
-  getAppId =
+  # What the scripts have found out about the apps in nixpkgs, by name
+  getKnown =
+    file: default:
     let
-      appIds = lib.importJSON ./lib/app-ids.json;
+      found = lib.importJSON file;
     in
-    pname: appIds.${pname} or appIds.${lib.last (parsePname pname)} or null;
+    pname: found.${pname} or found.${lib.last (parsePname pname)} or default;
+
+  # The ID of an app, such as org.gnome.Calculator, or null. Desktops find the entry of a
+  # window by it. Written by scripts/update-app-ids.py.
+  getAppId = getKnown ./lib/app-ids.json null;
+
+  # The desktop entries in the files of a package, parsed and without the hidden ones.
+  # Written by scripts/update-desktop-entries.py.
+  getKnownEntries = getKnown ./lib/desktop-entries.json [ ];
 
   # The arguments after the program of an Exec line, or null if the line starts
   # another program than exe
@@ -802,7 +811,10 @@ let
 
       sourcePackage = if hasPackage then package else pnamePackage;
       sourceEntry =
-        if cliOnlyBool || sourcePackage == null then { } else getDesktopEntry finalExe sourcePackage;
+        if cliOnlyBool || sourcePackage == null then
+          { }
+        else
+          getDesktopEntry finalExe (lib.optionals isKnownApp (getKnownEntries knownName)) sourcePackage;
       sourceMain = sourceEntry."Desktop Entry" or { };
       sourceText =
         key: if sourceMain.${key} or "" == "" then null else fromDesktopString sourceMain.${key};
@@ -813,15 +825,12 @@ let
       firstOf = values: lib.findFirst (value: value != null) null values;
 
       # Another flake can use the name for something else, and another program of the
-      # package has another ID
-      knownAppId =
-        if
-          flakeRef == "nixpkgs"
-          && (exe == null || sourcePackage != null && finalExe == getMainProgramFromPackage sourcePackage)
-        then
-          getAppId (if hasPackage then pkgPname else validatedPname)
-        else
-          null;
+      # package has another ID and another entry
+      isKnownApp =
+        flakeRef == "nixpkgs"
+        && (exe == null || sourcePackage != null && finalExe == getMainProgramFromPackage sourcePackage);
+      knownName = if hasPackage then pkgPname else validatedPname;
+      knownAppId = if isKnownApp then getAppId knownName else null;
 
       # An app the user renamed (spotify-unstable) needs a name of its own
       isRenamed = pnameOverride != null && hasPackage && pnameOverride != pkgPname;

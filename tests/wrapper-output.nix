@@ -381,6 +381,41 @@ in
           { echo "FAIL: no private window action"; exit 1; }
       '';
 
+  # Its entry is a file in the package, so it comes from lib/desktop-entries.json
+  output-desktop-known =
+    let
+      textOf = args: (mkDeferredApp args).desktopItem.text;
+      known = textOf { package = pkgs.htop; };
+      has = text: line: lib.hasInfix "\n${line}\n" text;
+    in
+    mkCheck "output-desktop-known" (
+      has known "Name=Htop"
+      && has known "GenericName=Process Viewer"
+      && has known "Terminal=true"
+      && has (textOf { pname = "htop"; }) "GenericName=Process Viewer"
+      # What the user has set wins
+      && has (textOf {
+        package = pkgs.htop;
+        desktopName = "Mine";
+      }) "Name=Mine"
+      # The same name in another flake, or another program, is another app
+      && !has (textOf {
+        pname = "htop";
+        exe = "htop";
+        flakeRef = "github:someone/else";
+      }) "GenericName=Process Viewer"
+      && !has (textOf {
+        package = pkgs.htop;
+        exe = "other";
+      }) "GenericName=Process Viewer"
+      # The entry in nixpkgs is newer than the list
+      && has (textOf {
+        package = fancyPackage // {
+          pname = "htop";
+        };
+      }) "Name=Fancy!"
+    );
+
   output-desktop-id-invalid = testShouldFail "output-desktop-id-invalid" (mkDeferredApp {
     pname = "hello";
     desktopId = "../evil";

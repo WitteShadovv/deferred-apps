@@ -165,6 +165,15 @@ in
         touch "$out"
       '';
 
+  # Test: the script that writes lib/desktop-entries.json
+  lib-desktop-entries-script =
+    pkgs.runCommand "check-lib-desktop-entries-script" { nativeBuildInputs = [ pkgs.python3 ]; }
+      ''
+        python3 -B ${./desktop-entries-test.py} ${../scripts/update-desktop-entries.py} \
+          ${../lib/desktop-entries.json}
+        touch "$out"
+      '';
+
   # Test: StartupNotify=true is present
   lib-desktop-startupNotify =
     mkBuildCheck "lib-desktop-startupNotify" (deferredAppsLib.mkDeferredApp { pname = "hello"; })
