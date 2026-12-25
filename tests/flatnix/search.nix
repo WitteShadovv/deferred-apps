@@ -202,17 +202,17 @@ pkgs.testers.runNixOSTest {
         for change in [
             {},
             {"wrapper": CALCULATOR},
-            {"wrapper": copy},
             {"wrapper": other["wrapper"]},
             {"sandbox": "x"},
         ]:
             state = shlex.quote(json.dumps(good | change))
             machine.succeed(f"echo {state} > {ACCEPTED}/gnome-calculator.json")
             start("gnome-calculator", "org.gnome.Calculator", env, shared="ipc;network;")
-        # As if it had been accepted before flatnix was there
-        old = {name: value for name, value in good.items() if name not in ("wrapper", "sandbox")}
-        machine.succeed(f"echo {shlex.quote(json.dumps(old))} > {ACCEPTED}/gnome-calculator.json")
-        must_refuse("gnome-calculator", "Runs in the sandbox")
+        # Accepted before flatnix was there, or not in the store: there is a new question
+        for change in [{"wrapper": None, "sandbox": None}, {"wrapper": copy}]:
+            state = shlex.quote(json.dumps(good | change))
+            machine.succeed(f"echo {state} > {ACCEPTED}/gnome-calculator.json")
+            must_refuse("gnome-calculator", "Runs in the sandbox")
         machine.succeed(f"echo {shlex.quote(json.dumps(good))} > {ACCEPTED}/gnome-calculator.json")
 
     with subtest("Without the option nothing starts, not even an accepted app"):
