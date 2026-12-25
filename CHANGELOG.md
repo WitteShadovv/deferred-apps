@@ -3,6 +3,28 @@
 What changed for users, newest release first. Changes since the last release
 are in [changelog.d](changelog.d/).
 
+## v0.6.0 - 2026-12-25
+
+### Added
+
+- With `flatnix.ask` a launcher asks at the first launch if the app should run in
+  flatnix's sandbox. `true` is for all apps, a list of names only for some.
+- `deferred-apps sandbox NAME` shows or changes the answer.
+
+### Fixed
+
+- The progress in the notification goes on if the clock is set back during a download.
+- If the copy of an app in the binary cache is damaged, `keepCompressed` no longer
+  downloads it again at every request for a check. It waits a day first.
+- A content-addressed package is now refused with a clear error. Its launcher could never
+  start the app, because Nix only knows the store path after the build.
+- If the NixOS and the Home Manager module have the same app, the longer `keepFor` counts.
+  `gcRoot = true` in one of them keeps the app.
+- An app also gets the variable `POSIXLY_CORRECT` if your session sets it.
+- Cancel in the download question of zenity always means no. Before, the app was
+  downloaded if your session set a variable such as `ZENITY_CANCEL` or `DIALOG_CANCEL`
+  to 0.
+
 ## v0.5.1 - 2026-12-25
 
 ### Fixed
