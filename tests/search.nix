@@ -171,7 +171,8 @@ in
         requiredPatterns = [ "deferred-apps-cli" ];
         forbiddenPatterns = [
           "deferred-apps-search"
-          "zenity"
+          "libadwaita"
+          "pygobject"
           "jeepney"
           "gtk"
           "-python3-3"

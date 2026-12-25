@@ -28,9 +28,21 @@
         return machine.execute("journalctl -b -o cat -u slow-cache | grep -F 'GET /nar/'")[1]
 
 
-    def zenity(kind: str) -> bool:
-        """Is this window of the search open?"""
-        return machine.execute(f"pgrep -f -- '[z]enity .*--{kind}'")[0] == 0
+    def state() -> str:
+        """What the window of the search does, from its processes. Empty if there is none."""
+        processes = machine.execute("pgrep -u alice -af '[m]ain.py (open|run) '")[1]
+        if " --accept " in processes:
+            return "download"
+        if "main.py run " in processes:
+            return "lookup"
+        # It asks, shows the list or tells about an error
+        return "waiting" if processes else ""
+
+
+    def nothing_left() -> bool:
+        """No window, no download and no Nix of the user."""
+        nix = machine.execute("pgrep -u alice -af '(^|/)[n]ix-(store|instantiate)'")[1]
+        return not state() and not nix
 
 
     def seen(name: str) -> None:

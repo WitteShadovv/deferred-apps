@@ -277,6 +277,8 @@ def result(attribute, ready=frozenset()):
         "size_upto": entry["size_upto"],
         "state": "ready" if attribute in ready else "new",
         "needs_module": entry["needs_module"],
+        # Without the permissions of an app on Flathub it gets very few
+        "limited": entry["app_id"] is None and sandbox.is_used(),
     }
 
 

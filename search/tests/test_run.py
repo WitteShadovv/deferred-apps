@@ -27,7 +27,8 @@ import sandbox
 def entry(name, **more):
     texts = {"name": name, "generic": "", "description": ""}
     lists = {"keywords": [], "keywords_de": [], "categories": []}
-    return {**texts, **lists, "unfree": False, "needs_module": None, **more}
+    values = {"unfree": False, "size_upto": None, "needs_module": None, "app_id": None}
+    return {**texts, **lists, **values, **more}
 
 
 HASH = "0123456789abcdfghijklmnpqrsvwxyz"

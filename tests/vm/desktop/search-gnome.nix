@@ -11,6 +11,7 @@ let
 in
 pkgs.testers.runNixOSTest {
   name = "deferred-apps-search-gnome";
+  enableOCR = true;
 
   nodes.machine.imports = [
     gnome.module
@@ -59,6 +60,14 @@ pkgs.testers.runNixOSTest {
         )
 
 
+    def question() -> None:
+        """Wait for the question, and until its button works."""
+        wait_for("question", lambda: state() == "waiting", timeout=300)
+        wait_for("focus", lambda: focused() == ["Get Apps", "deferred-apps-search"])
+        # Only in the answer of nixpkgs. The text on the button is hard to read for OCR.
+        wait_for("website", lambda: "gnome.org" in machine.get_screen_text())
+
+
     def click_on(actor: str) -> None:
         """A real click on something that the shell shows."""
         x, y = shell(
@@ -97,30 +106,45 @@ pkgs.testers.runNixOSTest {
     with subtest("Enter opens the question, and nothing is downloaded"):
         machine.send_key("ret")
         wait_for("sign of life", lambda: focused()[:1] == ["Get Apps"])
-        assert zenity("progress") and not zenity("question")
-        seen("lookup")
-        wait_for("question", lambda: zenity("question"), timeout=300)
-        wait_for("focus", lambda: focused()[:1] == ["Get Apps"])
+        assert state() == "lookup"
+        # The dock shows the name and the icon of the menu entry
+        window_app = "Shell.WindowTracker.get_default().get_window_app(global.display.focus_window)"
+        assert shell(f"{window_app}.get_name()") == "Get Apps"
+        machine.screenshot("lookup")
+        question()
         seen("question")
         assert not is_downloaded() and not downloads(), downloads()
 
-    with subtest("Enter in the question means Cancel"):
-        machine.send_key("ret")
-        wait_for("end of the question", lambda: not windows())
+    with subtest("Enter in the question does nothing, and Escape closes it"):
+        for _ in range(3):
+            machine.send_key("ret")
         machine.sleep(3)
-        assert not is_downloaded() and not downloads() and not windows(), downloads()
+        assert state() == "waiting" and focused()[:1] == ["Get Apps"]
+        machine.send_key("esc")
+        wait_for("end of the question", lambda: not windows())
+        assert nothing_left() and not is_downloaded() and not downloads(), downloads()
 
-    with subtest("Accepting downloads the app and opens it"):
+    with subtest("Closing the window ends the download"):
         set_rate(200_000)
         search_for("calculator")
         machine.send_key("ret")
-        wait_for("question", lambda: zenity("question"), timeout=300)
-        wait_for("focus", lambda: focused()[:1] == ["Get Apps"])
-        machine.sleep(1)
+        question()
         machine.send_key("tab")
         machine.send_key("ret")
-        wait_for("progress", lambda: zenity("progress"))
+        wait_for("download", lambda: state() == "download" and downloads())
         seen("progress")
+        machine.send_key("alt-f4")
+        wait_for("closed window", lambda: not windows())
+        wait_for("end of the download", nothing_left)
+        assert not is_downloaded()
+
+    with subtest("Accepting downloads the app and opens it"):
+        search_for("calculator")
+        machine.send_key("ret")
+        question()
+        machine.send_key("tab")
+        machine.send_key("ret")
+        wait_for("progress", lambda: state() == "download")
         set_rate(100_000_000)
         wait_for("app", lambda: WINDOW in windows(), timeout=300)
         wait_for("focus of the app", lambda: focused()[1:] == [WINDOW])
@@ -146,12 +170,11 @@ pkgs.testers.runNixOSTest {
         wait_for("closed window", lambda: not windows())
         search_for("calculator")
         click_on(f"{GET_APPS}.display.providerInfo")
-        wait_for("list", lambda: zenity("list"))
-        wait_for("focus", lambda: focused()[:1] == ["Get Apps"])
+        wait_for("list", lambda: focused()[:1] == ["Get Apps"])
         seen("list")
+        # The first result, which is ready
         machine.send_key("ret")
-        wait_for("app", lambda: WINDOW in windows())
-        assert not zenity("question")
+        wait_for("app", lambda: windows() == [WINDOW])
 
     # Also GNOME has nothing to complain about, such as a window without focus
     assert not notifications(), notifications()

@@ -1,4 +1,4 @@
-"""Tests for service.py, on a private D-Bus session with stand-ins for Nix and zenity.
+"""Tests for service.py, on a private D-Bus session with a stand-in for Nix.
 
     DEFERRED_APPS_SEARCH_JEEPNEY=/path/to/site-packages \\
         python3 -m unittest discover -s search/tests -p test_service.py
@@ -133,6 +133,9 @@ class ServiceTest(unittest.TestCase):
         self.assertTrue(text("steam").startswith("Needs a system setting · "))
         with mock.patch.object(search, "ready_attributes", lambda: {"gimp"}):
             self.assertTrue(text("gimp").startswith("Ready · "))
+        with mock.patch.object(service.sandbox, "is_used", lambda: True):
+            self.assertTrue(text("kitty").startswith("Limited in the sandbox · "))
+            self.assertTrue(text("kdePackages.kdenlive").startswith("Up to "))
         with mock.patch.object(service.sandbox, "is_blocked", lambda: True):
             self.assertTrue(text("gimp").startswith("Cannot start with flatnix · "))
             subtext = self.service.Match("gimp")[0][5]["subtext"][1]
@@ -241,7 +244,6 @@ class BusTest(test_run.Case):
 
     def setUp(self):
         super().setUp()
-        self.write("zenity", f"#!{sys.executable}\n{test_open.ZENITY}", 0o755)
         program = Path(self.path("program"))
         program.mkdir()
         for name in ("main", "open", "run", "sandbox", "search", "service", "window"):
@@ -249,11 +251,13 @@ class BusTest(test_run.Case):
             for old, new in (
                 ('STORE_DIR = "/nix/store"', f"STORE_DIR = {self.store!r}"),
                 ('"/etc/flatnix"', repr(self.path("flatnix"))),
-                ('ZENITY = "zenity"', f"ZENITY = {self.path('zenity')!r}"),
                 ('JEEPNEY = ""', f"JEEPNEY = {JEEPNEY!r}"),
             ):
                 text = text.replace(old, new)
+            if name == "open":
+                text += "import robot\nrobot.install(sys.modules[__name__], os.environ['FAKE'])\n"
             (program / f"{name}.py").write_text(text)
+        shutil.copy(HERE / "tests/robot.py", program)
         shutil.copy(HERE / "index.json", program)
         self.start_bus()
 
@@ -270,7 +274,7 @@ class BusTest(test_run.Case):
         self.environment |= {
             "FAKE": self.base,
             "XDG_RUNTIME_DIR": self.base,
-            "WAYLAND_DISPLAY": "none",
+            "DISPLAY": os.environ.get("DISPLAY", ""),
         }
         self.addCleanup(self.stop_rest)
         log = open(self.path("bus.log"), "w")  # noqa: SIM115 - closed below
@@ -347,58 +351,67 @@ class BusTest(test_run.Case):
         return value
 
     def windows(self):
-        lines = self.read("windows").splitlines()
-        return [json.loads(line)[1].removeprefix("--") for line in lines]
+        """What the windows have shown. test_open.py explains the log."""
+        states = [
+            json.loads(line)["state"] for line in self.read("windows").splitlines()
+        ]
+        before = [None, *states]
+        return [now for now, last in zip(states, before, strict=False) if now != last]
 
     def steps(self):
         return [json.loads(line)[0] for line in self.read("calls").splitlines()]
 
     # Starting apps
 
-    def answer(self, kind, status, output=""):
-        self.write(kind, f"{status} {output}")
+    def answers(self, **answers):
+        self.write_json("answers", answers)
 
+    @test_open.needs_window
     def test_new_app_is_not_downloaded_without_consent(self):
         # The first call starts the service
         self.assertIn(
             "kdePackages.kdenlive",
             self.gnome("GetInitialResultSet", ["video", "editor"]),
         )
-        self.answer("question", 1)
+        self.answers(question="close")
         self.assertIsNone(self.gnome("ActivateResult", "gimp", ["gimp"], 1))
         self.wait_until(lambda: "question" in self.windows())
+        self.wait_until(lambda: not self.processes("open gimp"))
+        os.unlink(self.path("windows"))
         self.assertIsNone(self.krunner("Run", "krita", ""))
-        self.wait_until(lambda: self.windows().count("question") == 2)
-        time.sleep(0.5)
+        self.wait_until(lambda: "question" in self.windows())
+        self.wait_until(lambda: not self.processes("open krita"))
         self.assertNotIn("download", self.steps())
         self.assertEqual(self.read("started"), "")
 
+    @test_open.needs_window
     def test_accepted_app_starts_at_once(self):
         self.scenario["download"] = {"install": self.ready_made, "to": self.outpath}
         self.write_json("scenario.json", self.scenario)
-        self.answer("question", 0)
         self.assertIsNone(self.krunner("Run", "gimp", ""))
         self.wait_until(lambda: self.read("started"))
         steps = self.steps()
-        self.assertEqual(self.windows().count("question"), 1)
+        windows = self.windows()
+        self.assertEqual(windows.count("question"), 1)
         self.assertIn("download", steps)
 
         matches = self.krunner("Match", "gimp")
         self.assertTrue(matches[0][5]["subtext"][1].startswith("Ready · "))
         self.assertIsNone(self.gnome("ActivateResult", "gimp", ["gimp"], 1))
         self.wait_until(lambda: self.read("started").count("viewer") == 2)
-        # No question, and Nix is not even asked
-        self.assertEqual(self.windows().count("question"), 1)
+        # No window, and Nix is not even asked
+        self.assertEqual(self.windows(), windows)
         self.assertEqual(self.steps(), steps)
 
+    @test_open.needs_window
     def test_launch_search_shows_a_list(self):
-        self.answer("list", 0, "gimp")
-        self.answer("question", 1)
+        self.answers(list="pick gimp", question="close")
         self.assertIsNone(self.gnome("LaunchSearch", ["photo", "editor"], 1))
         self.wait_until(lambda: "question" in self.windows())
         self.assertEqual(self.windows()[0], "list")
         self.assertNotIn("download", self.steps())
 
+    @test_open.needs_window
     def test_flatnix_is_explained(self):
         os.mkdir(self.path("flatnix"))
         self.write("flatnix/apps.json", "{}")
@@ -517,8 +530,9 @@ class IdleTest(BusTest):
             with self.subTest(step):
                 self.assertIn("gimp", self.gnome("GetInitialResultSet", ["gimp"]))
 
+    @test_open.needs_window
     def test_window_outlives_the_service(self):
-        self.write("stay", "")
+        self.answers(list=None)
         self.gnome("LaunchSearch", ["gimp"], 0)
         pid = self.pid()
         self.wait_until(lambda: "list" in self.windows())

@@ -10,7 +10,7 @@ $ deferred-apps open shotcut        # asks in a window, shows progress, starts t
 $ deferred-apps run shotcut --yes   # the same without a window
 ```
 
-You also find the apps in the search of [GNOME](#gnome), in [KRunner](#kde-plasma) and in the launcher of [Noctalia](#noctalia). The menu entry "Get Apps" opens a search window on every other desktop.
+You also find the apps in the search of [GNOME](#gnome), in [KRunner](#kde-plasma) and in the launcher of [Noctalia](#noctalia). The menu entry "Get Apps" opens the same window with a list on every other desktop.
 
 ## Turn it on
 
@@ -25,7 +25,7 @@ programs.deferredApps = {
 
 Rebuild, then log out and in again.
 
-This adds about 3 MB to a system with GNOME or KDE Plasma and about 12 MB to one with niri and Noctalia. On a system without GTK 4 it is about 940 MB, because the windows need it.
+This adds about 5 MB to a system with GNOME or KDE Plasma and about 6 MB to one with niri and Noctalia. On a system without GTK 4 it is about 940 MB, because the window needs it.
 
 With [flatnix](https://github.com/WitteShadovv/flatnix) in the same configuration the apps start [in its sandbox](#in-the-sandbox-of-flatnix).
 
@@ -53,9 +53,9 @@ nix profile remove deferred-apps-search
 
 ## GNOME
 
-Press Super and type `video editor`. The apps are listed under "Get Apps". Enter opens the question for a new app and starts one that is ready.
+Press Super and type `video editor`. The apps are listed under "Get Apps". Enter opens the window for a new app and starts one that is ready.
 
-GNOME shows five apps. Click on the icon of "Get Apps" to see all of them in a window.
+GNOME shows five apps. Click on the icon of "Get Apps" to see all of them in the window.
 
 You can turn it off in the GNOME settings under Search.
 
@@ -114,11 +114,17 @@ noctalia msg plugins disable deferred-apps/search
 rm ~/.local/share/noctalia/plugins/deferred-apps-search
 ```
 
-## The question
+## The window
 
-A window shows the name, the size and the source of an app before the first download. Enter means Cancel there. Press Tab and then Enter to accept, or click.
+"Get Apps" in the menu shows all apps. Type a name or a purpose to search. Enter opens the first result, and the arrow keys lead to the others. Apps that you have used before are at the top.
 
-An app that you have accepted starts at once while it is on disk. You are asked again if your nixpkgs has another version, or if garbage collection removed the app. Without a network the version that you have accepted starts.
+A click on an app shows what it is before anything is downloaded: the size, the space on disk, the licence, the package and where it comes from. "Download and Start" gets it and starts it. The window closes when the app opens.
+
+Enter does not accept a download by itself. Press Tab and then Enter, or click.
+
+"Cancel" stops a download and goes back to the question. Closing the window stops it as well. After an error you can try again or read the messages of Nix under "Details". Escape goes back, but does not end a download.
+
+An app that you have accepted starts at once while it is on disk, without the window. You are asked again if your nixpkgs has another version, or if garbage collection removed the app. Without a network the version that you have accepted starts.
 
 `run --yes` accepts whatever your nixpkgs has for the app. `run --accept PATH` accepts only this store path.
 
@@ -138,7 +144,7 @@ rm -rf "/var/lib/deferred-apps-search/$UID" "/run/user/$UID/deferred-apps-search
 
 ## Which nixpkgs
 
-Apps come from the entry `nixpkgs` of your flake registry. Set `DEFERRED_APPS_NIXPKGS` to a path or a flake reference to use another one. The question shows the revision, and a warning if it is not pinned. Your overlays and your nixpkgs configuration are not used.
+Apps come from the entry `nixpkgs` of your flake registry. Set `DEFERRED_APPS_NIXPKGS` to a path or a flake reference to use another one. The window shows the revision, and a warning if it is not pinned. Your overlays and your nixpkgs configuration are not used.
 
 The names are those of nixpkgs, such as `kdePackages.kdenlive`. If you type the name of the app instead, the command suggests the right one.
 
@@ -157,7 +163,7 @@ security.flatnix.imperativeRun.enable = true;
 The question tells you what the app may do:
 
 - About 240 of the 270 apps get the permissions that they have on Flathub. For about 120 of them that includes write access to your whole home directory. Such an app can get out of the sandbox, for example through `~/.bashrc`.
-- The others have no internet, no sound and no access to your files. For some of them that is too little, for example for terminals, file managers and mail programs. Install these through your configuration, where `security.flatnix.apps.<name>.permissions` gives them more.
+- The others have no internet, no sound and no access to your files. The results say "Limited in the sandbox" for them. For some of them that is too little, for example for terminals, file managers and mail programs. Install these through your configuration, where `security.flatnix.apps.<name>.permissions` gives them more.
 
 The question comes again if an update of deferred-apps gives an app other permissions.
 

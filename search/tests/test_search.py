@@ -36,6 +36,7 @@ RESULT_KEYS = {
     "size_upto",
     "state",
     "needs_module",
+    "limited",
 }
 # meta.mainProgram is the command line tool, the index names the window
 OTHER_PROGRAM = {"handbrake": "HandBrakeCLI", "mgba": "mgba"}
@@ -233,6 +234,14 @@ class Ranking(unittest.TestCase):
 
 
 class Command(unittest.TestCase):
+    def test_limited_in_the_sandbox(self):
+        index = search.load_index()
+        for used in (False, True):
+            with mock.patch.object(sandbox, "is_used", lambda used=used: used):
+                for attribute, entry in index.items():
+                    limited = search.result(attribute)["limited"]
+                    self.assertIs(limited, used and entry["app_id"] is None)
+
     def test_flatnix_is_reported(self):
         with tempfile.TemporaryDirectory() as data:
             done = self.run_search("--json", "vlc", XDG_DATA_HOME=data)

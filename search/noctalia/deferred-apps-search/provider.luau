@@ -17,6 +17,7 @@ type App = {
     size_upto: number?,
     state: string?,
     needs_module: string?,
+    limited: boolean?,
 }
 
 local latest = ""
@@ -47,6 +48,8 @@ local function status(app: App): string
         return "Ready"
     elseif app.needs_module then
         return "Needs a system setting"
+    elseif app.limited then
+        return "Limited in the sandbox"
     elseif app.unfree then
         return "Proprietary"
     elseif app.size_upto then

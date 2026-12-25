@@ -261,6 +261,8 @@ def status_text(app):
         return "Ready"
     if app["needs_module"]:
         return "Needs a system setting"
+    if app["limited"]:
+        return "Limited in the sandbox"
     if app["unfree"]:
         return "Proprietary"
     if app["size_upto"]:
@@ -1054,6 +1056,11 @@ def accepted_app(attribute, box, directory=None):
     ):
         return None
     return app
+
+
+def is_accepted(attribute):
+    """Has the user agreed to this app before, with the sandbox of today?"""
+    return accepted_app(attribute, sandbox_for(index_entry(attribute))) is not None
 
 
 def was_accepted(attribute, found, before, box):
