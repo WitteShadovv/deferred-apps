@@ -1060,7 +1060,11 @@ def accepted_app(attribute, box, directory=None):
 
 def is_accepted(attribute):
     """Has the user agreed to this app before, with the sandbox of today?"""
-    return accepted_app(attribute, sandbox_for(index_entry(attribute))) is not None
+    try:
+        return accepted_app(attribute, sandbox_for(index_entry(attribute))) is not None
+    except OSError:
+        # Without a directory for the sandboxes. The start fails and tells about it.
+        return False
 
 
 def was_accepted(attribute, found, before, box):

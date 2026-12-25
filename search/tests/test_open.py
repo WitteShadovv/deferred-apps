@@ -567,9 +567,26 @@ class OpenTest(Case):
                 self.assertNotIn("Try Again", texts)
                 (self.fake / "windows").unlink()
 
+    def test_no_directory_for_the_sandboxes(self):
+        # The window has to open, because a click has no other place for the error
+        error = {"event": "error", "code": "failed", "message": "No directory."}
+        self.program("run", error, {"exit": 1})
+        self.accepted()
+        with (
+            mock.patch.object(run.sandbox, "is_used", lambda: True),
+            mock.patch.object(run.sandbox, "directories", lambda: ["/nowhere/x"]),
+        ):
+            for start in (self.start, self.pick):
+                with self.subTest(start.__name__):
+                    self.answers(list=["pick kdePackages.kdenlive", "close"])
+                    self.assertEqual(start(), 1)
+                    self.assertIn("No directory.", self.texts("error"))
+                    (self.fake / "windows").unlink()
+
     def test_sandbox_is_named_before_the_download(self):
         box = {"app_id": None, "tools_bytes": 0}
         self.program("run", {**PLAN, "sandbox": box}, {"exit": 10})
+        self.answers(question="close")
         self.assertEqual(self.start(), 130)
         text = "Runs in the sandbox of flatnix, without internet, sound or access to your files."
         self.assertIn(text, self.texts("question"))
