@@ -95,9 +95,12 @@ let
 
           pkgs = {
             inherit lib;
-            runCommand = name: env: _: make name { } "echo launcher > $out" // { inherit (env) meta; };
+            # They read all they get, or nobody notices a file that the command does not have
+            runCommand = name: env: script: builtins.seq (builtins.stringLength script) (
+              make name (removeAttrs env [ "meta" "passthru" ]) "echo launcher > $out" // { inherit (env) meta; }
+            );
             writeText = name: text: builtins.toFile name (builtins.unsafeDiscardStringContext text);
-            makeDesktopItem = { name, ... }: make "''${name}.desktop" { } "echo > $out";
+            makeDesktopItem = entry: builtins.deepSeq entry (make "''${entry.name}.desktop" { } "echo > $out");
             libnotify = good "libnotify" [ ] "notify-send";
             papirus-icon-theme = throw "the icon theme is a large download";
           };
