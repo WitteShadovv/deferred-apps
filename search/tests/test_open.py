@@ -7,6 +7,7 @@ Run with: xvfb-run python3 -m unittest discover -s search/tests
 """
 
 import contextlib
+import faulthandler
 import io
 import json
 import os
@@ -74,6 +75,8 @@ for step in json.loads((fake / ("run-yes" if "--accept" in arguments else "run")
 (fake / "app").touch()
 """
 
+TOO_LONG = 300  # seconds for one test; the slowest needs about ten
+
 OUTPATH = f"/nix/store/{'x' * 32}-kdenlive-26.1"
 PLAN = {
     "event": "plan",
@@ -100,6 +103,9 @@ class Case(unittest.TestCase):
     """open.py in this process, with the program below instead of run.py."""
 
     def setUp(self):
+        # A window that waits for ever says where, and does not hold up the other checks
+        faulthandler.dump_traceback_later(TOO_LONG, exit=True)
+        self.addCleanup(faulthandler.cancel_dump_traceback_later)
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.fake = Path(temporary.name)
@@ -552,6 +558,17 @@ class OpenTest(Case):
         # What was accepted stays accepted, but only that
         runs = [arguments[1:] for arguments in self.lines("runs")]
         self.assertEqual(runs, [[], ["--accept", OUTPATH], ["--accept", OUTPATH]])
+
+    def test_try_again_on_a_busy_computer(self):
+        # The second error is there before the robot has looked at the window again
+        real = opener.Session.begin
+
+        def begin(session, *work):
+            real(session, *work)
+            time.sleep(1)
+
+        with mock.patch.object(opener.Session, "begin", begin):
+            self.test_try_again()
 
     def test_needed_setting_is_shown_without_a_click(self):
         error = {"message": "Needs a change.", "details": "Add:\n\na.b = true;"}

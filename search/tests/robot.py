@@ -123,21 +123,31 @@ class Robot:
             answer = answer[min(self.count[state], len(answer)) - 1]
         return answer.split(" then ") if answer else []
 
-    def tick(self):
+    def look(self):
+        """Notice a new state and what to do in it. Returns False if nothing is new."""
         state = self.state()
         key = state, self.texts() if state else None
-        if state and key != self.last:
-            if self.last is None or state != self.last[0]:
-                self.count[state] = self.count.get(state, 0) + 1
-                self.waiting = self.answer(state)
-                self.since = time.monotonic()
-            self.last = key
-            focus = type(self.window.get_focus()).__name__
-            with open(os.path.join(self.directory, "windows"), "a") as log:
-                seen = {"state": state, "texts": key[1], "focus": focus}
-                log.write(json.dumps(seen) + "\n")
-        elif state and self.waiting and self.act(self.waiting[0]):
-            self.waiting = self.waiting[1:]
+        if not state or key == self.last:
+            return False
+        if self.last is None or state != self.last[0]:
+            self.count[state] = self.count.get(state, 0) + 1
+            self.waiting = self.answer(state)
+            self.since = time.monotonic()
+        self.last = key
+        focus = type(self.window.get_focus()).__name__
+        with open(os.path.join(self.directory, "windows"), "a") as log:
+            seen = {"state": state, "texts": key[1], "focus": focus}
+            log.write(json.dumps(seen) + "\n")
+        return True
+
+    def tick(self):
+        if not self.look() and self.last and self.window.get_mapped() and self.waiting:
+            action, *rest = self.waiting
+            if self.act(action):
+                self.waiting = rest
+                # Now, because on a busy computer the same state can be back at the
+                # next tick, such as a second error after "Try Again"
+                self.look()
         self.stop = self.gui.after(20, self.tick)
 
 
