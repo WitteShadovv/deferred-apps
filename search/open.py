@@ -403,7 +403,8 @@ class Session:
                 work.plan = event
             if kind == "progress":
                 self.on_progress(event)
-        if work.finished:
+        # The output of an app ends early, because it does not go through this process
+        if work.finished and not work.started:
             self.done(work)
             if work.plan and work.process.returncode == run.EXIT_NOT_ACCEPTED:
                 self.on_plan(work.plan)

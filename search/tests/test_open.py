@@ -40,7 +40,8 @@ needs_window = unittest.skipIf(WHY, WHY)
 
 # Writes events, sleeps, and notes a SIGTERM. $FAKE/run and $FAKE/run-yes (with
 # consent) are programs for it: a JSON list of events, numbers (seconds), {"exit": N} and
-# "deaf" for a process that ignores SIGTERM from then on
+# "deaf" for a process that ignores SIGTERM from then on, or "quiet" for one that closes
+# its output as run.py does before it becomes the app
 RUN = """\
 import json, os, signal, sys, time
 from pathlib import Path
@@ -57,6 +58,8 @@ for step in json.loads((fake / ("run-yes" if "--accept" in arguments else "run")
         time.sleep(step)
     elif step == "deaf":
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    elif step == "quiet":
+        os.close(1)
     elif "exit" in step:
         os._exit(step["exit"])
     else:
@@ -307,6 +310,21 @@ class OpenTest(Case):
             with self.subTest(accepted):
                 self.assertEqual(self.start(), 0)
                 self.assertTrue(self.exists("app"))
+                (self.fake / "app").unlink()
+                self.accepted()
+
+    def test_the_app_goes_on_without_this_process(self):
+        self.program("run", {"event": "starting"}, 0.2, "quiet", 4)
+        for accepted in (False, True):  # with the window and without
+            with self.subTest(accepted):
+                began = time.monotonic()
+                self.assertEqual(self.start(), 0)
+                self.assertLess(time.monotonic() - began, 3)
+                self.assertFalse(self.exists("app"))
+                self.assertNotIn("error", self.windows())
+                self.assertNotIn("could not be started", self.errors)
+                while not self.exists("app"):
+                    time.sleep(0.05)
                 (self.fake / "app").unlink()
                 self.accepted()
 
