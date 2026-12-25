@@ -1421,4 +1421,99 @@ in
     expect 'SANDBOXED<>' ./launcher
     [ "$(readlink "$ROOTS/guiapp")" = "$T/store/launch" ] || fail "the root does not follow"
   '';
+
+  # ===========================================================================
+  # MODULES WITH flatnix.ask
+  # ===========================================================================
+
+  flatnix-module-ask = mkCheck "flatnix-module-ask" (
+    lib.all
+      (
+        eval:
+        let
+          with' =
+            ask:
+            eval {
+              imports = [
+                everyList
+                recipeOn
+              ];
+              programs.deferredApps.flatnix = { inherit ask; };
+            };
+          asking = c: lib.filter (name: (find c name).deferred.sandboxQuestion or false) everyName;
+          default = eval {
+            imports = [
+              everyList
+              recipeOn
+            ];
+          };
+          some = with' [
+            "extra"
+            "clipkg"
+          ];
+        in
+        asking default == [ ]
+        && asking (with' false) == [ ]
+        && asking (with' [ ]) == [ ]
+        && asking (with' true) == everyName
+        &&
+          asking some == [
+            "clipkg"
+            "extra"
+          ]
+        # The sandbox stays in charge
+        && lib.all (hasRecipe some) everyName
+        && some.security.flatnix.exclude == default.security.flatnix.exclude
+        && ourFailures some == [ ]
+        # The others are the same as without the option
+        && (find some "guiapp").drvPath == (find default "guiapp").drvPath
+      )
+      [
+        nixos
+        home
+      ]
+  );
+
+  # A name without an effect stops the rebuild
+  flatnix-module-ask-names = mkCheck "flatnix-module-ask-names" (
+    let
+      failures =
+        flatnix:
+        map (a: a.message) (
+          ourFailures (nixos {
+            imports = [ recipeOn ];
+            programs.deferredApps = {
+              packages = [ app ];
+              inherit flatnix;
+            };
+          })
+        );
+      typo = failures { ask = [ "guiap" ]; };
+    in
+    failures { ask = [ "guiapp" ]; } == [ ]
+    && lib.length typo == 1
+    && lib.hasInfix "guiap\n" (lib.head typo)
+    && lib.hasInfix "Apps in recipe mode: guiapp" (lib.head typo)
+    # This launcher starts the app without a sandbox and without a question
+    &&
+      lib.length (failures {
+        ask = [ "guiapp" ];
+        ignore = [ "guiapp" ];
+      }) == 1
+  );
+
+  # Without recipe mode, nobody asks and nothing has a sandbox
+  flatnix-module-ask-needs-recipe-mode = mkCheck "flatnix-module-ask-needs-recipe-mode" (
+    let
+      works =
+        ask:
+        installs (nixos {
+          programs.deferredApps = {
+            packages = [ app ];
+            flatnix = { inherit ask; };
+          };
+        }) "guiapp";
+    in
+    works false && works [ ] && !works true && !works [ "guiapp" ]
+  );
 }
