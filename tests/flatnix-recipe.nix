@@ -1046,7 +1046,8 @@ in
     [ "$(stat -c %a "$ANSWER")" = 600 ] || fail "others can read or change it"
     grep -q "nix-store -r $T/store/app" calls || fail "no download"
     ! grep nix-build calls || fail "built a sandbox for nothing"
-    grep -q "Starting Gui & App... | Downloading" "$NOTIFICATIONS" || fail "nobody hears about the download"
+    # Sent in the background, so the app can be faster
+    eventually grep -q "Starting Gui & App... | Downloading" "$NOTIFICATIONS"
 
     # Later: no question, no download
     : > calls
