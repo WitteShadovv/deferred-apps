@@ -41,7 +41,7 @@ with open(fake / "windows", "a") as log:
 if kind == "progress":
     if (fake / "cancel").exists():
         time.sleep(0.2)
-        sys.exit(1)
+        sys.exit(int((fake / "cancel").read_text() or 1))
     for line in sys.stdin:
         with open(fake / "progress", "a") as log:
             log.write(line)
@@ -418,6 +418,39 @@ class OpenTest(unittest.TestCase):
                     self.assertIn("cannot show a window", self.errors)
                     self.assertIn(message, self.errors)
                 (self.fake / reason).unlink()
+
+    def test_unknown_end_of_a_window_is_no_cancel(self):
+        self.open.SHOW_AFTER = 5
+        self.program("run", PLAN, {"exit": 10})
+        for status in (255, 5):  # a wrong option, a timeout
+            with self.subTest(status):
+                self.answer("question", status)
+                self.assertEqual(self.start(), 1)
+                self.assertIn("cannot show a window", self.errors)
+
+    def test_unknown_end_of_the_progress_window(self):
+        self.program("run", 20, {"event": "starting"})
+        (self.fake / "cancel").write_text("255")
+        self.assertEqual(self.start(), 1)
+        self.assertIn("cannot show a window", self.errors)
+        self.assertTrue(self.exists("stopped"))
+
+    def test_locale_without_utf_8(self):
+        # zenity refuses the letters in the texts there
+        code = (
+            f"import sys; sys.path.insert(0, {str(HERE)!r}); import window\n"
+            "print(window.zenity_environment()['LC_ALL'])"
+        )
+        for before, after in (("C", "C.UTF-8"), ("C.UTF-8", "C.UTF-8"), ("", "")):
+            with self.subTest(before):
+                found = subprocess.run(
+                    [sys.executable, "-c", code],
+                    check=True,
+                    env={**os.environ, "LC_ALL": before, "LANG": "C.UTF-8"},
+                    capture_output=True,
+                    text=True,
+                ).stdout
+                self.assertEqual(found.strip(), after)
 
     def test_windows_end_with_a_killed_open(self):
         (self.fake / "stay").touch()

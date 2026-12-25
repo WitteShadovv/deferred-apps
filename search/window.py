@@ -18,6 +18,7 @@ their texts can contain anything.
 
 import contextlib
 import html
+import locale
 import os
 import re
 import subprocess
@@ -101,8 +102,12 @@ def option(name, text):
 
 
 def zenity_environment():
-    """ZENITY_CANCEL=0, for example, would turn Cancel into OK."""
-    return {k: v for k, v in os.environ.items() if not k.startswith("ZENITY_")}
+    # ZENITY_CANCEL=0, for example, would turn Cancel into OK
+    found = {k: v for k, v in os.environ.items() if not k.startswith("ZENITY_")}
+    if locale.getencoding().upper() != "UTF-8":
+        # zenity refuses the letters in the texts then, for example with LC_ALL=C
+        found["LC_ALL"] = "C.UTF-8"
+    return found
 
 
 def has_display():
@@ -143,12 +148,16 @@ class Window:
         return self.process.wait(), self.process.stdout.read().strip()
 
     def check(self):
-        """Not every end is an answer: zenity also ends when it cannot show a window."""
+        """Not every end is an answer: zenity also ends when it cannot show a window.
+
+        0 is OK. 1 is Cancel, a closed window or an extra button.
+        """
         status = self.process.wait()
         self.messages.seek(0)
         messages = self.messages.read().decode(errors="replace").strip()
-        if status < 0 or (status and "ailed to open display" in messages):
-            raise WindowError(messages[-1000:] or f"zenity: signal {-status}")
+        if status not in (0, 1) or (status and "ailed to open display" in messages):
+            why = f"signal {-status}" if status < 0 else f"exit status {status}"
+            raise WindowError(messages[-1000:] or f"zenity: {why}")
 
     def close(self):
         if self.process.poll() is None:
