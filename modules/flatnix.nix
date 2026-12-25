@@ -84,7 +84,8 @@ let
   # puts it into the profile of the user, which an app with access to the home directory
   # could replace. So the search gets the store path of a command with the same settings.
   # flatnix's own one cannot be used: it refers to all packages, also to the search.
-  insideNixOS = (args.osConfig or null).security.flatnix or null != null;
+  systemFlatnix = (args.osConfig or null).security.flatnix or null;
+  insideNixOS = systemFlatnix != null;
   runFile = config.xdg.dataFile."flatnix/wrap.nix".source or null;
   ownCommand =
     pkgs.runCommand "deferred-apps-flatnix"
@@ -353,7 +354,11 @@ in
         lib.optional (flatnixOn && !recipeMode && broken ++ unsandboxed != [ ]) guardWarning
         ++ lib.optional (flatnixOn && !hasRun && cfg.search.enable) ''
           programs.deferredApps.search.enable: this flatnix has no command `flatnix run`,
-          so the search finds apps but does not start them. Update flatnix.'';
+          so the search finds apps but does not start them. Update flatnix.''
+        ++ lib.optional (flatnixOn && insideNixOS && !systemFlatnix.enable && cfg.search.enable) ''
+          programs.deferredApps.search.enable: the command `flatnix run` comes from NixOS, so
+          the search finds apps but does not start them. Set security.flatnix.enable and
+          security.flatnix.imperativeRun.enable in the NixOS configuration, too.'';
 
       assertions = lib.optionals recipeMode [
         {

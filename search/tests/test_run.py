@@ -1294,8 +1294,12 @@ class Flatnix(Case):
     def test_old_flatnix(self):
         self.scenario["probe"] = {"message": "flatnix: unknown command run"}
         self.assertIn("too old", self.assert_error("flatnix")[-1]["message"])
+
+    def test_the_command_is_missing(self):
         os.unlink(self.path("system/flatnix"))
-        self.assertIn("too old", self.assert_error("flatnix")[-1]["message"])
+        event = self.assert_error("flatnix")[-1]
+        self.assertIn("missing", event["message"])
+        self.assertIn("security.flatnix.enable = true;", event["details"])
 
     def test_home_manager(self):
         """Without the option, only a file in the home directory shows that flatnix is used."""

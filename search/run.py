@@ -466,20 +466,27 @@ def check_sandbox(box):
             "Turn the search on in Home Manager, next to flatnix:\n\n"
             "programs.deferredApps.search.enable = true;",
         )
-    if os.path.exists(box.command):
-        # It looks at its own settings first, and then does not find this flake
-        _, output = nix_output(
-            [box.command, "run", "--print-wrapper", "/nonexistent#app"]
+    if not os.path.exists(box.command):
+        # For example if flatnix is only turned on in the Home Manager of a NixOS that
+        # has its module. Then flatnix leaves the command to NixOS.
+        raise Failure(
+            "flatnix",
+            "flatnix puts the apps of this computer in a sandbox, but its command is missing.",
+            "Add this to the configuration of NixOS and rebuild:\n\n"
+            "security.flatnix.enable = true;\n"
+            "security.flatnix.imperativeRun.enable = true;\n\n"
+            f"Not found: {box.command}",
         )
-        if "imperativeRun" in output:
-            raise FLATNIX_OFF
-        if "unknown command" not in output:
-            return
-    raise Failure(
-        "flatnix",
-        "flatnix is too old to put picked apps in its sandbox.",
-        f"There is no command: {box.command} run",
-    )
+    # It looks at its own settings first, and then does not find this flake
+    _, output = nix_output([box.command, "run", "--print-wrapper", "/nonexistent#app"])
+    if "imperativeRun" in output:
+        raise FLATNIX_OFF
+    if "unknown command" in output:
+        raise Failure(
+            "flatnix",
+            "flatnix is too old to put picked apps in its sandbox.",
+            f"There is no command: {box.command} run",
+        )
 
 
 # ----------------------------------------------------------------------------
