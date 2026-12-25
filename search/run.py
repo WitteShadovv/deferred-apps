@@ -61,9 +61,13 @@ STOP_TIMEOUT = 10  # seconds that Nix has to end
 NIX_FEATURES = ["--extra-experimental-features", "nix-command flakes"]
 
 # The lookup runs before anyone was asked. So the code in nixpkgs may not build
-# anything, use the network, or read files outside of nixpkgs.
+# anything or use the network.
 LOOKUP_LIMITS = ["--option", "allow-import-from-derivation", "false"]
 LOOKUP_LIMITS += ["--option", "restrict-eval", "true", "--option", "allowed-uris", ""]
+LOOKUP_LIMITS += ["--option", "substitute", "false"]
+# No option covers builtins.getFlake. It uses the proxy, or programs such as git from
+# PATH, so the lookup gets a proxy that does not exist and no programs.
+DEAD_PROXY = "http://127.0.0.1:1"
 
 # The configuration of the user and overlays are left out, so that the result
 # depends on nixpkgs only and can be remembered. `meta` comes first: the paths of
@@ -549,7 +553,7 @@ DAEMON_RE = re.compile(
 )
 
 
-def nix_environment():
+def nix_environment(offline=False):
     environment = {
         name: value
         for name, value in os.environ.items()
@@ -558,6 +562,12 @@ def nix_environment():
         and not name.startswith("NIXPKGS_ALLOW_")
     }
     environment["LC_ALL"] = "C"  # failures are recognised by their English text
+    if offline:
+        for name in [n for n in environment if n.lower().endswith("_proxy")]:
+            del environment[name]
+        for name in ("http_proxy", "https_proxy", "all_proxy"):
+            environment[name] = DEAD_PROXY
+        environment["PATH"] = "/nonexistent"
     return environment
 
 
@@ -570,16 +580,18 @@ def stop_process(process):
         process.wait()
 
 
-def run_nix(command, on_line):
+def run_nix(command, on_line, offline=False):
     """Run Nix and hand over each line that it writes. Returns the exit status."""
+    import shutil  # only here, because searching does not need it
+
     check_stop()
     try:
         process = subprocess.Popen(
-            command,
+            [shutil.which(command[0]) or command[0], *command[1:]],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            env=nix_environment(),
+            env=nix_environment(offline),
             preexec_fn=ends_with_parent(),  # noqa: PLW1509 - no threads
         )
     except FileNotFoundError:
@@ -608,9 +620,9 @@ def run_nix(command, on_line):
         process.stdout.close()
 
 
-def nix_output(command):
+def nix_output(command, offline=False):
     lines = []
-    status = run_nix(command, lines.append)
+    status = run_nix(command, lines.append, offline)
     return status, "\n".join(lines)
 
 
@@ -748,7 +760,8 @@ def look_up(nixpkgs, attribute):
         ["nix-instantiate", "--eval", "--strict", "--json", "--read-write-mode"]
         + [*LOOKUP_LIMITS, "-I", f"nixpkgs={path}"]
         + ["--expr", LOOKUP, "--argstr", "nixpkgs", path]
-        + ["--argstr", "attribute", attribute]
+        + ["--argstr", "attribute", attribute],
+        offline=True,
     )
     found = last_json(output)
     if status != 0 or found is None:

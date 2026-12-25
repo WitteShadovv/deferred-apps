@@ -51,7 +51,7 @@ else:
     step = "download"
 with open(base + "/calls", "a") as calls:
     calls.write(json.dumps([step, args]) + "\n")
-with open(base + "/environment", "w") as file:
+with open(base + "/environment-" + step, "w") as file:
     json.dump(dict(os.environ), file)
 
 def stopped(*_):
@@ -444,7 +444,7 @@ class Start(Case):
 
     def test_nix_gets_a_clean_environment(self):
         self.run_app("viewer")
-        environment = json.loads(self.read("environment"))
+        environment = json.loads(self.read("environment-lookup"))
         self.assertNotIn("NIX_PATH", environment)
         self.assertNotIn("NIXPKGS_ALLOW_INSECURE", environment)
 
@@ -691,6 +691,22 @@ class Errors(Case):
         self.assertIn("--option allow-import-from-derivation false", arguments)
         self.assertIn("--option restrict-eval true", arguments)
         self.assertIn(f"-I nixpkgs={self.source}", arguments)
+
+    def test_the_lookup_has_no_network(self):
+        proxies = {"https_proxy": "http://proxy:1", "NO_PROXY": "*", "no_proxy": "*"}
+        self.run_app("viewer", **proxies)
+        arguments = " ".join(self.calls()[0][1])
+        self.assertIn("--option substitute false", arguments)
+        environment = json.loads(self.read("environment-lookup"))
+        for name in ("http_proxy", "https_proxy", "all_proxy"):
+            self.assertEqual(environment[name], run.DEAD_PROXY)
+        self.assertNotIn("no_proxy", {name.lower() for name in environment})
+        # builtins.getFlake would find git, hg and ssh there
+        self.assertFalse(os.path.exists(environment["PATH"]))
+        # Everything after it needs the network
+        environment = json.loads(self.read("environment-dry"))
+        self.assertEqual(environment["PATH"], self.environment["PATH"])
+        self.assertLessEqual(proxies.items(), environment.items())
 
     def test_flatnix(self):
         self.accept()
