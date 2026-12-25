@@ -9,6 +9,7 @@ import contextlib
 import fcntl
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -81,13 +82,8 @@ class Run:
                         self.started = True
                         break
 
-    def stop(self):
-        """Stop the work. Returns False if the app has already been started.
-
-        The process turns into the app right after it wrote "starting". So hold
-        it, look what it has written, and only then decide. Without this a late
-        Cancel could end an app that has just opened.
-        """
+    def hold(self):
+        """Pause the process, so that it writes nothing while its events are read."""
         if self.process.poll() is None:
             self.process.send_signal(signal.SIGSTOP)
             # send_signal notices if the process has just ended, and then there is
@@ -97,16 +93,33 @@ class Run:
                     os.P_PID, self.process.pid, os.WSTOPPED | os.WEXITED | os.WNOWAIT
                 )
         self.read()
-        if self.started:
-            self.process.send_signal(signal.SIGCONT)
-            return False
-        self.process.send_signal(signal.SIGTERM)
+
+    def stop(self):
+        """Stop the work. Returns False if the app starts, and leaves it alone then.
+
+        The process turns into the app right after it wrote "starting". So it gets a
+        signal only while it is on hold and has not written that.
+        """
+        self.hold()
+        if not self.started:
+            self.process.send_signal(signal.SIGTERM)
         self.process.send_signal(signal.SIGCONT)
-        try:
-            self.process.wait(STOP_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            self.process.wait()
+        # The request can come too late. Then the app still starts, and stays.
+        deadline = time.monotonic() + STOP_TIMEOUT
+        while not (self.started or self.finished):
+            left = deadline - time.monotonic()
+            if left > 0:
+                select.select([self.descriptor], [], [], left)
+                self.read()
+                continue
+            self.hold()
+            if not self.started:
+                self.process.kill()
+            self.process.send_signal(signal.SIGCONT)
+            break
+        if self.started:
+            return False
+        self.process.wait()
         return True
 
 

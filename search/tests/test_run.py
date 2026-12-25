@@ -6,6 +6,7 @@ python3 -m unittest discover -s search/tests -p test_run.py
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -95,6 +96,13 @@ run.search.INDEX = base + "/index.json"
 if os.environ.get("FAKE_NO_SPACE"):
     run.FREE_SPACE_LEFT = 1 << 62
 run.CANCEL_GRACE = float(os.environ.get("FAKE_GRACE") or run.CANCEL_GRACE)
+if os.environ.get("FAKE_SLOW_DISK"):
+    note_start = run.Lock.note_start
+    def slowly(lock):
+        note_start(lock)
+        open(base + "/noted", "w").close()
+        run.time.sleep(1)
+    run.Lock.note_start = slowly
 sys.exit(run.main(sys.argv[2:]))
 """
 
@@ -283,7 +291,7 @@ class Case(unittest.TestCase):
         return [step for step, _ in self.calls()]
 
     def forget_calls(self):
-        for name in ("calls", "started"):
+        for name in ("calls", "started", "noted"):
             if os.path.exists(self.path(name)):
                 os.unlink(self.path(name))
 
@@ -858,6 +866,23 @@ class Cancel(Case):
         time.sleep(0.2)
         self.assertIsNone(process.poll())
 
+    def test_last_moment_before_the_start(self):
+        state = "home/.local/state/deferred-apps/get"
+        lock = f"{state}/locks/viewer.lock"
+        for flags in (["--events"], []):
+            for number in (signal.SIGTERM, signal.SIGINT):
+                with self.subTest(flags=flags, number=number):
+                    self.forget_calls()
+                    shutil.rmtree(self.path(state), ignore_errors=True)
+                    process = self.start("viewer", "--yes", *flags, FAKE_SLOW_DISK="1")
+                    self.wait_until(lambda: os.path.exists(self.path("noted")))
+                    process.send_signal(number)
+                    _, errors = process.communicate(timeout=WAIT)
+                    self.assertEqual(process.returncode, 128 + number)
+                    self.assertEqual("nothing was started" in errors, not flags)
+                    self.assertEqual(self.read("started"), "")
+                    self.assertEqual(self.read(lock), "")
+
     def test_at_any_moment(self):
         """Either nothing started, or the app runs and was not hit."""
         self.accept()
@@ -960,6 +985,20 @@ class Twice(Case):
                 break
         first.send_signal(signal.SIGTERM)
         self.assertEqual(self.finish(first)[0], 143)
+        self.assertEqual(self.finish(second)[0], 0)
+        self.assertEqual(self.read("started"), "viewer 1\n")
+
+    def test_second_takes_over_if_the_first_loses_its_reader(self):
+        self.scenario["download"]["sleep"] = 1
+        first = self.start("viewer", "--yes", "--events", FAKE_SLOW_DISK="1")
+        self.wait_until(lambda: "download" in self.steps())
+        second = self.start("viewer", "--yes", "--events")
+        for line in second.stdout:
+            if "Waiting" in line:
+                break
+        self.wait_until(lambda: os.path.exists(self.path("noted")))
+        first.stdout.close()
+        self.assertEqual(first.wait(WAIT), 128 + signal.SIGPIPE)
         self.assertEqual(self.finish(second)[0], 0)
         self.assertEqual(self.read("started"), "viewer 1\n")
 

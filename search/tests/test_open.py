@@ -57,7 +57,8 @@ sys.exit(0)
 """
 
 # Writes events, sleeps, and notes a SIGTERM. $FAKE/run and $FAKE/run-yes (with
-# consent) are programs for it: a JSON list of events, numbers (seconds) and {"exit": N}
+# consent) are programs for it: a JSON list of events, numbers (seconds), {"exit": N} and
+# "deaf" for a process that ignores SIGTERM from then on
 RUN = """\
 import json, os, signal, sys, time
 from pathlib import Path
@@ -72,6 +73,8 @@ signal.signal(signal.SIGTERM, stopped)
 for step in json.loads((fake / ("run-yes" if "--accept" in arguments else "run")).read_text()):
     if isinstance(step, (int, float)):
         time.sleep(step)
+    elif step == "deaf":
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
     elif "exit" in step:
         os._exit(step["exit"])
     else:
@@ -273,6 +276,28 @@ class OpenTest(unittest.TestCase):
         self.assertEqual(work.process.wait(), 0)
         work.process.stdout.close()
         self.assertTrue(self.exists("app"))
+
+    def deaf(self, *steps):
+        """A run that no longer hears a SIGTERM."""
+        self.open.STOP_TIMEOUT = 1
+        self.program("run", "deaf", {"event": "lookup"}, *steps)
+        work = self.open.Run("kdePackages.kdenlive")
+        self.addCleanup(work.process.stdout.close)
+        while not work.pending:
+            self.open.run.wait_for([work.descriptor])
+            work.read()
+        return work
+
+    def test_app_that_starts_in_spite_of_a_cancel_stays_open(self):
+        work = self.deaf(0.5, {"event": "starting"}, 2)
+        self.assertFalse(work.stop())
+        self.assertEqual(work.process.wait(), 0)
+        self.assertTrue(self.exists("app"))
+
+    def test_a_process_that_does_not_stop_is_killed(self):
+        work = self.deaf(60, {"event": "starting"})
+        self.assertTrue(work.stop())
+        self.assertEqual(work.process.returncode, -signal.SIGKILL)
 
     def test_stop_when_the_process_has_just_ended(self):
         self.program("run", PLAN, {"exit": 10})

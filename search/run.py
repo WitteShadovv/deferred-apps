@@ -14,8 +14,8 @@ Rules for this file:
   - Consent is for one store path. If the lookup finds another one, because nixpkgs
     has changed, there is a new question.
   - Arguments of commands are lists, and values reach Nix with --argstr only.
-  - The process becomes the app. So "starting" is written before that, and a
-    request to stop is ignored from then on.
+  - The process becomes the app. So "starting" is written before that, and with
+    --events a request to stop is ignored from then on.
 """
 
 import argparse
@@ -1157,21 +1157,25 @@ def hand_over(app, report, lock=None):
     # A request that arrives from here on waits, until it is clear what it means
     signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
     try:
+        if lock is not None:
+            lock.note_start()
+        # The last check. Nothing slow, such as a file, may come before the report.
         check_stop()
         if pending := signal.sigpending() & set(STOP_SIGNALS):
             raise Cancelled(min(pending))
-        if lock is not None:
-            lock.note_start()
         report("starting")
     except BaseException:
+        if lock is not None:
+            lock.forget_start()  # so that whoever waits does not count on it
         signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
         raise
-    # Requests from now on have no effect. Unblock only after that, and before
-    # SIG_DFL: Linux keeps a blocked signal waiting even if it is ignored.
-    for number in STOP_SIGNALS:
-        signal.signal(number, signal.SIG_IGN)
-    signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
     if isinstance(report, Events):
+        # The reader knows now that the app starts, so requests have no effect any
+        # more. Unblock only after that, and before SIG_DFL: Linux keeps a blocked
+        # signal waiting even if it is ignored.
+        for number in STOP_SIGNALS:
+            signal.signal(number, signal.SIG_IGN)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
         # Someone may press Cancel before "starting" has been read, and would
         # otherwise hit the app
         time.sleep(CANCEL_GRACE)
@@ -1179,6 +1183,8 @@ def hand_over(app, report, lock=None):
     # The app inherits what is ignored or blocked. Python itself ignores the last two.
     for number in (*STOP_SIGNALS, signal.SIGPIPE, signal.SIGXFSZ):
         signal.signal(number, signal.SIG_DFL)
+    # In a terminal, Ctrl+C counts up to here: it ends this process before the start
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
     try:
         os.execv(program, [program])
     except OSError as error:
