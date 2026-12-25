@@ -22,9 +22,9 @@ pkgs.testers.runNixOSTest {
         start_from_menu()
 
     with subtest("The popup stays without progress, and a failure gets one, too"):
-        wait_for("popup", lambda: popup("Starting Kcalc", "Download size"))
+        wait_for("popup", lambda: popup("Starting KCalc", "Download size"))
         machine.sleep(12)
-        assert popup("Starting Kcalc"), text(POPUPS)
+        assert popup("Starting KCalc"), text(POPUPS)
         machine.succeed("systemctl stop slow-cache")
         wait_for("failure", lambda: popup("Failed to start"))
         machine.screenshot("failure")
@@ -35,12 +35,12 @@ pkgs.testers.runNixOSTest {
         machine.wait_for_open_port(8080, "127.0.0.1")
         set_rate(9_000)
         start_from_menu()
-        wait_for("progress", lambda: popup("Starting Kcalc", "% done"))
+        wait_for("progress", lambda: popup("Starting KCalc", "% done"))
         machine.screenshot("progress")
         start_from_menu()
         wait_for("answer", lambda: popup("Still downloading", "Stop"))
         machine.screenshot("second-click")
-        wait_for("progress after the answer", lambda: popup("Starting Kcalc", "% done"))
+        wait_for("progress after the answer", lambda: popup("Starting KCalc", "% done"))
 
     with subtest("Stop ends the download"):
         wait_for("answer that stays", click_stop, timeout=5 * MINUTE)
@@ -50,7 +50,7 @@ pkgs.testers.runNixOSTest {
 
     with subtest("A popup that the user closes stays closed, but a failure gets a new one"):
         start_from_menu()
-        wait_for("progress", lambda: popup("Starting Kcalc", "% done"))
+        wait_for("progress", lambda: popup("Starting KCalc", "% done"))
         place = next(w for w in windows() if w["popup"])
         click(round(place["x"] + place["width"]) - 15, round(place["y"]) + 15)
         wait_for("end of the popup", lambda: popups() == 0)
