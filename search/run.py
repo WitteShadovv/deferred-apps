@@ -774,6 +774,11 @@ def last_json(output):
     return None
 
 
+def last_error(output):
+    """Without the trace of Nix before it, which also prints the code that ran."""
+    return output.rpartition("error:")[2]
+
+
 def is_text(value):
     return value is None or isinstance(value, str)
 
@@ -893,9 +898,8 @@ LOOKUP_ERRORS = {
 def explain_lookup(output):
     failure = explain(output, "Your nixpkgs could not look this app up.")
     if failure.code == "failed" and not DAEMON_RE.search(output):
-        _, _, error = output.rpartition("error:")
         for pattern, reason in LOOKUP_ERRORS.items():
-            if re.search(pattern, error):
+            if re.search(pattern, last_error(output)):
                 return Failure(*reason, output)
     return failure
 
@@ -1298,16 +1302,17 @@ def wrap(nixpkgs, attribute, found, program, box, report):
     wrapper = sandbox.wrapper_of(last, STORE_DIR, program)
     if status == 0 and wrapper:
         return wrapper
-    if "this is not the accepted package" in output:
+    if "this is not the accepted package" in last_error(output):
         # A nixpkgs without a fixed revision has changed since the lookup
         with contextlib.suppress(OSError):
             os.unlink(lookup_file(nixpkgs, attribute))
         raise Failure(
             "failed", "Your nixpkgs has just changed. Please try again.", output
         )
-    if "imperativeRun" in output:
+    # What flatnix says itself is one line at the end
+    if "imperativeRun" in last:
         raise FLATNIX_OFF
-    if "not running it unsandboxed" in output:
+    if "not running it unsandboxed" in last:
         raise Failure(
             "sandbox",
             f"flatnix has no sandbox for {found['name']}, so it was not started.",

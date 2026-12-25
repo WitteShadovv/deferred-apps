@@ -1437,10 +1437,23 @@ class Flatnix(Case):
         self.assertEqual(self.run_app("viewer")[0], 10)
 
     def test_nixpkgs_changes_after_the_question(self):
+        trace = [
+            "error:",
+            '  22| throw "deferred-apps: this is not the accepted package"',
+        ]
+        end = "flatnix run: nix eval failed (exit status: 1)"
         self.scenario["wrap"] = {
-            "lines": ["error: deferred-apps: this is not the accepted package"],
+            "lines": [*trace, "  error: some other error of imperativeRun", end],
             "status": 1,
         }
+        self.assertIn(
+            "could not be prepared", self.assert_error("failed")[-1]["message"]
+        )
+        self.forget_calls()
+        self.assert_error("failed")
+        self.assertNotIn("lookup", self.steps())
+        error = "  error: deferred-apps: this is not the accepted package"
+        self.scenario["wrap"]["lines"] = [*trace, error, end]
         self.assertIn("try again", self.assert_error("failed")[-1]["message"])
         self.forget_calls()
         self.run_app("viewer")
