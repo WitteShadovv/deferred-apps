@@ -118,8 +118,7 @@ A bug fix should come with a test that fails without it. If something is hard to
 The automated tests do not cover these:
 
 - the first launch of an app given by name, with the real nixpkgs
-- how notifications look
-- menu entries and icons in a real desktop
+- menu entries, icons and notifications on desktops other than GNOME and KDE Plasma
 
 `nixos-rebuild build` or `home-manager build` with your own configuration is a good start.
 
