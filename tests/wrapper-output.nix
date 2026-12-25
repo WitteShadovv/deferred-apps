@@ -393,6 +393,8 @@ in
       && has known "GenericName=Process Viewer"
       && has known "Terminal=true"
       && has (textOf { pname = "htop"; }) "GenericName=Process Viewer"
+      # Its own entry says keepassxc, which is only right on X11
+      && has (textOf { package = pkgs.keepassxc; }) "StartupWMClass=org.keepassxc.KeePassXC"
       # What the user has set wins
       && has (textOf {
         package = pkgs.htop;

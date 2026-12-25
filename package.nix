@@ -814,7 +814,7 @@ let
         if cliOnlyBool || sourcePackage == null then
           { }
         else
-          getDesktopEntry finalExe (lib.optionals isKnownApp (getKnownEntries knownName)) sourcePackage;
+          getDesktopEntry finalExe (lib.optionals isKnownApp knownEntries) sourcePackage;
       sourceMain = sourceEntry."Desktop Entry" or { };
       sourceText =
         key: if sourceMain.${key} or "" == "" then null else fromDesktopString sourceMain.${key};
@@ -831,6 +831,17 @@ let
         && (exe == null || sourcePackage != null && finalExe == getMainProgramFromPackage sourcePackage);
       knownName = if hasPackage then pkgPname else validatedPname;
       knownAppId = if isKnownApp then getAppId knownName else null;
+      # The window class in an entry is often only right on X11. The file name of the entry
+      # is the ID on Wayland, and the launcher has another file name.
+      knownEntries = map (
+        entry:
+        entry
+        // {
+          "Desktop Entry" =
+            entry."Desktop Entry"
+            // lib.optionalAttrs (knownAppId != null) { StartupWMClass = toDesktopString knownAppId; };
+        }
+      ) (getKnownEntries knownName);
 
       # An app the user renamed (spotify-unstable) needs a name of its own
       isRenamed = pnameOverride != null && hasPackage && pnameOverride != pkgPname;

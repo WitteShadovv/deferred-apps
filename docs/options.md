@@ -136,9 +136,9 @@ To change an app from `packages` or `cliPackages`, use its `pname`. It can diffe
 
 ## Desktop entries
 
-Some packages define their desktop entry in nixpkgs, for example Firefox, VS Code and Signal. The launcher then takes over the name, categories, file types, search words, right-click actions and window class.
+The launcher takes over the name, categories, file types, search words, right-click actions and window class of the app. It knows them for about 2,800 names in nixpkgs, from the definition of the package or from a list that comes with Deferred Apps.
 
-For other apps like Blender, OBS Studio and GIMP you can set them yourself. Without `mimeTypes` the app does not appear under "Open with". Without `categories` it goes into "Utility", which many menus call "Accessories".
+For other apps you can set them yourself, and you can change what was taken over. Without `mimeTypes` the app does not appear under "Open with". Without `categories` it goes into "Utility", which many menus call "Accessories".
 
 ```nix
 programs.deferredApps.extraApps = {
