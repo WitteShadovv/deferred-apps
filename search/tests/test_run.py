@@ -283,7 +283,10 @@ class Case(unittest.TestCase):
                     f"""\
                     #!/bin/sh
                     echo "{file} {version}${{FAKE_SANDBOX:+ in $FAKE_SANDBOX}}" >>"$FAKE_BASE/started"
-                    grep -E '^Sig(Blk|Ign)' /proc/$$/status >"$FAKE_BASE/signals"
+                    # Without another process: bash blocks signals while it starts one
+                    while read -r line; do
+                      case "$line" in Sig[BI][lg][kn]:*) echo "$line" ;; esac
+                    done </proc/$$/status >"$FAKE_BASE/signals"
                     [ $# = 0 ] || printf '%s\\0' "$@" >>"$FAKE_BASE/arguments"
                     echo text of the app
                     echo $$ >"$FAKE_BASE/app-pid"
@@ -555,7 +558,9 @@ class Start(Case):
         self.assertEqual(events[-1], {"event": "starting"})
         self.assertEqual(int(self.read("app-pid")), process.pid)
         ours = (*run.STOP_SIGNALS, signal.SIGPIPE, signal.SIGXFSZ)
-        for line in self.read("signals").splitlines():
+        lines = self.read("signals").splitlines()
+        self.assertEqual([line.split()[0] for line in lines], ["SigBlk:", "SigIgn:"])
+        for line in lines:
             for number in ours:
                 self.assertFalse(int(line.split()[1], 16) >> (number - 1) & 1, line)
 
