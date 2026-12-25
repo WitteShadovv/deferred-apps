@@ -290,15 +290,18 @@ in
         complete() { :; } # the bash of the build sandbox does not have it
         compgen() { printf '%s\n' $2 | grep -- "^$4"; }
         . "$completion"
-        for command in fetch doctor; do
+        for command in fetch sandbox doctor; do
           COMP_WORDS=(deferred-apps "$command" al) COMP_CWORD=2
           _deferred_apps
           [ "''${COMPREPLY[*]}" = alpha ] || fail "bash completion of $command: ''${COMPREPLY[*]}"
         done
+        COMP_WORDS=(deferred-apps sandbox alpha o) COMP_CWORD=3
+        _deferred_apps
+        [ "''${COMPREPLY[*]}" = "on off" ] || fail "bash completion of an answer: ''${COMPREPLY[*]}"
 
         run --help
         expect 0
-        for command in status size savings fetch stop clean rescue doctor; do
+        for command in status size savings fetch stop sandbox clean rescue doctor; do
           grep -q "$command" stdout || fail "$command is not in --help"
           deferred-apps "$command" --help > /dev/null
         done
@@ -1111,6 +1114,104 @@ in
     [ "$(cat "''${base%alpha}removed.stopped")" = "$victim $start" ] || fail "others do not know"
     [ ! -s "$CALLS" ] || fail "should not need Nix"
   '';
+
+  # The answer to flatnix.ask. The launchers read the same file, see flatnix-ask-odd-answers.
+  cli-sandbox =
+    mkCliCheck "cli-sandbox"
+      {
+        profiles = [
+          (mkProfile [
+            { sandboxQuestion = true; }
+            {
+              name = "beta";
+              sandboxQuestion = false;
+            }
+            (gamma // { sandboxQuestion = null; })
+          ])
+        ];
+      }
+      ''
+        STATE="$HOME/.local/state/deferred-apps" ANSWER="$HOME/.local/state/deferred-apps/sandbox/alpha"
+        # Usage: says <text> <arguments>...
+        says() {
+          run sandbox alpha "''${@:2}"
+          expect 0
+          [ "$(cat stdout)" = "alpha: $1" ] || fail "should say: $1"
+        }
+        ASKS="asks at the next launch" ON="runs in the sandbox" OFF="runs without a sandbox"
+        says "$ASKS"
+        says "$ASKS" ask
+        [ ! -e "$HOME/.local" ] || fail "created something without a need"
+        says "$OFF" off
+        printf 'off\n' | cmp - "$ANSWER" || fail "wrong content"
+        [ "$(stat -c %a "$STATE" "$STATE/sandbox" "$ANSWER")" = $'700\n700\n600' ] || fail "others can read or change it"
+        says "$OFF"
+        says "$ON" on
+        printf 'on\n' | cmp - "$ANSWER" || fail "wrong content"
+        says "$ON"
+        says "$ASKS" ask
+        [ -z "$(ls -A "$STATE/sandbox")" ] || fail "left something behind"
+        [ ! -s "$CALLS" ] || fail "needs no Nix"
+
+        # Wrong usage
+        for arguments in "" alpha\ yes "alpha on off" "alpha beta" "--all on"; do
+          run sandbox $arguments
+          expect 2
+        done
+        run sandbox nope off
+        expect 3
+        for name in beta gamma; do
+          for answer in "" off; do
+            run sandbox $name $answer
+            expect 1
+            grep -q "$name does not ask about a sandbox" stderr || fail "wrong message"
+          done
+        done
+        [ -z "$(ls -A "$STATE/sandbox")" ] || fail "stored an answer that nobody reads"
+
+        # Only two words count
+        for text in "" off OFF\\n "off \n" off\\n\\n off\\non\\n 'of\0f\n' 'off\n\0' "off\n              off\n"; do
+          printf "$text" > "$ANSWER"
+          says "$ASKS"
+        done
+
+        # No link is followed
+        printf 'off\n' > mine
+        ln -sf "$PWD/mine" "$ANSWER"
+        says "$ASKS"
+        says "$ON" on
+        [ "$(cat mine)" = off ] && [ ! -L "$ANSWER" ] || fail "wrote through a link"
+        ln -sf "$PWD/mine" "$ANSWER"
+        says "$ASKS" ask
+        [ -e mine ] && [ ! -L "$ANSWER" ] || fail "should remove the link"
+        mkfifo "$ANSWER"
+        says "$ASKS"
+        rm "$ANSWER"
+        mv "$STATE/sandbox" elsewhere
+        ln -s "$PWD/elsewhere" "$STATE/sandbox"
+        printf 'off\n' > elsewhere/alpha
+        says "$ASKS"
+
+        # Failures
+        cannot_store() {
+          run sandbox alpha off
+          expect 1
+          grep -q "$1" stderr || fail "wrong message"
+          ! grep Traceback stderr || fail "crashed"
+        }
+        cannot_store "cannot store the answer"
+        rm "$STATE/sandbox"
+        mkdir -p "$ANSWER"
+        cannot_store "cannot store the answer"
+        [ "$(ls -A "$STATE/sandbox")" = alpha ] || fail "left something behind"
+        says "$ASKS"
+        XDG_STATE_HOME=relative cannot_store "no absolute path"
+        XDG_STATE_HOME="$PWD/mine" cannot_store "cannot store the answer"
+        # An answer of somebody else. This user owns no file in the store.
+        export XDG_STATE_HOME=${pkgs.writeTextDir "deferred-apps/sandbox/alpha" "off\n"}
+        [ -O "$XDG_STATE_HOME/deferred-apps/sandbox/alpha" ] || says "$ASKS"
+        cannot_store "a"
+      '';
 
   cli-several-outputs =
     mkCliCheck "cli-several-outputs"

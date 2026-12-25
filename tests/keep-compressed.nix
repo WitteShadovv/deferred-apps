@@ -422,6 +422,26 @@ in
         configure "file://$PWD/broken"
         ATTEMPTS=9 attempt
         [ "$(grep -c "app: downloading" output)" = 3 ] && ! ready ${app} || fail "should stop after three downloads"
+        # Everybody can start the service again with a request. That is no reason to try
+        # again, but the start after a rebuild and the weekly one are.
+        mkfifo requests
+        exec 3<>requests
+        export LISTEN_FDS=1
+        echo >&3
+        attempt
+        said "app: a downloaded file is damaged" && ! said "app: downloading" && ! said "would try again" ||
+          fail "a user can let it download a damaged file again and again"
+        read -r -u 3
+        ATTEMPTS=9 attempt
+        [ "$(grep -c "app: downloading" output)" = 3 ] || fail "should try again without a request"
+        echo >&3
+        touch -d "25 hours ago" kept/work/*.damaged
+        configure "file://$PWD/signed"
+        attempt
+        ready ${app} && [ -z "$(find kept/work -name "*.damaged")" ] || fail "should try again a day later"
+        read -r -u 3
+        exec 3>&-
+        unset LISTEN_FDS
 
         # Servers that send without end and do not say how much
         cat > server.py <<'EOF'
@@ -507,7 +527,6 @@ in
         damage
         touch -d "1 hour ago" kept/checked
         # As systemd opens it
-        mkfifo requests
         exec 3<>requests
         export LISTEN_FDS=1
         attempt

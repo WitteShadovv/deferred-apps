@@ -4,7 +4,7 @@ All options are under `programs.deferredApps`. They are the same for NixOS and H
 
 Some options have their own page:
 
-- [`flatnix.*`](flatnix.md) starts apps in the flatnix sandbox
+- [`flatnix.*`](flatnix.md) starts apps in the flatnix sandbox, or [asks you first](flatnix.md#ask-at-the-first-launch)
 - [`paths` and `pathSettings.*`](deferred-folders.md) make folders that download themselves (NixOS)
 - [`systemFetch.*` and `silenceConfinedLoginWarning`](selinux.md) are for users without Nix access (NixOS)
 

@@ -149,37 +149,77 @@ in
 
 
     def popup(*parts: str) -> bool:
-        """Is there one popup, with all of this in it?"""
+        """Is there one popup, with all of this in it? Reading takes seconds on a slow machine, and
+        some popups close after 5. So read only if there is one."""
+        if popups() != 1:
+            return False
         shown = text(POPUPS)
-        return all(part in shown for part in parts) and popups() == 1
+        return all(part in shown for part in parts)
+
+
+    def other_windows() -> int:
+        """The desktop, the panel and the menu, if it is open."""
+        return len([w for w in windows() if not w["popup"] and not w["app"]])
 
 
     def start_from_menu() -> None:
+        before = other_windows()
         machine.send_key("meta_l")
         wait_for("menu", lambda: "Search" in text(MENU))
+        assert other_windows() > before
         machine.send_chars(APP)
         # From the description in the desktop entry
         wait_for("entry in the menu", lambda: "scientific" in text(FIRST_RESULT))
         machine.send_key("ret")
-        wait_for("closed menu", lambda: "scientific" not in text(FIRST_RESULT))
+        # Without reading the screen. That would take too long for what comes next.
+        wait_for("closed menu", lambda: other_windows() == before)
+
+
+    def send_mouse(events: list) -> None:
+        arguments: dict[str, Any] = {"events": events}
+        assert machine.qmp_client
+        machine.qmp_client.send("input-send-event", arguments)
+
+
+    def move(x: int, y: int) -> None:
+        places = [("x", round(x * 32767 / 1280)), ("y", round(y * 32767 / 800))]
+        send_mouse([{"type": "abs", "data": {"axis": axis, "value": value}} for axis, value in places])
+        machine.sleep(1)
+
+
+    def press() -> None:
+        for down in [True, False]:
+            send_mouse([{"type": "btn", "data": {"down": down, "button": "left"}}])
+        # A popup stays as long as the pointer is on it
+        move(300, 300)
 
 
     def click(x: int, y: int) -> None:
-        def send(events: list) -> None:
-            arguments: dict[str, Any] = {"events": events}
-            assert machine.qmp_client
-            machine.qmp_client.send("input-send-event", arguments)
-
-        def move(x: int, y: int) -> None:
-            places = [("x", round(x * 32767 / 1280)), ("y", round(y * 32767 / 800))]
-            send([{"type": "abs", "data": {"axis": axis, "value": value}} for axis, value in places])
-            machine.sleep(1)
-
         move(x, y)
-        for down in [True, False]:
-            send([{"type": "btn", "data": {"down": down, "button": "left"}}])
-        # A popup stays as long as the pointer is on it
+        press()
+
+
+    def find_stop() -> tuple | None:
+        """Where is the Stop button of the answer to a second click?"""
+        found = words(POPUPS)
+        if "Still downloading" not in " ".join(word for word, _, _ in found):
+            return None
+        return next(((x, y) for word, x, y in found if word == "Stop"), None)
+
+
+    def click_stop() -> bool:
+        """Click the app again and then Stop. False if this was too slow: the answer closes after
+        5 seconds without the pointer on it. After 10, the progress is back and moves the button."""
+        seen: list = []
+        start_from_menu()
+        wait_for("answer", lambda: seen.append(find_stop()) or seen[-1])
+        move(*seen[-1])
+        # The pointer covers the word on the button
+        if "Still downloading" in text(POPUPS) and popups() == 1:
+            press()
+            return True
         move(300, 300)
+        return False
 
 
     def panel_shows_icon() -> bool:

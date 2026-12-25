@@ -43,9 +43,7 @@ pkgs.testers.runNixOSTest {
         wait_for("progress after the answer", lambda: popup("Starting Kcalc", "% done"))
 
     with subtest("Stop ends the download"):
-        start_from_menu()
-        wait_for("answer", lambda: popup("Still downloading", "Stop"))
-        click(*next((x, y) for word, x, y in words(POPUPS) if word == "Stop"))
+        wait_for("answer that stays", click_stop, timeout=5 * MINUTE)
         wait_for("end of the launcher", lambda: not launchers())
         wait_for("end of the popup", lambda: popups() == 0)
         assert not is_downloaded() and not app_windows()

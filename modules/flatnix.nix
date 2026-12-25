@@ -63,6 +63,8 @@ let
     ++ lib.mapAttrsToList (name: opts: fromName (opts.cliOnly == true) name) cfg.extraApps;
 
   isIgnored = name: lib.elem name cfg.flatnix.ignore;
+  # Should the launcher of this app ask before it uses the sandbox?
+  asks = name: if lib.isList cfg.flatnix.ask then lib.elem name cfg.flatnix.ask else cfg.flatnix.ask;
   considered = lib.filter (l: !(isIgnored l.name)) cfg.flatnix.launchers;
   managedNames = lib.unique (map (l: launcherName l.name) considered);
 
@@ -123,6 +125,11 @@ let
     } module in the same
     configuration, with security.flatnix.enable = true.'';
 
+  # Names in flatnix.ask without a launcher that could ask
+  unknownAsks = lib.optionals (lib.isList cfg.flatnix.ask) (
+    lib.subtractLists (map (l: l.name) considered) cfg.flatnix.ask
+  );
+
   # Launchers that flatnix leaves alone because of `managedNames`, but that would
   # start an app without a recipe. For example one that was made with
   # mkDeferredApp and added to the packages by hand.
@@ -159,6 +166,15 @@ let
           deferred-apps: '${name}' is a flatnix wrapper, which cannot be downloaded on first launch.
           Pass the original package and set programs.deferredApps.flatnix.enable = true,
           or install the wrapper normally.''
+      else if
+        !lib.elem cfg.flatnix.ask [
+          false
+          [ ]
+        ]
+      then
+        throw ''
+          deferred-apps: programs.deferredApps.flatnix.ask needs programs.deferredApps.flatnix.enable = true.
+          Without it, launchers start the apps without a sandbox.''
       else
         launcher
     else if !flatnixOn then
@@ -178,6 +194,7 @@ let
           desktopId = cfg.flatnix.desktopIds.${name} or null;
         };
         options = args;
+        ask = asks name;
       };
 in
 {
@@ -212,6 +229,23 @@ in
         A command-line launcher in this list starts its app without a sandbox. A
         launcher with a desktop entry does not start unless you also exclude it
         in the flatnix configuration.
+      '';
+    };
+
+    ask = lib.mkOption {
+      type = lib.types.either lib.types.bool (lib.types.listOf lib.types.str);
+      default = false;
+      example = [ "gimp" ];
+      description = ''
+        Ask at the first launch whether the app should run in the sandbox. `true` is
+        for all apps, a list of names only for these. A name is the package name or
+        the key in `extraApps`.
+
+        The launcher stores the answer in the home directory of the user. The app
+        starts in the sandbox if nobody answers. Leave this off if the sandbox is
+        required.
+
+        This needs `flatnix.enable`.
       '';
     };
 
@@ -275,6 +309,15 @@ in
             sandbox, because flatnix leaves them alone and they have no recipe:
               ${lib.concatMapStringsSep "\n  " (p: p.name) unprotected}
             Declare them in programs.deferredApps only, or rename them.'';
+        }
+        {
+          assertion = unknownAsks == [ ];
+          message = ''
+            programs.deferredApps.flatnix.ask contains names of no app in recipe mode:
+              ${lib.concatStringsSep "\n  " unknownAsks}
+            Apps in recipe mode: ${
+              lib.concatStringsSep ", " (lib.naturalSort (lib.unique (map (l: l.name) considered)))
+            }'';
         }
       ];
     }

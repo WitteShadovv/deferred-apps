@@ -168,6 +168,8 @@ let
   #   recipe    result of mkRecipe for the same package
   #   options   the arguments of that mkDeferredApp call. An option that recipe
   #             mode does not support is an error, not ignored.
+  #   ask       ask the user at the first launch whether to use the sandbox, see
+  #             ../wrappers/ask-sandbox.sh. Without it, nothing leads out of it.
   useRecipe =
     {
       name,
@@ -175,6 +177,7 @@ let
       recipe,
       package,
       options ? { },
+      ask ? false,
     }:
     let
       option =
@@ -190,50 +193,78 @@ let
         ++ lib.optional (option "openAfterDownload" "always" != "always") "openAfterDownload"
         ++ lib.optional (option "actions" { } != { }) "actions";
       flag = b: if b then "1" else "0";
+      read = import ./read-script.nix { inherit lib; };
+      # The output with the program. A plain string, as in the launcher itself.
+      inherit (launcher.deferred) outPath;
+      config = {
+        PNAME = name;
+        DISPLAY_NAME = launcher.deferred.displayName;
+        RECIPE = "${recipe}";
+        APP_PATHS = recipe.appPaths;
+        DRV_PATH =
+          if keepsRecipe (option "keepDrv" "unfree") package then
+            builtins.unsafeDiscardOutputDependency package.drvPath
+          else
+            plain package.drvPath;
+        STORE_DIR = builtins.storeDir;
+        GC_ROOT = flag (option "gcRoot" false || option "keepFor" null != null);
+        KEEP_FOR = flag (option "keepFor" null != null);
+        SHOW_NOTIFICATION = flag (option "showNotification" true);
+        NOTIFICATION_DETAIL = option "notificationDetail" "full";
+        NIX_BIN = "${recipe.nixBin}";
+        TOOLS_PATH = lib.makeBinPath (
+          [
+            pkgs.coreutils
+            pkgs.libnotify
+          ]
+          ++ lib.optional ask pkgs.util-linuxMinimal
+        );
+      }
+      // lib.optionalAttrs ask { PROGRAM = "${outPath}/bin/${launcher.deferred.exe}"; };
       script = pkgs.writeText "${launcherName name}-flatnix" (
-        lib.concatStringsSep "\n" [
-          # -p: ignore $BASH_ENV and functions from the environment
-          "#!${pkgs.bash}/bin/bash -p"
-          (lib.toShellVars (
-            lib.mapAttrs' (option: lib.nameValuePair "_deferred_${option}") {
-              PNAME = name;
-              DISPLAY_NAME = launcher.deferred.displayName;
-              RECIPE = "${recipe}";
-              APP_PATHS = recipe.appPaths;
-              DRV_PATH =
-                if keepsRecipe (option "keepDrv" "unfree") package then
-                  builtins.unsafeDiscardOutputDependency package.drvPath
-                else
-                  plain package.drvPath;
-              STORE_DIR = builtins.storeDir;
-              GC_ROOT = flag (option "gcRoot" false || option "keepFor" null != null);
-              KEEP_FOR = flag (option "keepFor" null != null);
-              SHOW_NOTIFICATION = flag (option "showNotification" true);
-              NOTIFICATION_DETAIL = option "notificationDetail" "full";
-              NIX_BIN = "${recipe.nixBin}";
-              TOOLS_PATH = lib.makeBinPath [
-                pkgs.coreutils
-                pkgs.libnotify
-              ];
-            }
-          ))
-          ''
-            _deferred_ICON="@icon@"
-            _deferred_LAUNCH="@launch@"
-          ''
-          (import ./read-script.nix { inherit lib; } ../wrappers/flatnix.sh)
-        ]
+        lib.concatStringsSep "\n" (
+          [
+            # -p: ignore $BASH_ENV and functions from the environment
+            "#!${pkgs.bash}/bin/bash -p"
+            (lib.toShellVars (lib.mapAttrs' (option: lib.nameValuePair "_deferred_${option}") config))
+            ''
+              _deferred_ICON="@icon@"
+              _deferred_LAUNCH="@launch@"
+            ''
+            (read ../wrappers/flatnix.sh)
+          ]
+          ++ lib.optionals ask [
+            "_deferred_EXEC_WORDS=(@words@)"
+            (read ../wrappers/ask-sandbox.sh)
+          ]
+          ++ [
+            ''
+              main "$@"
+            ''
+          ]
+        )
       );
+      # For starts without a sandbox. Runs before the entry gets another command.
+      readWords = lib.optionalString ask ''
+        words=""
+        for f in "$out"/share/applications/*.desktop; do
+          [ ! -e "$f" ] ||
+            words=$(${pkgs.python3}/bin/python3 -I ${./flatnix-exec-words.py} ${./flatnix-check.py} "$f")
+        done
+      '';
     in
     assert lib.assertMsg (unsupported == [ ])
       "deferred-apps: '${name}': flatnix's recipe mode does not support ${lib.concatStringsSep ", " unsupported}.";
+    assert lib.assertMsg (!ask || lib.elem outPath recipe.appPaths)
+      "deferred-apps: '${name}': flatnix.ask does not work for this package, because flatnix leaves out the output with its program.";
     launcher.overrideAttrs (old: {
       # The launcher needs all outputs that flatnix wraps, not just the one with
       # the program: tell the deferred-apps command
-      manifestJson = "${lib.removeSuffix "}" old.manifestJson},\"outPaths\":${builtins.toJSON recipe.appPaths}}";
+      manifestJson = "${lib.removeSuffix "}" old.manifestJson},\"outPaths\":${builtins.toJSON recipe.appPaths}${lib.optionalString ask ",\"sandboxQuestion\":true"}}";
       buildCommand = old.buildCommand + ''
 
         # ---- flatnix recipe mode (lib/flatnix-recipe.nix) ----
+        ${readWords}
         recipeLauncher="$out/libexec/"${lib.escapeShellArg (launcherName name)}
         test -x "$recipeLauncher"
 
@@ -262,14 +293,18 @@ let
           substitute ${script} "$target" \
             --replace-fail '@icon@' "$recipeIcon" \
             --replace-fail '@launch@' "$launch"
+          ${lib.optionalString ask ''substituteInPlace "$target" --replace-fail '@words@' "$words"''}
           chmod +x "$target"
         done
       '';
       passthru = (old.passthru or { }) // {
         deferredFlatnixRecipe = recipe;
-        deferred = old.passthru.deferred // {
-          outPaths = recipe.appPaths;
-        };
+        deferred =
+          old.passthru.deferred
+          // {
+            outPaths = recipe.appPaths;
+          }
+          // lib.optionalAttrs ask { sandboxQuestion = true; };
       };
     });
 in
