@@ -81,6 +81,8 @@ nix build .#vmTests.first-launch -L
 | `keep-compressed` | [compressed copies](docs/options.md#compressed-copies): offline launch, garbage collection, unsigned and damaged archives, access rights, a cache with a password |
 | `gnome` | a real app on a real GNOME desktop: popup, progress, second click, Stop button, window, start without the cache |
 | `plasma` | the same on a real KDE Plasma desktop, also a failed download and a popup that the user closes |
+| `search-gnome` | the [app search](search/README.md) in the overview of GNOME: results, the question before a download, a start without one, the list behind the icon |
+| `search-plasma` | the same in KRunner, with the results below installed apps |
 
 ## Test helpers
 

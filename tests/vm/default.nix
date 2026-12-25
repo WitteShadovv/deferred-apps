@@ -10,6 +10,8 @@
 #   nix build .#vmTests.keep-compressed -L
 #   nix build .#vmTests.gnome -L
 #   nix build .#vmTests.plasma -L
+#   nix build .#vmTests.search-gnome -L
+#   nix build .#vmTests.search-plasma -L
 #
 # They are exposed as legacyPackages.<system>.vmTests.
 { pkgs, self }:
@@ -23,4 +25,6 @@
   # On real desktops
   gnome = import ./desktop/gnome.nix { inherit pkgs self; };
   plasma = import ./desktop/plasma.nix { inherit pkgs self; };
+  search-gnome = import ./desktop/search-gnome.nix { inherit pkgs self; };
+  search-plasma = import ./desktop/search-plasma.nix { inherit pkgs self; };
 }
