@@ -303,7 +303,7 @@ class Session:
             return
         # Only for what was shown. If nixpkgs changes now, there is a new question.
         self.flags = ["--accept", self.plan["outpath"]]
-        self.card.progress(None, "Starting the download…")
+        self.card.progress(None, self.gui.first_step(self.plan))
         self.begin()
 
     def cancel(self):

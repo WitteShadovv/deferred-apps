@@ -80,6 +80,8 @@ class TextTest(unittest.TestCase):
     def test_button(self):
         self.assertEqual(gui.accept_label(PLAN), "Download and Start")
         self.assertEqual(gui.accept_label({**PLAN, "download_bytes": 0}), "Start")
+        self.assertIn("download", gui.first_step(PLAN))
+        self.assertNotIn("download", gui.first_step({**PLAN, "download_bytes": 0}))
 
     def test_unusual_homepages(self):
         for homepage in ("http://[evil", "ftp://a.org", "x", None, 7, ["x"]):
@@ -89,6 +91,7 @@ class TextTest(unittest.TestCase):
     def test_source(self):
         for nixpkgs, text in (
             ("abcdef0123" * 4, "nixpkgs abcdef0"),
+            (f"{'5q9z' * 8}-source", "nixpkgs 5q9z5q9"),
             ("/home/x", "nixpkgs /home/x"),
             ("flake:nixpkgs", "flake:nixpkgs"),
         ):

@@ -21,6 +21,7 @@ Rules for this file:
 
 import contextlib
 import os
+import re
 import sys
 import traceback
 from urllib.parse import urlsplit
@@ -229,7 +230,8 @@ def facts(attribute, plan):
         package = " ".join(filter(None, (name, version)))
         package += f"\n{one_line(attribute, 60)}"
     revision = one_line(plan.get("nixpkgs"), 80)
-    if len(revision) == 40 and all(c in "0123456789abcdef" for c in revision):
+    # A commit, or the name of a directory in the store: as short as Git does it
+    if re.fullmatch(r"[0-9a-f]{40}|[0-9a-z]{32}-source", revision):
         revision = revision[:7]
     source = revision if "nixpkgs" in revision else f"nixpkgs {revision}".strip()
     return [
@@ -256,6 +258,13 @@ def notes(plan):
 
 def accept_label(plan):
     return "Start" if plan.get("download_bytes") == 0 else "Download and Start"
+
+
+def first_step(plan):
+    """What happens after the button, until Nix tells more."""
+    if accept_label(plan) == "Start":
+        return "Starting the app…"
+    return "Starting the download…"
 
 
 def purpose(app):
