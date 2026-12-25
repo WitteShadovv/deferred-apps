@@ -581,9 +581,10 @@ let
       # Export every word of the wrapper that could be a variable, except those
       # that have a meaning for the wrapper, for bash or for this test
       grep -oE '[A-Za-z_][A-Za-z0-9_]*' wrapper | sort -u | grep -vxE \
-        '_|_deferred_.*|PATH|HOME|XDG_.*|TERM|LC_ALL|IFS|SECONDS|BASH.*|DEFERRED_APPS_OFFLINE' > names
+        '_|_deferred_.*|PATH|HOME|XDG_.*|TERM|LC_ALL|IFS|SECONDS|BASH.*|DEFERRED_APPS_OFFLINE|POSIXLY_CORRECT' > names
       for word in DATA_DIR STATE_DIR LOG_FILE ICON EXE; do echo "$word"; done >> names
-      sed 's/.*/&=of the user: &/' names | sort -u > expected
+      # Every bash that is called "sh" gives this variable the value "y"
+      { sed 's/.*/&=of the user: &/' names; echo POSIXLY_CORRECT=y; } | sort -u > expected
       [ "$(wc -l < expected)" -gt 100 ] || fail "found too few names"
       mapfile -t variables < expected
       expect_unchanged() {
@@ -604,6 +605,9 @@ let
       env "''${variables[@]}" ./wrapper 2> stderr || fail "third launch"
       expect_unchanged seen-by-app
       ! grep -q _deferred_ seen-by-app || fail "the app sees variables of the wrapper"
+      # Only if the user has it
+      ./wrapper 2> stderr || fail "launch without the variables"
+      ! grep POSIXLY_CORRECT seen-by-app || fail "the app sees a variable of bash"
     '';
 
   # Checks that hold for both modes
@@ -3357,7 +3361,7 @@ in
   wrapper-environment-update = mkUpdateCheck "wrapper-environment-update" { } ''
     printf '#!%s\nenv > seen-by-app\n' "$BASH" > "$OLD/bin/fake"
     grep -oE '[A-Za-z_][A-Za-z0-9_]*' wrapper | sort -u | grep -vxE \
-      '_|_deferred_.*|PATH|HOME|XDG_.*|TERM|LC_ALL|IFS|SECONDS|BASH.*|DEFERRED_APPS_OFFLINE' |
+      '_|_deferred_.*|PATH|HOME|XDG_.*|TERM|LC_ALL|IFS|SECONDS|BASH.*|DEFERRED_APPS_OFFLINE|POSIXLY_CORRECT' |
       sed 's/.*/&=of the user: &/' > expected
     mapfile -t variables < expected
     env "''${variables[@]}" ./wrapper 2> stderr || fail "launch"

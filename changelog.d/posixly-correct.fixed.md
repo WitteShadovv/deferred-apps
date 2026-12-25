@@ -1,0 +1,1 @@
+- An app also gets the variable `POSIXLY_CORRECT` if your session sets it.

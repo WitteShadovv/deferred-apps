@@ -1204,8 +1204,10 @@ Available: $_deferred_programs"
   # quick.sh may have tried it already. Twice would only repeat the message of bash.
   _deferred_status="$_deferred_EXEC_STATUS"
   if [ -z "$_deferred_status" ]; then
+    [ -z "$_deferred_POSIXLY_CORRECT" ] || export POSIXLY_CORRECT=y
     exec "$_deferred_program" "$@"
     _deferred_status=$?
+    set +o posix
   fi
   set -e
   # Some versions of bash return 126 for both reasons
