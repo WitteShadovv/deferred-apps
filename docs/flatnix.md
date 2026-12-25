@@ -88,7 +88,7 @@ If an app has several desktop entries, the launcher uses the one for its program
 - The launcher does not protect your account from an app that can write to your home directory. Such an app can change `~/.bashrc` or hide this desktop entry with its own. With `flatnix.ask` it can also change your answer in `~/.local/state/deferred-apps` and start without the sandbox next time. With write access to `~/.config` or `~/.config/nix`, your next Nix command loads what the app put there. Do not give apps this access.
 - The recipes add up to [about 290 MiB](measurements.md#flatnix-recipe-mode) of build tools to the system. All recipes share them.
 - The Nix daemon has to build on this machine. `max-jobs = 0` and remote-only builders do not work.
-- D-Bus activation, search providers and extra entries such as "New window" are missing. File types are there if you set `mimeTypes` or if they are [known without a download](options.md#desktop-entries).
+- D-Bus activation, search providers and extra entries such as "New window" are missing. File types are there if you set `mimeTypes` or if nixpkgs [defines them in the package](options.md#desktop-entries).
 - `confirmDownload`, `minFreeSpaceMb`, `actions`, `updates = "background"` and `openAfterDownload = "ask"` stop the rebuild with an error.
 - A [second click](options.md#a-second-click-and-stopping-a-download) during a download starts a second copy. You cannot stop the download from the desktop or with `deferred-apps stop`.
 

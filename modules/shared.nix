@@ -1215,29 +1215,37 @@ in
           {
             # Home Manager links everything in home.packages into the profile, so
             # no equivalent of pathsToLink is needed.
-            home.packages = deferredPackages;
+            home = {
+              packages = deferredPackages;
+            }
+            # After the other directories, see ../lib/open-with.nix. `xdg.systemDirs.data`
+            # would put it before them. The path stays the same after a rebuild, because
+            # a session reads this only once.
+            // lib.optionalAttrs (options ? home.sessionVariablesExtra) {
+              sessionVariablesExtra = lib.mkIf opensFiles ''
+                export XDG_DATA_DIRS="''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:${config.xdg.dataHome}/deferred-apps/open-with"
+              '';
+            };
           }
-          # After the other directories, see ../lib/open-with.nix. `xdg.systemDirs.data`
-          # would put it before them. It is not in the profile, because a profile of
-          # NixOS comes before the apps of the system.
-          // lib.optionalAttrs (options ? home.sessionVariablesExtra) {
-            home.sessionVariablesExtra = lib.mkIf opensFiles ''
-              export XDG_DATA_DIRS="''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:${openWith}/share/deferred-apps-open"
-            '';
-          }
-          # Except with home-manager.useUserPackages: NixOS builds the profile, and
-          # links only what its own pathsToLink names. A Home Manager module cannot
-          # change that, so put the manifests where the deferred-apps command finds
-          # them, too.
           // lib.optionalAttrs (options ? xdg.dataFile && options ? submoduleSupport.externalPackageInstall) {
-            xdg.dataFile = lib.mkIf config.submoduleSupport.externalPackageInstall {
-              "deferred-apps/apps.d".source = "${
-                pkgs.buildEnv {
-                  name = "deferred-apps-manifests";
-                  paths = wrappers;
-                  pathsToLink = [ "/share/deferred-apps/apps.d" ];
-                }
-              }/share/deferred-apps/apps.d";
+            xdg.dataFile = {
+              # Not in the profile, because a profile of NixOS comes before the apps of
+              # the system
+              "deferred-apps/open-with" = lib.mkIf opensFiles {
+                source = "${openWith}/share/deferred-apps-open";
+              };
+              # With home-manager.useUserPackages, NixOS builds the profile and links only
+              # what its own pathsToLink names. A Home Manager module cannot change that,
+              # so put the manifests where the deferred-apps command finds them, too.
+              "deferred-apps/apps.d" = lib.mkIf config.submoduleSupport.externalPackageInstall {
+                source = "${
+                  pkgs.buildEnv {
+                    name = "deferred-apps-manifests";
+                    paths = wrappers;
+                    pathsToLink = [ "/share/deferred-apps/apps.d" ];
+                  }
+                }/share/deferred-apps/apps.d";
+              };
             };
           }
           // lib.optionalAttrs (options ? systemd.user.timers) {

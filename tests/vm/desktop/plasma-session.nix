@@ -169,7 +169,7 @@ in
         assert other_windows() > before
         machine.send_chars(APP)
         # From the description in the desktop entry
-        wait_for("entry in the menu", lambda: "scientific" in text(FIRST_RESULT))
+        wait_for("entry in the menu", lambda: "scientific" in text(FIRST_RESULT).lower())
         machine.send_key("ret")
         # Without reading the screen. That would take too long for what comes next.
         wait_for("closed menu", lambda: other_windows() == before)

@@ -136,7 +136,7 @@ To change an app from `packages` or `cliPackages`, use its `pname`. It can diffe
 
 ## Desktop entries
 
-The launcher takes over the name, categories, file types, search words, right-click actions and window class of the app. It knows them for about 2,900 names in nixpkgs, from the definition of the package or from a list that comes with Deferred Apps.
+The launcher takes over the name, categories, file types, search words, right-click actions and window class of the app. It knows them for about 2,900 names in nixpkgs, from the definition of the package or from a list that comes with Deferred Apps. About 900 names in the list have file types.
 
 For other apps you can set them yourself, and you can change what was taken over. Without `mimeTypes` the app does not appear under "Open with". Without `categories` it goes into "Utility", which many menus call "Accessories".
 
@@ -155,7 +155,9 @@ programs.deferredApps.extraApps = {
 };
 ```
 
-Opening a file can start a download just like a click. File types from the list never take a file away from an installed app. The launcher is listed under "Open with" and only opens the file by itself if no installed app knows its type. Text files are left out. Log in again after the first rebuild with this version.
+Opening a file can start a download just like a click. The launcher is listed under "Open with" for the file types from the list. It only opens a file by itself if no installed app names that type. An app that only names a more general type does not count. For example, a deferred Calibre opens `.epub` files even if an installed archive manager opens `.zip` files. Text files are left out.
+
+Log in again after the first rebuild with this version. With Home Manager this needs a shell that Home Manager manages, such as `programs.bash.enable = true`, because the shell loads the variable `XDG_DATA_DIRS`.
 
 File types that you set in `mimeTypes` or that nixpkgs defines go into the normal menu entry. There the launcher is equal to installed apps. Set `mimeTypes = [ ]` to remove all file types of an app.
 

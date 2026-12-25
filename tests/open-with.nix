@@ -132,8 +132,10 @@ in
     mkCheck "open-with-directory-is-last" (
       lib.last dirs == "/run/current-system/sw${directory}"
       && lib.elem "/run/current-system/sw/share" dirs
-      && lib.hasInfix ''XDG_DATA_DIRS="''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:/nix/store/'' shell
-      && lib.hasInfix ''${directory}"'' shell
+      # The same path after every rebuild, and it leads to the entries
+      && lib.hasInfix ''XDG_DATA_DIRS="''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:/home/testuser/.local/share/deferred-apps/open-with"'' shell
+      && lib.hasSuffix directory home.xdg.dataFile."deferred-apps/open-with".source
+      && lib.any (package: lib.getName package == "deferred-loupe") home.home.packages
       && !lib.any isOpenWith home.home.packages
     );
 
