@@ -273,10 +273,12 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"rm -f {report}; truncate -s 0 {NOTIFICATIONS}")
         entry = "/run/current-system/sw/share/applications/vmtest-ask.desktop"
         env = f"XDG_DATA_HOME={HOME}/.local/share"
-        machine.succeed(alice(f"${pkgs.glib.bin}/bin/gio launch {entry} {URI}", env))
+        # `succeed` waits until nobody has its output open, and the launcher waits for the answer
+        launch = f"${pkgs.glib.bin}/bin/gio launch {entry} {URI} </dev/null >/dev/null 2>&1 &"
+        machine.succeed(alice(launch, env))
         machine.wait_until_succeeds(f"grep -q actions=on- {NOTIFICATIONS}", timeout=60)
         line = machine.succeed(f"grep actions=on- {NOTIFICATIONS}")
-        assert "How should Vmtest-ask run?" in line or "How should vmtest-ask run?" in line, line
+        assert "How should Vmtest Ask run?" in line, line
         shown = line.split()[1]
         buttons = line.split("actions=")[1].split(",")
         call = "busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications"
