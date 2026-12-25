@@ -78,6 +78,14 @@ pkgs.testers.runNixOSTest {
             send([{"type": "btn", "data": {"down": down, "button": "left"}}])
 
 
+    # Soon after the login, GNOME loads its search providers again, and a search that is
+    # running then loses its results. So wait until the object of this one is a new one.
+    shell(f"{GET_APPS}.old = true")
+    for _ in range(20):
+        if not shell(f"{GET_APPS}?.old ?? false"):
+            break
+        machine.sleep(1)
+
     with subtest("The overview shows an app that is not installed"):
         assert not is_downloaded()
         rows = search_for("calculator")
@@ -130,6 +138,8 @@ pkgs.testers.runNixOSTest {
         machine.send_key("ret")
         wait_for("app", windows)
         assert windows() == [WINDOW], windows()
+        # Without it, the next key goes nowhere
+        wait_for("focus of the app", lambda: focused()[1:] == [WINDOW])
 
     with subtest("The icon of Get Apps opens the list"):
         machine.send_key("alt-f4")
