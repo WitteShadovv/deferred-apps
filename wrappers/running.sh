@@ -76,6 +76,11 @@ note_notification() {
   fi
 }
 
+# Has a second click closed that notification? See close_progress.
+was_withdrawn() {
+  [ -n "$_deferred_DOWNLOAD_ID" ] && [ ! -e "${_deferred_LOCK_FILE%.lock}.shown" ]
+}
+
 # Was there an answer to a click in the last seconds? GNOME shows one popup at a time.
 # As long as the progress renews its own, the answer with the Stop button is not seen.
 is_answering() {
@@ -348,6 +353,8 @@ close_progress() {
     --hint=boolean:transient:true --replace-id="$id" -- "$2" 2>/dev/null)
   pid=$!
   if IFS= read -r -t 3 -u "$fd" line; then
+    # For was_withdrawn, in the other launcher
+    ! is_plasma || rm -f -- "${_deferred_LOCK_FILE%.lock}.shown" || true
     withdraw_notification "$pid" 2>/dev/null || true
   else
     kill "$pid" 2>/dev/null || true
