@@ -26,6 +26,7 @@ import search
 
 try:
     gui = opener.load_window()
+    from gi.repository import Graphene
 except OSError:
     gui = None
 
@@ -98,10 +99,10 @@ class TextTest(unittest.TestCase):
             self.assertEqual(self.facts(nixpkgs=nixpkgs)["Source"], text)
 
     def test_notes(self):
-        self.assertEqual(gui.notes(PLAN), "")
-        text = gui.notes({**PLAN, "will_build": True, "warning": "Not pinned."})
-        self.assertIn("from the vendor", text)
-        self.assertIn("Not pinned.", text)
+        self.assertEqual(gui.notes(PLAN), [])
+        found = gui.notes({**PLAN, "will_build": True, "warning": "Not pinned."})
+        self.assertIn("from the vendor", found[0])
+        self.assertEqual(found[1:], ["Not pinned."])
 
     def test_setting_lines(self):
         text = "On NixOS, add:\n\na.b = true;\nc.d = true;\n\nThen run: x"
@@ -306,6 +307,111 @@ class StateTest(unittest.TestCase):
         card.progress(None, "Preparing")
         self.assertIsNone(card.pulse)
         self.assertIn("Preparing", self.texts())
+
+    def test_reduced_motion(self):
+        settings = gui.Gtk.Settings.get_default()
+        self.assertTrue(gui.animations())
+        if settings.find_property("gtk-interface-reduced-motion") is None:
+            self.skipTest("this GTK does not have the setting")
+        kinds = gui.Gtk.ReducedMotion
+        settings.props.gtk_interface_reduced_motion = kinds.REDUCE
+        self.addCleanup(
+            setattr,
+            settings.props,
+            "gtk_interface_reduced_motion",
+            kinds.NO_PREFERENCE,
+        )
+        self.assertFalse(gui.animations())
+
+    def contrast(self, widget):
+        """Of the text on its background, as WCAG counts it."""
+        size = 4  # so that thin letters have a pixel without a smooth edge
+        paintable = gui.Gtk.WidgetPaintable.new(self.window)
+        area = widget.compute_bounds(self.window)[1]
+        snapshot = gui.Gtk.Snapshot()
+        snapshot.scale(size, size)
+        paintable.snapshot(snapshot, self.window.get_width(), self.window.get_height())
+        texture = self.window.get_renderer().render_texture(
+            snapshot.to_node(),
+            Graphene.Rect().init(
+                *(size * n for n in (area.origin.x, area.origin.y)),
+                *(size * n for n in (area.size.width, area.size.height)),
+            ),
+        )
+        loader = gui.Gdk.TextureDownloader.new(texture)
+        loader.set_format(gui.Gdk.MemoryFormat.R8G8B8)
+        pixels = loader.download_bytes()[0].get_data()
+
+        def light(rgb):
+            parts = [value / 255 for value in rgb]
+            parts = [
+                p / 12.92 if p < 0.04 else ((p + 0.055) / 1.055) ** 2.4 for p in parts
+            ]
+            return sum(
+                a * b for a, b in zip((0.2126, 0.7152, 0.0722), parts, strict=True)
+            )
+
+        found = [light(pixels[n : n + 3]) for n in range(0, len(pixels) - 2, 3)]
+        return (max(found) + 0.05) / (min(found) + 0.05)
+
+    def test_grey_texts_can_be_read(self):
+        style = gui.Adw.StyleManager.get_default()
+        self.addCleanup(style.set_color_scheme, gui.Adw.ColorScheme.DEFAULT)
+        for scheme in ("FORCE_LIGHT", "FORCE_DARK"):
+            style.set_color_scheme(getattr(gui.Adw.ColorScheme, scheme))
+            self.list()
+            self.let_go(0.5)
+            with self.subTest(scheme, text="size"):
+                self.assertGreater(
+                    self.contrast(self.window.page.rows["app1"].status), 4.5
+                )
+            card = self.card()
+            card.ask({**PLAN, "warning": "Not pinned."})
+            self.let_go(0.5)
+            with self.subTest(scheme, text="note"):
+                self.assertGreater(self.contrast(card.notes.get_first_child()), 7)
+            with self.subTest(scheme, text="description"):
+                self.assertGreater(self.contrast(card.kind), 4.5)
+            card.progress(3, "Downloading")
+            self.let_go(0.1)
+            with self.subTest(scheme, text="progress"):
+                self.assertGreater(self.contrast(card.message), 4.5)
+
+    def small(self, text=1):
+        """A window of 360x640 with this size of the text."""
+        settings = gui.Gtk.Settings.get_default()
+        before = settings.props.gtk_xft_dpi
+        self.addCleanup(setattr, settings.props, "gtk_xft_dpi", before)
+        settings.props.gtk_xft_dpi = 96 * 1024 * text
+        self.window.set_default_size(360, 640)
+        card = self.card()
+        card.ask(
+            {
+                **PLAN,
+                "download_bytes": None,
+                "unpacked_bytes": None,
+                "will_build": True,
+                "warning": "The version can change, because nixpkgs is not pinned.",
+            }
+        )
+        self.let_go(0.5)
+        return card
+
+    def test_notes_are_there_before_the_button_works(self):
+        card = self.small()
+        bottom = card.buttons.compute_bounds(self.window)[1].origin.y
+        area = card.notes.compute_bounds(self.window)[1]
+        self.assertLess(area.origin.y + area.size.height, bottom)
+
+    def test_words_stay_whole_on_small_windows(self):
+        for text in (1, 1.25, 1.5, 2):
+            card = self.small(text)
+            for label in robot.visible(card.facts):
+                if isinstance(label, gui.Gtk.Label):
+                    words = label.get_text()
+                    if " " not in words and "." not in words:
+                        with self.subTest(words, text=text):
+                            self.assertEqual(label.get_layout().get_line_count(), 1)
 
     def test_error(self):
         card = self.card()

@@ -41,6 +41,7 @@ PROGRAM = "deferred-apps-search"  # the name of the desktop file, for the dock i
 ICON_SMALL, ICON_LARGE = 40, 96
 UNKNOWN = "…"  # in the facts, until nixpkgs has been asked
 NARROW = 460  # below this width a row shows the size under the name
+TINY = 300  # and below this one the card does the same with its facts
 PICK_RESULTS = 50
 FIRST_ROWS = 12  # these are there at once, and the rest follows after the first picture
 ARM_AFTER = 600  # milliseconds, longer than a double click
@@ -96,16 +97,28 @@ STYLE = """
 .card-page > .kind { margin-top: 6px; }
 .facts { margin-top: 24px; }
 .facts > row { padding: 11px 14px; }
+.notes { margin-top: 24px; padding: 11px 14px; }
 .code { margin-top: 24px; padding: 14px; }
-.actions { padding: 6px 18px 24px 18px; }
+.actions { padding: 12px 18px 24px 18px; }
 row .ready { color: var(--success-color); }
 """
+# The grey of libadwaita is too light for small texts: 3.2 to 1 on white. This is 4.8 to 1.
+READABLE = ":root { --dim-opacity: 70%; }"
 
 
 def load_style():
     display = Gdk.Display.get_default()
+    manager = Adw.StyleManager.get_default()
     provider = Gtk.CssProvider()
-    provider.load_from_string(STYLE)
+
+    def load(*_):
+        # High contrast has a stronger grey of its own
+        provider.load_from_string(
+            STYLE if manager.get_high_contrast() else STYLE + READABLE
+        )
+
+    load()
+    manager.connect("notify::high-contrast", load)
     Gtk.StyleContext.add_provider_for_display(
         display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
     )
@@ -265,7 +278,7 @@ def notes(plan):
         )
     if plan.get("warning"):
         found.append(one_line(plan["warning"]))
-    return "\n".join(found)
+    return found
 
 
 def accept_label(plan):
@@ -301,7 +314,13 @@ def many_lines(text):
 
 def animations():
     settings = Gtk.Settings.get_default()
-    return settings is None or settings.props.gtk_enable_animations
+    if settings is None:
+        return True
+    # Newer versions of GTK have a second setting for this
+    reduced = settings.find_property("gtk-interface-reduced-motion") is not None and (
+        settings.props.gtk_interface_reduced_motion != Gtk.ReducedMotion.NO_PREFERENCE
+    )
+    return settings.props.gtk_enable_animations and not reduced
 
 
 def named(widget, name):
@@ -574,6 +593,7 @@ class Card(Adw.NavigationPage):
         self.name = name
         self.direct = direct  # opened without the list
         self.busy = False
+        self.tiny = window.width_class() == TINY
         self.timers = []
 
         # It has the focus, and not a button: the Enter that picked the app would
@@ -596,6 +616,14 @@ class Card(Adw.NavigationPage):
         self.kind = label(about, "dimmed", "kind", **centre)
         self.content.append(self.kind)
         named(self.content, f"{name}, {about}")
+        # Above the facts, so that it is on a small screen before the button works
+        self.notes = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            spacing=6,
+            css_classes=["card", "notes"],
+            visible=False,
+        )
+        self.content.append(self.notes)
         self.facts = Gtk.ListBox(
             selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list", "facts"]
         )
@@ -603,9 +631,6 @@ class Card(Adw.NavigationPage):
         self.code = label("", "card", "code", "monospace", xalign=0, selectable=True)
         self.code.set_visible(False)
         self.content.append(self.code)
-        self.note = label("", "caption", "dimmed", margin_top=12, **centre)
-        self.note.set_visible(False)
-        self.content.append(self.note)
 
         self.message = label("", **centre)
         self.message_box = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
@@ -650,18 +675,23 @@ class Card(Adw.NavigationPage):
         self.facts.remove_all()
         for title, value in values:
             box = Gtk.Box(spacing=18)
-            box.append(Gtk.Label(label=title, css_classes=["dimmed"], yalign=0))
-            box.append(
-                label(
-                    value,
-                    "numeric",
-                    hexpand=True,
-                    xalign=1,
-                    justify=Gtk.Justification.RIGHT,
-                )
-            )
+            name = Gtk.Label(label=title, css_classes=["dimmed"], xalign=0, yalign=0)
+            fact = label(value, "numeric", hexpand=True, xalign=1)
+            fact.set_justify(Gtk.Justification.RIGHT)
+            if self.tiny:
+                box.set_orientation(Gtk.Orientation.VERTICAL)
+                box.set_spacing(3)
+                fact.set_xalign(0)
+                fact.set_justify(Gtk.Justification.LEFT)
+            box.append(name)
+            box.append(fact)
             row = Gtk.ListBoxRow(child=box, activatable=False, focusable=False)
             self.facts.append(named(row, f"{title}: {value}"))
+
+    def set_tiny(self, tiny):
+        if tiny != self.tiny:
+            self.tiny = tiny
+            self.show_facts(self.values)
 
     def rest_focus(self):
         """Take the focus from all buttons. Tab leads to them."""
@@ -715,8 +745,11 @@ class Card(Adw.NavigationPage):
         if plan.get("description"):
             self.kind.set_label(one_line(plan["description"]))
         self.show_facts(facts(self.attribute, plan))
-        self.note.set_label(notes(plan))
-        self.note.set_visible(bool(self.note.get_label()))
+        while old := self.notes.get_first_child():
+            self.notes.remove(old)
+        for text in notes(plan):
+            self.notes.append(label(text, xalign=0))
+        self.notes.set_visible(bool(notes(plan)))
         text = accept_label(plan)
         self.change(pill(text, self.window.actions.accept, "suggested-action"))
         self.say("The package has changed. Please check it again." if changed else "")
@@ -783,7 +816,7 @@ class Window(Adw.Window):
         super().__init__(
             title=TITLE,
             default_width=560,
-            default_height=680,
+            default_height=720,
             width_request=360,
             height_request=360,
         )
@@ -799,11 +832,14 @@ class Window(Adw.Window):
         self.set_content(self.toasts)
         self.connect("close-request", self.closing)
 
-        condition = Adw.BreakpointCondition.parse(f"max-width: {NARROW}sp")
-        point = Adw.Breakpoint.new(condition)
-        point.connect("apply", lambda _: self.page.set_narrow(True))
-        point.connect("unapply", lambda _: self.page.set_narrow(False))
-        self.add_breakpoint(point)
+        # GTK uses the last one that fits. "sp" grows with the size of the text.
+        self.points = {}
+        for width in (NARROW, TINY):
+            condition = Adw.BreakpointCondition.parse(f"max-width: {width}sp")
+            point = Adw.Breakpoint.new(condition)
+            self.points[point] = width
+            self.add_breakpoint(point)
+        self.connect("notify::current-breakpoint", lambda *_: self.fit())
 
         for scope, keys, action in (
             (Gtk.ShortcutScope.LOCAL, "Escape", self.escape),
@@ -823,6 +859,15 @@ class Window(Adw.Window):
     def shortcut(_widget, _arguments, action):
         action()
         return True
+
+    def width_class(self):
+        """NARROW, TINY or None for a window with enough space."""
+        return self.points.get(self.get_current_breakpoint())
+
+    def fit(self):
+        self.page.set_narrow(self.width_class() is not None)
+        if self.card is not None:
+            self.card.set_tiny(self.width_class() == TINY)
 
     # Pages
 
