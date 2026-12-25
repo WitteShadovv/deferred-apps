@@ -130,6 +130,12 @@ To forget the accepted apps, and to let the next garbage collection remove them:
 rm -rf ~/.local/state/deferred-apps/get ~/.cache/deferred-apps/get
 ```
 
+With flatnix delete these, too:
+
+```bash
+rm -rf "/var/lib/deferred-apps-search/$UID" "/run/user/$UID/deferred-apps-search"
+```
+
 ## Which nixpkgs
 
 Apps come from the entry `nixpkgs` of your flake registry. Set `DEFERRED_APPS_NIXPKGS` to a path or a flake reference to use another one. The question shows the revision, and a warning if it is not pinned. Your overlays and your nixpkgs configuration are not used.
@@ -150,16 +156,25 @@ security.flatnix.imperativeRun.enable = true;
 
 The question tells you what the app may do:
 
-- About 240 of the 270 apps get the permissions that they have on Flathub.
+- About 240 of the 270 apps get the permissions that they have on Flathub. For about 120 of them that includes write access to your whole home directory. Such an app can get out of the sandbox, for example through `~/.bashrc`.
 - The others have no internet, no sound and no access to your files. For some of them that is too little, for example for terminals, file managers and mail programs. Install these through your configuration, where `security.flatnix.apps.<name>.permissions` gives them more.
+
+The question comes again if an update of deferred-apps gives an app other permissions.
 
 The first start takes longer, because flatnix builds the sandbox. Later starts check it again, which takes about 0.1 s. A change of your nixpkgs or of the settings of flatnix leads to a new one.
 
+The search remembers the sandboxes in `/var/lib/deferred-apps-search`, where no app can write. Only the NixOS module makes this directory. Without it, the first start of an app after each login builds the sandbox again.
+
 Some apps, such as Heroic and Zoom, need about 20 MB of build tools for that the first time. The question says so.
 
-Your own `~/.config/nix/nix.conf`, `$NIX_CONFIG` and the programs in your `PATH` are not used, because an app could change them. Set binary caches in `nix.settings`.
+Your home directory cannot change what starts, because an app could write to it. So the search ignores your `nix.conf` and `registry.json` in `~/.config/nix`. It also ignores `$NIX_CONFIG` and the programs in your `PATH`.
 
-After `nix profile add` on a system with flatnix from Home Manager alone, no app starts. Use the option there.
+- Set binary caches in the `nix.settings` of NixOS, or in `/etc/nix/nix.conf`.
+- Set nixpkgs in `nix.registry`, in the same place as `search.enable`. In Home Manager that entry wins over the one of NixOS.
+
+If `DEFERRED_APPS_NIXPKGS` names a directory in your home, an app with access to it can change which package you get. The package still runs in the sandbox.
+
+`nix profile add` is not enough if flatnix comes from Home Manager alone. No app starts then. The search only knows about flatnix from `~/.local/share/flatnix/report.txt`, and without this file apps start without a sandbox. Use the option there.
 
 ## Limits
 
