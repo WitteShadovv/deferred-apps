@@ -623,6 +623,8 @@ def nix_environment(offline=False):
     }
     if sandbox.is_used():
         sandbox.protect(environment)
+        if is_offline():  # flatnix can need build tools
+            environment["NIX_CONFIG"] = "substitute = false"
     environment["LC_ALL"] = "C"  # failures are recognised by their English text
     if offline:
         for name in [n for n in environment if n.lower().endswith("_proxy")]:
@@ -732,9 +734,13 @@ def explain(messages, what):
 # ----------------------------------------------------------------------------
 
 
-def refuse_offline():
+def is_offline():
     """The same variable as for the launchers."""
-    if os.environ.get("DEFERRED_APPS_OFFLINE") == "1":
+    return os.environ.get("DEFERRED_APPS_OFFLINE") == "1"
+
+
+def refuse_offline():
+    if is_offline():
         raise Failure(
             "offline", "Downloads are turned off.", "DEFERRED_APPS_OFFLINE=1 is set."
         )

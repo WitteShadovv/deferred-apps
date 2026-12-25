@@ -1271,6 +1271,15 @@ class Flatnix(Case):
         os.unlink(self.path("started"))
         self.assert_error("offline")
 
+    def test_downloads_are_turned_off(self):
+        self.accept()
+        self.settings("b")
+        self.environment["DEFERRED_APPS_OFFLINE"] = "1"
+        self.assertEqual(self.run_app("viewer")[0], 0)
+        # flatnix builds a new wrapper, but only from what is here
+        environment = json.loads(self.read("environment-wrap"))
+        self.assertEqual(environment["NIX_CONFIG"], "substitute = false")
+
     def test_run_is_turned_off(self):
         self.scenario["probe"] = {
             "message": "flatnix run is off in this configuration; enable it with"
