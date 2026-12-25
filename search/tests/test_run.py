@@ -758,6 +758,12 @@ class Errors(Case):
             self.assertNotIn("plan", [e["event"] for e in events])
         self.assertNotIn("download", self.steps())
 
+    def test_full_disk_before_the_plan(self):
+        # Nix cannot write its cache in the home directory, and goes on without it
+        full = "warning: executing SQLite statement 'x': database or disk is full"
+        self.answer("dry", full, REFUSED, status=0)
+        self.assert_error("disk")
+
     def test_offline_before_the_plan(self):
         self.answer("dry", OFFLINE, REFUSED, status=0)
         events = self.assert_error("offline")

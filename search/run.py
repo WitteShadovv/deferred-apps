@@ -839,6 +839,9 @@ def examine(found):
         raise Failure("offline", "There is no connection to the server.", output)
     # Nix says this and still reports success
     if "know how to build these paths" in output or (builds and not found["unfree"]):
+        # Without space for its cache, Nix does not find what the binary caches have
+        if DISK_RE.search(output):
+            raise Failure("disk", "The disk is full.", output)
         raise Failure(
             "uncached",
             "This app is not available ready-made and would have to be built on this computer.",
