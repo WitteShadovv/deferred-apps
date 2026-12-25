@@ -100,6 +100,11 @@ def option(name, text):
     return f"--{name}=" + text.replace("\\", "\\\\")
 
 
+def zenity_environment():
+    """ZENITY_CANCEL=0, for example, would turn Cancel into OK."""
+    return {k: v for k, v in os.environ.items() if not k.startswith("ZENITY_")}
+
+
 def has_display():
     return bool(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"))
 
@@ -116,6 +121,7 @@ class Window:
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=self.messages,
+                env=zenity_environment(),
                 text=True,
                 preexec_fn=run.ends_with_parent(),  # noqa: PLW1509 - no threads
             )
