@@ -100,6 +100,7 @@ let
   keepCompressedTests = import ./keep-compressed.nix { inherit pkgs lib helpers; };
   deferredPathsTests = import ./deferred-paths.nix { inherit pkgs lib helpers; };
   searchTests = import ./search.nix { inherit pkgs lib helpers; };
+  openWithTests = import ./open-with.nix { inherit pkgs lib helpers; };
   templateTests = import ./templates.nix {
     inherit
       pkgs
@@ -163,4 +164,5 @@ in
 // deferredPathsTests
 // keepCompressedTests
 // searchTests
+// openWithTests
 // templateTests

@@ -393,6 +393,11 @@ in
       && has known "GenericName=Process Viewer"
       && has known "Terminal=true"
       && has (textOf { pname = "htop"; }) "GenericName=Process Viewer"
+      # Its file types are in an entry that menus do not show, see tests/open-with.nix
+      && !lib.hasInfix "MimeType" (textOf {
+        package = pkgs.loupe;
+      })
+      && lib.hasInfix "image/png" (mkDeferredApp { package = pkgs.loupe; }).filesItem.text
       # Its own entry says keepassxc, which is only right on X11
       && has (textOf { package = pkgs.keepassxc; }) "StartupWMClass=org.keepassxc.KeePassXC"
       # What the user has set wins

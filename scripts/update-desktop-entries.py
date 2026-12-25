@@ -8,8 +8,9 @@ Evaluation only knows it if nixpkgs writes the entry itself. For other packages 
 file in the package. This script reads these files from cache.nixos.org, without storing
 the packages.
 
-Packages larger than N MB are left out, 20 if not given, and keep the entry that they
-have in the list already. DIRECTORY means the same as in update-app-ids.py. The script
+Packages larger than N MB, 20 if not given, are only read for the apps in
+search/index.json. The others keep the entry that they have in the list already. This
+downloads about 13 GB. DIRECTORY means the same as in update-app-ids.py. The script
 needs Python 3.14 for zstd.
 """
 
@@ -22,6 +23,7 @@ import http.client
 import importlib.machinery
 import importlib.util
 import json
+import math
 import pathlib
 import re
 import shlex
@@ -32,6 +34,7 @@ from compression import zstd
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TARGET = ROOT / "lib/desktop-entries.json"
+KNOWN_APPS = ROOT / "search/index.json"
 CACHE = "cache.nixos.org"
 FILES = r"/share/applications/[^/]+\.desktop$"
 # attribute.output  size  type  /nix/store/<hash>-<name>/share/applications/<file>
@@ -187,8 +190,7 @@ class TooLarge(Exception):
 class Cache:
     """One connection for each thread."""
 
-    def __init__(self, limit: float):
-        self.limit = limit
+    def __init__(self) -> None:
         self.local = threading.local()
 
     def get(self, path: str) -> http.client.HTTPResponse:
@@ -217,8 +219,10 @@ class Cache:
             connection.close()
         self.local.connection = None
 
-    def read(self, path: str, files: set[str], depth: int = 0) -> dict[str, str]:
-        """The texts of these files in a store path."""
+    def read(
+        self, path: str, files: set[str], limit: float, depth: int = 0
+    ) -> dict[str, str]:
+        """The texts of these files in a store path of at most `limit` bytes."""
         digest = path.removeprefix("/nix/store/")[:32]
         info = self.get(f"{digest}.narinfo").read().decode()
         info = dict(re.findall(r"^(\w+): (.*)$", info, re.MULTILINE))
@@ -239,11 +243,11 @@ class Cache:
             # A wrapper only has a link to the file in another package
             target = STORE_FILE.fullmatch(node.get("target", ""))
             if target and depth < 3:
-                other = self.read(target[1], {target[2]}, depth + 1)
+                other = self.read(target[1], {target[2]}, limit, depth + 1)
                 if target[2] in other:
                     texts[file] = other[target[2]]
         if places:
-            if int(info["FileSize"]) > self.limit:
+            if int(info["FileSize"]) > limit:
                 raise TooLarge(path)
             if info["Compression"] != "zstd":
                 raise ValueError(f"{path}: {info['Compression']}")
@@ -278,15 +282,31 @@ class Cache:
         return {file: text.decode(errors="replace") for file, text in found.items()}
 
 
-def read_all(found: dict[str, dict], cache: Cache) -> tuple[dict, set, dict]:
-    """The entries by attribute, what was too large, and what failed."""
+def is_known(attr: str, apps: set[str]) -> bool:
+    """Whether people are likely to look for it. game-unwrapped has the files of game."""
+    return bool({attr, attr.removesuffix("-unwrapped")} & apps)
+
+
+def read_all(
+    found: dict[str, dict], cache: Cache, limit: float, apps: set[str]
+) -> tuple[dict, set, dict]:
+    """The entries by attribute, what was left out, and what failed.
+
+    `limit` is the largest package in bytes, except for those in `apps`.
+    """
     wanted = collections.defaultdict(set)
-    for package in found.values():
+    limits = collections.defaultdict(float)
+    for attr, package in found.items():
         for path, file in package["files"]:
             wanted[path].add(file)
+            own = math.inf if is_known(attr, apps) else limit
+            limits[path] = max(limits[path], own)
     texts, large, failed = {}, set(), {}
     with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
-        jobs = {pool.submit(cache.read, p, f): p for p, f in sorted(wanted.items())}
+        jobs = {
+            pool.submit(cache.read, path, files, limits[path]): path
+            for path, files in sorted(wanted.items())
+        }
         for number, job in enumerate(concurrent.futures.as_completed(jobs), 1):
             path = jobs[job]
             try:
@@ -316,7 +336,8 @@ def main() -> None:
     sys.argv[1:] = [options.directory] if options.directory else []
 
     found = packages(load("update-app-ids").listing(FILES))
-    entries, skipped, failed = read_all(found, Cache(options.max_mb * 1e6))
+    apps = set(json.loads(KNOWN_APPS.read_text(encoding="utf-8"))["apps"])
+    entries, skipped, failed = read_all(found, Cache(), options.max_mb * 1e6, apps)
     for path, error in sorted(failed.items()):
         print(f"not read: {path}: {error}", file=sys.stderr)
     if len(failed) > len(found) / 50:

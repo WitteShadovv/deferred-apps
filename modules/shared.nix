@@ -625,6 +625,11 @@ let
         )
       );
 
+  # The launchers under "Open with". They would start an app outside of flatnix.
+  hasFlatnix = options ? security && options.security ? flatnix && config.security.flatnix.enable;
+  opensFiles = !hasFlatnix && lib.any (launcher: launcher ? filesItem) wrappers;
+  openWith = import ../lib/open-with.nix { inherit pkgs lib; } wrappers;
+
   # All packages for the profile (shared between NixOS and HM)
   deferredPackages =
     wrappers
@@ -1166,7 +1171,7 @@ in
             system.build.deferredApps = allPackages;
 
             environment = {
-              systemPackages = deferredPackages;
+              systemPackages = deferredPackages ++ lib.optional opensFiles openWith;
 
               # Link desktop entries, icons and manifests into the system profile
               pathsToLink = [
@@ -1179,7 +1184,13 @@ in
                 "/share/gnome-shell/search-providers"
                 "/share/krunner/dbusplugins"
                 "/share/noctalia-plugin"
-              ];
+              ]
+              ++ lib.optional opensFiles "/share/deferred-apps-open";
+
+              # After the other directories, see ../lib/open-with.nix
+              profileRelativeSessionVariables = lib.mkIf opensFiles {
+                XDG_DATA_DIRS = lib.mkAfter [ "/share/deferred-apps-open" ];
+              };
             };
 
             systemd.user = lib.mkIf (expiringLinks != [ ]) {
@@ -1205,6 +1216,14 @@ in
             # Home Manager links everything in home.packages into the profile, so
             # no equivalent of pathsToLink is needed.
             home.packages = deferredPackages;
+          }
+          # After the other directories, see ../lib/open-with.nix. `xdg.systemDirs.data`
+          # would put it before them. It is not in the profile, because a profile of
+          # NixOS comes before the apps of the system.
+          // lib.optionalAttrs (options ? home.sessionVariablesExtra) {
+            home.sessionVariablesExtra = lib.mkIf opensFiles ''
+              export XDG_DATA_DIRS="''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:${openWith}/share/deferred-apps-open"
+            '';
           }
           # Except with home-manager.useUserPackages: NixOS builds the profile, and
           # links only what its own pathsToLink names. A Home Manager module cannot

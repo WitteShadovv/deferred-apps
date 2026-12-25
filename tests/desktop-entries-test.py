@@ -131,12 +131,12 @@ class NamesTest(unittest.TestCase):
 class CacheTest(unittest.TestCase):
     """The binary cache, played by a dictionary."""
 
-    def cache(self, answers, limit=1e6):
+    def cache(self, answers):
         class Fake(script.Cache):
             def get(self, path):
                 return io.BytesIO(answers[path])
 
-        return Fake(limit)
+        return Fake()
 
     def package(self, digest, files, links=None, frames=1, pack=bytes):
         """The answers of the cache for one package."""
@@ -174,7 +174,7 @@ class CacheTest(unittest.TestCase):
                     b, {"q": b"no", "z": b"two" * 999}, None, frames
                 )
                 found = self.cache(answers).read(
-                    f"/nix/store/{a}-a", {f"{directory}/{n}.desktop" for n in "xy"}
+                    f"/nix/store/{a}-a", {f"{directory}/{n}.desktop" for n in "xy"}, 1e6
                 )
                 self.assertEqual(
                     found,
@@ -188,23 +188,33 @@ class CacheTest(unittest.TestCase):
         digest = "a" * 32
         file = "share/applications/x.desktop"
         answers = self.package(digest, {"x.desktop": b"one"}, pack=zstd.compress)
-        found = self.cache(answers).read(f"/nix/store/{digest}-a", {file})
+        found = self.cache(answers).read(f"/nix/store/{digest}-a", {file}, 1e6)
         self.assertEqual(found, {file: "one"})
 
     def test_large_packages(self):
-        digest = "a" * 32
-        answers = self.package(digest, {"x.desktop": b"one"})
-        with self.assertRaises(script.TooLarge):
-            self.cache(answers, 10).read(
-                f"/nix/store/{digest}-a", {"share/applications/x.desktop"}
-            )
+        listing = "\n".join(
+            f"{attr}.out 1 r /nix/store/{digest * 32}-{attr}-1/share/applications/x.desktop"
+            for attr, digest in (("known-unwrapped", "a"), ("other", "b"))
+        )
+        text = entry("Name=X", "Exec=x").encode()
+        answers = {}
+        for digest in "ab":
+            answers |= self.package(digest * 32, {"x.desktop": text})
+        entries, skipped, failed = script.read_all(
+            script.packages(listing), self.cache(answers), 10, {"known"}
+        )
+        self.assertEqual(
+            entries,
+            {"known-unwrapped": [{"Desktop Entry": {"Name": "X", "Exec": "x"}}]},
+        )
+        self.assertEqual((skipped, failed), ({"other"}, {}))
 
     def test_link_in_a_circle(self):
         digest = "a" * 32
         file = "share/applications/x.desktop"
         path = f"/nix/store/{digest}-a"
         answers = self.package(digest, {}, {"x.desktop": f"{path}/{file}"})
-        self.assertEqual(self.cache(answers).read(path, {file}), {})
+        self.assertEqual(self.cache(answers).read(path, {file}, 1e6), {})
 
 
 class ListTest(unittest.TestCase):

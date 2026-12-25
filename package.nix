@@ -838,8 +838,10 @@ let
         entry
         // {
           "Desktop Entry" =
-            entry."Desktop Entry"
+            removeAttrs entry."Desktop Entry" [ "MimeType" ]
             // lib.optionalAttrs (knownAppId != null) { StartupWMClass = toDesktopString knownAppId; };
+          # Not in the entry in the menu, see filesItem
+          fileTypes = entry."Desktop Entry".MimeType or "";
         }
       ) (getKnownEntries knownName);
 
@@ -1087,6 +1089,26 @@ let
         ]);
       };
 
+      # The file types that the user did not ask for. An entry in the menu with them could
+      # take a file type away from an installed app, because desktops go by the alphabet.
+      # So they get an entry of their own, which menus do not show. The modules install it
+      # in a way that installed apps win, see lib/open-with.nix.
+      fileTypes =
+        if mimeTypes != null || !lib.hasInfix "%" desktopExecArgs then
+          [ ]
+        else
+          lib.filter (x: x != "") (lib.splitString ";" (sourceEntry.fileTypes or ""));
+      filesItem = makeDesktopItem {
+        name = finalDesktopId;
+        exec = desktopExec + desktopExecArgs;
+        icon = "@icon@";
+        desktopName = toDesktopString finalDesktopName;
+        noDisplay = true;
+        mimeTypes = map toDesktopString fileTypes;
+        terminal = sourceMain.Terminal or "false" == "true";
+        startupNotify = true;
+      };
+
       # Validation: unfree check for pname mode
     in
     assert lib.assertMsg (hasPackage || !packageIsUnfree || allowUnfree) (unfreeMessage validatedPname);
@@ -1101,7 +1123,9 @@ let
         ) "-${pkgVersion}"
       }"
       (
-        (lib.optionalAttrs (!cliOnlyBool) { inherit desktopItem; })
+        (lib.optionalAttrs (!cliOnlyBool) (
+          { inherit desktopItem; } // lib.optionalAttrs (fileTypes != [ ]) { inherit filesItem; }
+        ))
         // {
           # Without this, lib.getName guesses where the version starts and is wrong
           # for "v1.2" and "2048-in-terminal"
@@ -1229,6 +1253,13 @@ let
         if [ -z "$cliOnlyStr" ]; then
           substitute "$desktopItem/share/applications/$finalDesktopId.desktop" \
                      "$out/share/applications/$finalDesktopId.desktop" \
+            --replace-fail '@out@' "$out" \
+            --replace-fail '@icon@' "$RESOLVED_ICON"
+        fi
+        if [ -n "''${filesItem:-}" ]; then
+          mkdir -p "$out/share/deferred-apps-files"
+          substitute "$filesItem/share/applications/$finalDesktopId.desktop" \
+                     "$out/share/deferred-apps-files/$finalDesktopId.desktop" \
             --replace-fail '@out@' "$out" \
             --replace-fail '@icon@' "$RESOLVED_ICON"
         fi
