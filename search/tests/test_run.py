@@ -14,12 +14,14 @@ import tempfile
 import textwrap
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 import run
+import sandbox
 
 
 def entry(name, **more):
@@ -34,13 +36,21 @@ WAIT = 60  # seconds, for a busy machine
 # Every command of the stand-in writes a line to calls, then does what the file
 # scenario.json says.
 FAKE_NIX = r"""
-import json, os, signal, sys, time
+import json, os, shutil, signal, subprocess, sys, time
 base = os.environ["FAKE_BASE"]
 tool, args = os.path.basename(sys.argv[0]), sys.argv[1:]
 if tool == "nix-instantiate":
     step = "lookup"
 elif tool == "nix":
     step = "metadata"
+elif tool == "flatnix":
+    step = "probe" if args[-1] == "/nonexistent#app" else "wrap"
+elif "--hash" in args:
+    step = "hash"
+elif "--references" in args:
+    step = "references"
+elif "--add" in args:
+    step = "add"
 elif "--dry-run" in args:
     step = "dry"
 elif "--check-validity" in args:
@@ -74,6 +84,53 @@ if step == "root":
         os.unlink(link)
     os.symlink(args[args.index("--realise") + 1], link)
     sys.exit(0)
+if step == "hash":
+    print("sha256:" + "0" * 52)
+    sys.exit(0)
+if step == "add":
+    flake = base + "/store/" + "f" * 32 + "-deferred-apps-sandbox"
+    shutil.rmtree(flake, ignore_errors=True)
+    shutil.copytree(args[-1], flake)
+    if scenario.get("change"):
+        open(flake + "/flake.nix", "a").write("# changed")
+    print(flake)
+    sys.exit(0)
+if step == "references":
+    # Written by the stand-in of flatnix, only for what it has built
+    print(open(args[-1] + "-references").read())
+    sys.exit(0)
+if step == "probe":
+    print(scenario.get("message", "flatnix run: /nonexistent: No such file"))
+    sys.exit(1)
+if step == "wrap" and scenario.get("child"):
+    # Like flatnix, which runs Nix
+    child = f"import os, time; open({base!r} + '/child', 'w').write(str(os.getpid())); time.sleep(60)"
+    child = subprocess.Popen([sys.executable, "-c", child])
+if step == "wrap" and not scenario.get("lines"):
+    with open(args[-1].removeprefix("path:") + "/request.json") as file:
+        request = json.load(file)
+    program = request["program"]
+    app_id = "org.flatnix.run.x"
+    if "--app-id" in args:
+        app_id = args[args.index("--app-id") + 1]
+    # Each setting of flatnix gives another wrapper
+    letter = os.path.basename(os.path.dirname(os.path.realpath(sys.argv[0])))
+    wrapper = f"{base}/store/{letter * 32}-wrapper"
+    if not os.path.exists(wrapper):
+        os.makedirs(wrapper + "/bin")
+        os.mkdir(wrapper + "/nix-support")
+        with open(f"{wrapper}/bin/{program}", "w") as file:
+            file.write(f'#!/bin/sh\nFAKE_SANDBOX={app_id} exec {request["outpath"]}/bin/{program}\n')
+        os.chmod(f"{wrapper}/bin/{program}", 0o755)
+        group = {"appId": app_id, "bins": [program]}
+        with open(wrapper + "/nix-support/flatnix-manifest.json", "w") as file:
+            json.dump({"decision": "wrapped", "groups": [group]}, file)
+        with open(wrapper + "-references", "w") as file:
+            file.write(request["outpath"] + "\n")
+    print("building the wrapper", file=sys.stderr)
+    time.sleep(scenario.get("sleep", 0))
+    print(f"{wrapper}/bin/{program}")
+    sys.exit(0)
 for line in scenario.get("before", []):
     print(line, flush=True)
 time.sleep(scenario.get("sleep", 0))
@@ -91,7 +148,11 @@ base = os.environ["FAKE_BASE"]
 sys.path.insert(0, sys.argv[1])
 import run
 run.STORE_DIR = base + "/store"
-run.search.FLATNIX_SYSTEM_FILE = base + "/flatnix-apps.json"
+sandbox = run.sandbox
+sandbox.SYSTEM_DIRECTORY = base + "/flatnix"
+sandbox.SYSTEM_COMMAND = base + "/system/flatnix"
+sandbox.FLATNIX = os.environ.get("FAKE_FLATNIX", "")
+sandbox.NIX_DIRECTORIES = [base + "/bin"]
 run.search.INDEX = base + "/index.json"
 if os.environ.get("FAKE_NO_SPACE"):
     run.FREE_SPACE_LEFT = 1 << 62
@@ -216,7 +277,7 @@ class Case(unittest.TestCase):
                 textwrap.dedent(
                     f"""\
                     #!/bin/sh
-                    echo "{file} {version}" >>"$FAKE_BASE/started"
+                    echo "{file} {version}${{FAKE_SANDBOX:+ in $FAKE_SANDBOX}}" >>"$FAKE_BASE/started"
                     grep -E '^Sig(Blk|Ign)' /proc/$$/status >"$FAKE_BASE/signals"
                     echo text of the app
                     echo $$ >"$FAKE_BASE/app-pid"
@@ -237,6 +298,10 @@ class Case(unittest.TestCase):
             "outpath": self.outpath,
             "output": "out",
             "drv": self.drv,
+            "system": "x86_64-linux",
+            "fhs": False,
+            "outputs": ["out"],
+            "paths": [self.outpath],
         }
         self.scenario["lookup"] = {"lines": [json.dumps(self.found)]}
         self.scenario["dry"] = {
@@ -610,6 +675,8 @@ class Expiry(Case):
         with (
             mock.patch.dict(os.environ, environment),
             mock.patch.object(run, "STORE_DIR", self.store),
+            # The computer that runs the tests may have flatnix
+            mock.patch.object(sandbox, "SYSTEM_DIRECTORY", self.path("flatnix")),
         ):
             self.assertEqual(run.ready_attributes(), set())
             self.accept()
@@ -708,17 +775,6 @@ class Errors(Case):
         self.assertEqual(environment["PATH"], self.environment["PATH"])
         self.assertLessEqual(proxies.items(), environment.items())
 
-    def test_flatnix(self):
-        self.accept()
-        self.forget_calls()
-        self.write("flatnix-apps.json", "{}")
-        self.assert_error("flatnix")
-        os.unlink(self.path("flatnix-apps.json"))
-        os.makedirs(self.path("home/.local/share/flatnix"))
-        self.write("home/.local/share/flatnix/report.txt", "")
-        self.assert_error("flatnix")
-        self.assertEqual(self.steps(), [])
-
     def test_status_of_the_lookup(self):
         for state, code in (
             ("missing", "missing"),
@@ -761,6 +817,9 @@ class Errors(Case):
             {"outpath": "/etc"},
             {"outpath": self.outpath + "/.."},
             {"output": "--x"},
+            {"outputs": ["--x"]},
+            {"paths": ["/etc"]},
+            {"paths": []},
         ):
             with self.subTest(change=change):
                 self.answer("lookup", json.dumps(self.found | change), status=0)
@@ -1077,6 +1136,393 @@ class Twice(Case):
         self.wait_until(lambda: self.read("app-pid"))
         self.accept()
         self.assertEqual(self.read("started"), "viewer 1\n" * 2)
+
+
+class Flatnix(Case):
+    """On a computer that puts its apps in the sandbox of flatnix."""
+
+    ACCEPTED = "home/.local/state/deferred-apps/get/accepted/viewer.json"
+    MANIFEST = "nix-support/flatnix-manifest.json"
+
+    def setUp(self):
+        super().setUp()
+        os.mkdir(self.path("flatnix"))
+        self.write("flatnix/apps.json", "{}")
+        os.mkdir(self.path("system"))
+        self.settings("a")
+        # An app may be able to write to these
+        os.mkdir(self.path("planted"))
+        for tool in ("nix", "nix-store", "nix-instantiate", "flatnix"):
+            self.write(
+                f"planted/{tool}", '#!/bin/sh\n: >"$FAKE_BASE/planted-ran"', 0o755
+            )
+        self.environment["PATH"] = self.path("planted") + ":" + os.environ["PATH"]
+        self.environment["NIX_CONFIG"] = "plugin-files = /home/x.so"
+
+    def tearDown(self):
+        self.assertFalse(os.path.exists(self.path("planted-ran")))
+        for line in self.read("started").splitlines():
+            self.assertIn(" in ", line, "an app has started without the sandbox")
+        super().tearDown()
+
+    def settings(self, letter):
+        """Another configuration of flatnix is another path of its command."""
+        os.makedirs(self.path("settings", letter), exist_ok=True)
+        self.write(
+            f"settings/{letter}/flatnix", f"#!{sys.executable} -I\n{FAKE_NIX}", 0o755
+        )
+        link = self.path("system/flatnix")
+        if os.path.lexists(link):
+            os.unlink(link)
+        os.symlink(self.path("settings", letter, "flatnix"), link)
+        self.wrapper = f"{self.store}/{letter * 32}-wrapper"
+
+    def arguments(self, step):
+        return next(arguments for name, arguments in self.calls() if name == step)
+
+    def test_first_start(self):
+        status, events = self.run_app("viewer", "--accept", self.outpath)
+        self.assertEqual(status, 0, events)
+        self.assertEqual(
+            [e["event"] for e in events],
+            ["lookup", "plan", "progress", "progress", "starting"],
+        )
+        self.assertEqual(
+            events[1]["sandbox"], {"app_id": None, "tools_bytes": 0}, events[1]
+        )
+        self.assertEqual(events[3]["text"], "Preparing the sandbox")
+        self.assertEqual(self.read("started"), "viewer 1 in org.flatnix.run.x\n")
+        self.assertNotIn("--app-id", self.arguments("wrap"))
+        roots = self.path("home/.local/state/deferred-apps/get/roots/viewer")
+        self.assertEqual(os.readlink(roots), self.wrapper)
+
+    def test_flatnix_wraps_what_was_accepted(self):
+        self.accept()
+        flake = self.arguments("wrap")[-1].removeprefix("path:")
+        with open(flake + "/request.json") as file:
+            request = json.load(file)
+        self.assertEqual(
+            request,
+            {
+                "attribute": "viewer",
+                "narHash": "sha256-" + "A" * 43 + "=",
+                "nixpkgs": self.source,
+                "outpath": self.outpath,
+                "program": "viewer",
+                "system": "x86_64-linux",
+            },
+        )
+
+    def test_known_app(self):
+        self.write_json(
+            "index.json", {"apps": {"viewer": entry("V", app_id="org.example.V")}}
+        )
+        self.accept()
+        self.assertIn("--app-id org.example.V", " ".join(self.arguments("wrap")))
+        self.assertEqual(self.read("started"), "viewer 1 in org.example.V\n")
+        self.forget_calls()
+        # The next release of deferred-apps may know a better one
+        self.write_json(
+            "index.json", {"apps": {"viewer": entry("V", app_id="org.example.W")}}
+        )
+        shutil.rmtree(self.wrapper)
+        self.assertEqual(self.run_app("viewer")[0], 0)
+        self.assertEqual(self.read("started"), "viewer 1 in org.example.W\n")
+
+    def test_the_settings_of_the_user_are_not_used(self):
+        self.accept()
+        for step in ("lookup", "dry", "download", "add", "wrap", "references", "root"):
+            environment = json.loads(self.read(f"environment-{step}"))
+            self.assertNotIn("NIX_CONFIG", environment)
+            self.assertEqual(environment["NIX_USER_CONF_FILES"], "/dev/null")
+            self.assertNotIn("planted", environment["PATH"])
+
+    def test_second_start(self):
+        self.accept()
+        self.forget_calls()
+        status, events = self.run_app("viewer")
+        self.assertEqual((status, events), (0, [{"event": "starting"}]))
+        self.assertEqual(self.steps(), ["references"])
+        self.assertEqual(self.read("started"), "viewer 1 in org.flatnix.run.x\n")
+
+    def test_new_settings_and_new_nixpkgs_give_a_new_wrapper(self):
+        self.accept()
+        for change in (lambda: self.settings("b"), lambda: self.new_nixpkgs("b")):
+            self.forget_calls()
+            change()
+            # The app is the same, so nobody is asked
+            status, events = self.run_app("viewer")
+            self.assertEqual((status, events[-1]), (0, {"event": "starting"}))
+            self.assertIn("wrap", self.steps())
+            self.assertEqual(
+                json.loads(self.read(self.ACCEPTED))["wrapper"], self.wrapper
+            )
+
+    def test_offline_with_a_new_nixpkgs(self):
+        self.accept()
+        self.forget_calls()
+        self.new_nixpkgs("b")
+        self.app(version="2")
+        self.scenario["dry"] = {"lines": [OFFLINE, REFUSED]}
+        self.assertEqual(self.run_app("viewer")[0], 0)
+        self.assertEqual(self.read("started"), "viewer 1 in org.flatnix.run.x\n")
+        # The old wrapper has the old settings
+        self.settings("b")
+        os.unlink(self.path("started"))
+        self.assert_error("offline")
+
+    def test_run_is_turned_off(self):
+        self.scenario["probe"] = {
+            "message": "flatnix run is off in this configuration; enable it with"
+            " security.flatnix.imperativeRun.enable = true"
+        }
+        events = self.assert_error("flatnix")
+        self.assertIn(
+            "security.flatnix.imperativeRun.enable = true;", events[-1]["details"]
+        )
+        self.assertEqual(self.steps(), ["probe"])
+
+    def test_old_flatnix(self):
+        self.scenario["probe"] = {"message": "flatnix: unknown command run"}
+        self.assertIn("too old", self.assert_error("flatnix")[-1]["message"])
+        os.unlink(self.path("system/flatnix"))
+        self.assertIn("too old", self.assert_error("flatnix")[-1]["message"])
+
+    def test_home_manager(self):
+        """Without the option, only a file in the home directory shows that flatnix is used."""
+        os.unlink(self.path("flatnix/apps.json"))
+        os.makedirs(self.path("home/.local/share/flatnix"))
+        self.write("home/.local/share/flatnix/report.txt", "")
+        events = self.assert_error("flatnix")
+        self.assertIn("deferredApps.search.enable", events[-1]["details"])
+        self.assertEqual(self.steps(), [])
+        # With the option, that file does not matter
+        self.environment["FAKE_FLATNIX"] = self.path("system/flatnix")
+        os.unlink(self.path("home/.local/share/flatnix/report.txt"))
+        self.accept()
+        self.assertEqual(self.read("started"), "viewer 1 in org.flatnix.run.x\n")
+
+    def test_flatnix_refuses(self):
+        for message, code in (
+            ("flatnix run: no manifest; not running it unsandboxed", "sandbox"),
+            ("error: unable to download 'x': Could not resolve hostname", "offline"),
+            ("error: writing to file: No space left on device", "disk"),
+            ("error: something else", "failed"),
+            ("flatnix run is off: imperativeRun.enable", "flatnix"),
+        ):
+            with self.subTest(message):
+                self.scenario["wrap"] = {"lines": [message], "status": 1}
+                self.assert_error(code)
+        self.assertEqual(self.read(self.ACCEPTED), "")
+
+    def test_flatnix_gives_a_path_without_a_sandbox(self):
+        self.accept()
+        good = f"{self.wrapper}/bin/viewer"
+        os.unlink(self.path("started"))
+        shutil.rmtree(self.path("home"))
+        for line in (
+            f"{self.outpath}/bin/viewer",
+            self.path("planted/nix"),
+            f"{self.wrapper}/bin/../bin/viewer",
+            f"{self.wrapper}/bin/other",
+            f"{good} x",
+            "",
+        ):
+            with self.subTest(line):
+                self.scenario["wrap"] = {"lines": [line or " "]}
+                self.assertIn(self.assert_error_code(), ("sandbox", "failed"))
+
+    def assert_error_code(self):
+        _, events = self.run_app("viewer", "--yes")
+        self.assertEqual(events[-1]["event"], "error", events)
+        self.assertEqual(self.read("started"), "")
+        return events[-1]["code"]
+
+    def test_damaged_wrappers(self):
+        """Every start checks the wrapper, not only the first one."""
+        group = {"appId": "org.flatnix.run.x", "bins": ["viewer"]}
+        manifests = [
+            {"decision": "passthrough", "reason": "excluded", "groups": [group]},
+            {"decision": "wrapped", "groups": []},
+            {"decision": "wrapped", "groups": [{**group, "passthrough": "x"}]},
+            {"decision": "wrapped", "groups": [{**group, "appId": "org.other.App"}]},
+            {"decision": "wrapped", "groups": [{**group, "appId": None}]},
+            {"decision": "wrapped", "groups": [{**group, "bins": ["other"]}]},
+            {"groups": [group]},
+            [],
+        ]
+        self.accept()
+        for manifest in manifests:
+            with self.subTest(manifest=manifest):
+                self.write_json(f"{self.wrapper}/{self.MANIFEST}", manifest)
+                os.unlink(self.path("started"))
+                # The stand-in of flatnix gives the same wrapper again
+                self.assertEqual(self.assert_error_code(), "sandbox")
+                self.write("started", "")
+        self.write_json(
+            f"{self.wrapper}/{self.MANIFEST}",
+            {"decision": "wrapped", "groups": [group]},
+        )
+        self.assertEqual(self.run_app("viewer")[0], 0)
+
+    def test_wrappers_that_lead_outside(self):
+        self.accept()
+        program = f"{self.wrapper}/bin/viewer"
+        os.unlink(self.path("started"))
+        os.unlink(program)
+        self.assertEqual(self.assert_error_code(), "sandbox")
+        os.symlink(f"{self.outpath}/bin/viewer", program)
+        self.assertEqual(self.assert_error_code(), "sandbox")
+        os.unlink(program)
+        os.symlink("nothing", program)
+        self.assertEqual(self.assert_error_code(), "sandbox")
+
+    def test_wrapper_that_nix_has_not_built(self):
+        """Anybody who gets a folder into the store can write a manifest into it."""
+        self.accept()
+        os.unlink(self.path("started"))
+        for references in ("", f"{self.outpath}-other\n"):
+            self.write(f"{self.wrapper}-references", references)
+            self.assertEqual(self.assert_error_code(), "sandbox")
+
+    def test_changed_state_file(self):
+        self.accept()
+        good = json.loads(self.read(self.ACCEPTED))
+        fake = self.path("home/fake")
+        shutil.copytree(self.wrapper, fake)
+        self.write(
+            f"{fake}/bin/viewer", f"#!/bin/sh\nexec {self.outpath}/bin/viewer", 0o755
+        )
+        for change in (
+            {"wrapper": self.outpath},
+            {"wrapper": fake},
+            {"wrapper": f"{self.store}/../home/fake"},
+            {"wrapper": None},
+            {"program": "../../x/bin/viewer"},
+            {"program": "other"},
+            {"sandbox": "x"},
+            {"sandbox": None, "wrapper": None},
+        ):
+            with self.subTest(change=change):
+                self.forget_calls()
+                self.write_json(self.ACCEPTED, good | change)
+                status, events = self.run_app("viewer")
+                if status == run.EXIT_NOT_ACCEPTED:
+                    self.assertEqual(self.read("started"), "")
+                else:
+                    self.assertEqual((status, events[-1]), (0, {"event": "starting"}))
+                    self.assertIn("wrap", self.steps())
+
+    def test_flatnix_comes_and_goes(self):
+        self.accept()
+        self.forget_calls()
+        os.unlink(self.path("flatnix/apps.json"))
+        self.environment["PATH"] = self.path("bin") + ":" + os.environ["PATH"]
+        # The question said that there is a sandbox
+        status, events = self.run_app("viewer")
+        self.assertEqual((status, events[-1]["sandbox"]), (10, None))
+        self.assertEqual(self.read("started"), "")
+        self.accept()
+        self.forget_calls()
+        self.write("flatnix/apps.json", "{}")
+        self.assertEqual(self.run_app("viewer")[0], 10)
+
+    def test_nixpkgs_changes_after_the_question(self):
+        self.scenario["wrap"] = {
+            "lines": ["error: deferred-apps: this is not the accepted package"],
+            "status": 1,
+        }
+        self.assertIn("try again", self.assert_error("failed")[-1]["message"])
+        self.forget_calls()
+        self.run_app("viewer")
+        self.assertIn("lookup", self.steps())
+
+    def test_flake_that_somebody_has_changed(self):
+        self.scenario["add"] = {"change": True}
+        self.assert_error("failed")
+        self.assertNotIn("wrap", self.steps())
+
+    def test_nixpkgs_outside_of_the_store(self):
+        self.environment["DEFERRED_APPS_NIXPKGS"] = self.path("nixpkgs")
+        self.scenario["metadata"] = {"lines": [json.dumps({"path": self.source})]}
+        self.accept()
+        self.assertIn(f"path:{self.path('nixpkgs')}", self.arguments("metadata"))
+        self.assertIn(self.source, self.arguments("hash"))
+
+    def test_the_question_has_everything_that_flatnix_needs(self):
+        manual = f"{self.store}/{HASH}-viewer-1-man"
+        os.mkdir(manual)
+        self.found |= {"paths": [self.outpath, manual], "fhs": True}
+        self.scenario["lookup"] = {"lines": [json.dumps(self.found)]}
+        status, events = self.run_app("viewer", "--yes")
+        self.assertEqual(status, 0)
+        self.assertEqual(events[1]["sandbox"]["tools_bytes"], sandbox.FHS_TOOLS)
+        for step in ("dry", "download"):
+            self.assertIn(manual, self.arguments(step))
+
+    def test_unfree_app_with_several_outputs(self):
+        self.app("vendor", unfree=True)
+        self.found["outputs"] = ["out", "man"]
+        self.scenario["lookup"] = {"lines": [json.dumps(self.found)]}
+        self.assertEqual(self.run_app("vendor.app")[0], 10)
+        self.assertIn(self.drv + "!out,man", self.arguments("dry"))
+
+    def test_cancel_while_flatnix_builds(self):
+        self.scenario["wrap"] = {"sleep": 60, "child": True}
+        process = self.start("viewer", "--yes", "--events")
+        self.wait_until(lambda: self.read("child"))
+        process.send_signal(signal.SIGTERM)
+        self.assertEqual(self.finish(process)[0], 143)
+        self.assertEqual(self.read("started"), "")
+        self.assertEqual(self.read("stopped"), "wrap\n")
+        # The Nix that flatnix has started ends, too
+        # Without a process that waits for it, it stays in the list with no command
+        command = Path(f"/proc/{self.read('child')}/cmdline")
+        self.wait_until(lambda: not command.exists() or not command.read_bytes())
+
+    def test_two_starts(self):
+        self.scenario["download"]["sleep"] = 1
+        starts = [self.start("viewer", "--yes", "--events") for _ in range(2)]
+        for process in starts:
+            status, events = self.finish(process)
+            self.assertEqual((status, events[-1]), (0, {"event": "starting"}))
+        self.assertEqual(self.read("started"), "viewer 1 in org.flatnix.run.x\n")
+
+    def test_ready(self):
+        def ready():
+            code = (
+                DRIVER.replace("sys.exit(run.main(sys.argv[2:]))", "")
+                + "print(sorted(run.ready_attributes()))"
+            )
+            return subprocess.run(
+                [sys.executable, "-c", code, os.path.dirname(HERE)],
+                env=self.environment,
+                stdout=subprocess.PIPE,
+                text=True,
+                check=True,
+            ).stdout.strip()
+
+        self.assertEqual(ready(), "[]")
+        self.accept()
+        self.forget_calls()
+        self.assertEqual(ready(), "['viewer']")
+        self.assertEqual(self.steps(), [])
+        self.settings("b")
+        self.assertEqual(ready(), "[]")
+        self.settings("a")
+        shutil.rmtree(self.wrapper)
+        self.assertEqual(ready(), "[]")
+
+    def test_text_of_the_question(self):
+        def text(app_id, tools=0):
+            return run.sandbox_text(
+                {"sandbox": {"app_id": app_id, "tools_bytes": tools}}
+            )
+
+        self.assertEqual(run.sandbox_text({"sandbox": None}), "")
+        self.assertIn("permissions of org.gimp.GIMP on Flathub", text("org.gimp.GIMP"))
+        self.assertIn("without internet, sound and your files", text(None))
+        self.assertIn("another 20 MB of build tools", text(None, sandbox.FHS_TOOLS))
 
 
 class References(unittest.TestCase):

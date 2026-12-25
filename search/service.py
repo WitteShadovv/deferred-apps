@@ -25,6 +25,7 @@ import time
 from urllib.parse import quote
 
 import run
+import sandbox
 
 import search
 
@@ -162,7 +163,7 @@ class Service:
         index = search.load_index()
         attributes = [a for a in dict.fromkeys(attributes) if a in index]
         ready = search.ready_attributes()
-        blocked = search.flatnix_file() is not None
+        blocked = sandbox.is_blocked()
         metas = []
         for app in (search.result(a, ready) for a in attributes):
             meta = {
@@ -203,7 +204,7 @@ class Service:
         self.token = token if valid else None
 
     def Match(self, query):
-        blocked = search.flatnix_file() is not None
+        blocked = sandbox.is_blocked()
         return [
             (
                 app["attribute"],

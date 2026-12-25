@@ -242,7 +242,7 @@ def report(event, name):
         return 130
     message = event.get("message") or f"{name} could not be started."
     # The setting is what the user needs to know, so do not hide it
-    hidden = event.get("code") != "needs-module"
+    hidden = event.get("code") not in ("needs-module", "flatnix")
     show_error(message, event.get("details"), name, hidden)
     return 1
 

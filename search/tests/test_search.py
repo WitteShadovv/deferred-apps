@@ -14,11 +14,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 import run
+import sandbox
 
 import search
 
@@ -57,6 +59,10 @@ class Index(unittest.TestCase):
                     self.assertNotRegex(entry[key], r"^-|[<>\\\\]")
                 self.assertRegex(entry["program"], r"^[A-Za-z0-9._+-]+$")
                 self.assertRegex(entry["icon_name"], r"^[A-Za-z0-9._+-]+$")
+                if entry["app_id"] is not None:
+                    self.assertRegex(
+                        entry["app_id"], r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){2,}$"
+                    )
                 self.assertIsInstance(entry["unfree"], bool)
                 if entry["unfree"]:
                     self.assertIsNone(entry["size_upto"])
@@ -230,12 +236,11 @@ class Command(unittest.TestCase):
     def test_flatnix_is_reported(self):
         with tempfile.TemporaryDirectory() as data:
             done = self.run_search("--json", "vlc", XDG_DATA_HOME=data)
-            blocked = os.path.exists(search.FLATNIX_SYSTEM_FILE)
-            self.assertEqual(
-                json.loads(done.stdout)["blocked"], "flatnix" if blocked else None
-            )
+            with mock.patch.dict(os.environ, {"XDG_DATA_HOME": data}):
+                blocked = "flatnix" if sandbox.is_blocked() else None
+            self.assertEqual(json.loads(done.stdout)["blocked"], blocked)
             os.mkdir(os.path.join(data, "flatnix"))
-            open(os.path.join(data, search.FLATNIX_USER_FILE), "w").close()
+            open(os.path.join(data, "flatnix", sandbox.USER_MARKER), "w").close()
             done = self.run_search("--json", "vlc", XDG_DATA_HOME=data)
             self.assertEqual(json.loads(done.stdout)["blocked"], "flatnix")
             self.assertIn("flatnix", self.run_search("vlc", XDG_DATA_HOME=data).stderr)

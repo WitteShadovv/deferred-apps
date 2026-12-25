@@ -96,7 +96,7 @@ class ServiceTest(unittest.TestCase):
 
         no_process = mock.patch.object(service.subprocess, "Popen", popen)
         # The computer that runs the tests may have flatnix
-        no_flatnix = mock.patch.object(search, "flatnix_file", lambda: None)
+        no_flatnix = mock.patch.object(service.sandbox, "is_blocked", lambda: False)
         environment = mock.patch.dict(
             os.environ,
             {"XDG_STATE_HOME": "/nowhere", "DBUS_STARTER_ADDRESS": "unix:x"},
@@ -133,7 +133,7 @@ class ServiceTest(unittest.TestCase):
         self.assertTrue(text("steam").startswith("Needs a system setting · "))
         with mock.patch.object(search, "ready_attributes", lambda: {"gimp"}):
             self.assertTrue(text("gimp").startswith("Ready · "))
-        with mock.patch.object(search, "flatnix_file", lambda: "/etc/flatnix"):
+        with mock.patch.object(service.sandbox, "is_blocked", lambda: True):
             self.assertTrue(text("gimp").startswith("Cannot start with flatnix · "))
             subtext = self.service.Match("gimp")[0][5]["subtext"][1]
             self.assertTrue(subtext.startswith("Cannot start with flatnix · "))
@@ -244,11 +244,11 @@ class BusTest(test_run.Case):
         self.write("zenity", f"#!{sys.executable}\n{test_open.ZENITY}", 0o755)
         program = Path(self.path("program"))
         program.mkdir()
-        for name in ("main", "open", "run", "search", "service", "window"):
+        for name in ("main", "open", "run", "sandbox", "search", "service", "window"):
             text = (HERE / f"{name}.py").read_text()
             for old, new in (
                 ('STORE_DIR = "/nix/store"', f"STORE_DIR = {self.store!r}"),
-                ('"/etc/flatnix/apps.json"', repr(self.path("flatnix-apps.json"))),
+                ('"/etc/flatnix"', repr(self.path("flatnix"))),
                 ('ZENITY = "zenity"', f"ZENITY = {self.path('zenity')!r}"),
                 ('JEEPNEY = ""', f"JEEPNEY = {JEEPNEY!r}"),
             ):
@@ -400,7 +400,8 @@ class BusTest(test_run.Case):
         self.assertNotIn("download", self.steps())
 
     def test_flatnix_is_explained(self):
-        self.write("flatnix-apps.json", "{}")
+        os.mkdir(self.path("flatnix"))
+        self.write("flatnix/apps.json", "{}")
         self.assertIsNone(self.gnome("ActivateResult", "gimp", [], 1))
         self.wait_until(lambda: "error" in self.windows())
         self.assertEqual(self.steps(), [])

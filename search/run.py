@@ -14,6 +14,8 @@ Rules for this file:
   - Consent is for one store path. If the lookup finds another one, because nixpkgs
     has changed, there is a new question.
   - Arguments of commands are lists, and values reach Nix with --argstr only.
+  - On a computer with flatnix, an app only starts through a wrapper that flatnix has
+    built and that was checked just before. Every failure ends in a message.
   - The process becomes the app. So "starting" is written before that, and with
     --events a request to stop is ignored from then on.
 """
@@ -32,9 +34,12 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
+
+import sandbox
 
 import search
 
@@ -84,6 +89,11 @@ let
   meta = package.meta or { };
   program = lib.getBin package;
   plain = builtins.unsafeDiscardStringContext;
+  # What flatnix builds its wrapper from: the outputs that a profile would install, also
+  # of propagated packages
+  outputs = package: lib.unique ([ (lib.head package.outputs) ] ++ package.meta.outputsToInstall or [ ]);
+  paths = package: map (output: plain package.${output}.outPath) (outputs package);
+  propagated = lib.filter lib.isDerivation (package.propagatedUserEnvPkgs or [ ]);
   text = value: if builtins.isString value then plain value else null;
   first = value: if builtins.isList value && value != [ ] then builtins.head value else value;
 in
@@ -110,6 +120,10 @@ else
     outpath = plain program.outPath;
     output = program.outputName;
     drv = plain package.drvPath;
+    system = pkgs.stdenv.hostPlatform.system;
+    fhs = package ? fhsenv;
+    outputs = outputs package;
+    paths = lib.unique (lib.concatMap paths ([ package ] ++ propagated));
   }
 """
 
@@ -224,6 +238,22 @@ def size_text(plan):
     return f"{text}, needs {human_size(unpacked)} on disk" if unpacked else text
 
 
+def sandbox_text(plan):
+    """What the sandbox of flatnix does to this app, or an empty text without flatnix."""
+    box = plan.get("sandbox")
+    if not box:
+        return ""
+    text = "Runs in the sandbox of flatnix, "
+    if box["app_id"]:
+        text += f"with the permissions of {box['app_id']} on Flathub."
+    else:
+        text += "without internet, sound and your files."
+    if box["tools_bytes"]:
+        size = human_size(box["tools_bytes"])
+        text += f" The sandbox can need another {size} of build tools."
+    return text
+
+
 def status_text(app):
     """What a result of the search costs. The same words as in the Noctalia plugin."""
     if app["state"] == "ready":
@@ -297,6 +327,7 @@ class Text:
         lines = [" ".join(filter(None, (plan["name"], plan["version"])))]
         lines += [plan[key] for key in ("description", "homepage") if plan[key]]
         lines.append(size_text(plan))
+        lines += filter(None, [sandbox_text(plan)])
         lines.append(f"nixpkgs: {plan['nixpkgs']}")
         if plan["warning"]:
             lines.append(plan["warning"])
@@ -412,14 +443,43 @@ def index_entry(attribute):
 # ----------------------------------------------------------------------------
 
 
-def refuse_flatnix():
-    """flatnix puts installed apps in a sandbox. A picked app would escape it."""
-    if path := search.flatnix_file():
+def sandbox_for(entry):
+    """The sandbox that this app has to start in, or None on a computer without flatnix."""
+    app_id = entry.get("app_id")
+    return sandbox.find(app_id if isinstance(app_id, str) else None)
+
+
+FLATNIX_OFF = Failure(
+    "flatnix",
+    "flatnix puts the apps of this computer in a sandbox, but not picked apps yet.",
+    "Add this to your configuration, on NixOS to that of the system, and rebuild:\n\n"
+    "security.flatnix.imperativeRun.enable = true;",
+)
+
+
+def check_sandbox(box):
+    """Ask flatnix if it can wrap apps, before the user is asked anything."""
+    if box.command is None:
         raise Failure(
             "flatnix",
-            "This computer runs its apps in the sandbox of flatnix, and picked apps would start without it.",
-            f"Found: {path}\nInstall the app in your configuration, so that flatnix can wrap it.",
+            "flatnix puts the apps of this computer in a sandbox, but its command is unknown.",
+            "Turn the search on in Home Manager, next to flatnix:\n\n"
+            "programs.deferredApps.search.enable = true;",
         )
+    if os.path.exists(box.command):
+        # It looks at its own settings first, and then does not find this flake
+        _, output = nix_output(
+            [box.command, "run", "--print-wrapper", "/nonexistent#app"]
+        )
+        if "imperativeRun" in output:
+            raise FLATNIX_OFF
+        if "unknown command" not in output:
+            return
+    raise Failure(
+        "flatnix",
+        "flatnix is too old to put picked apps in its sandbox.",
+        f"There is no command: {box.command} run",
+    )
 
 
 # ----------------------------------------------------------------------------
@@ -561,6 +621,8 @@ def nix_environment(offline=False):
         if name not in ("NIX_PATH", "NIXPKGS_CONFIG")
         and not name.startswith("NIXPKGS_ALLOW_")
     }
+    if sandbox.is_used():
+        sandbox.protect(environment)
     environment["LC_ALL"] = "C"  # failures are recognised by their English text
     if offline:
         for name in [n for n in environment if n.lower().endswith("_proxy")]:
@@ -572,7 +634,9 @@ def nix_environment(offline=False):
 
 
 def stop_process(process):
-    process.terminate()
+    # flatnix runs Nix itself, so the whole group has to end
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGTERM)
     try:
         process.wait(STOP_TIMEOUT)
     except subprocess.TimeoutExpired:
@@ -585,18 +649,20 @@ def run_nix(command, on_line, offline=False):
     import shutil  # only here, because searching does not need it
 
     check_stop()
+    path = sandbox.nix_path() if sandbox.is_used() else None  # None: PATH
     try:
         process = subprocess.Popen(
-            [shutil.which(command[0]) or command[0], *command[1:]],
+            [shutil.which(command[0], path=path) or command[0], *command[1:]],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             env=nix_environment(offline),
+            process_group=0,
             preexec_fn=ends_with_parent(),  # noqa: PLW1509 - no threads
         )
     except FileNotFoundError:
         raise Failure(
-            "failed", "Nix was not found.", f"Not in PATH: {command[0]}"
+            "failed", "Nix was not found.", f"Not in {path or 'PATH'}: {command[0]}"
         ) from None
     except OSError as error:
         raise Failure("failed", "Nix could not be started.", str(error)) from None
@@ -718,8 +784,23 @@ def is_complete(found):
         and is_store_path(found.get("outpath"))
         and is_store_path(found.get("drv"), ".drv")
         and isinstance(found.get("output"), str)
-        and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_+-]*", found["output"]) is not None
+        and isinstance(found.get("system"), str)
+        and isinstance(found.get("fhs"), bool)
+        and is_list_of(is_output_name, [found["output"]])
+        and is_list_of(is_output_name, found.get("outputs"))
+        and is_list_of(is_store_path, found.get("paths"))
     )
+
+
+def is_output_name(value):
+    return (
+        isinstance(value, str)
+        and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_+-]*", value) is not None
+    )
+
+
+def is_list_of(is_valid_item, value):
+    return isinstance(value, list) and bool(value) and all(map(is_valid_item, value))
 
 
 def is_recent(nixpkgs, when):
@@ -733,8 +814,12 @@ def is_recent(nixpkgs, when):
     )
 
 
+def lookup_file(nixpkgs, attribute):
+    return cache_directory(nixpkgs.key, f"{attribute}.json")
+
+
 def remembered_lookup(nixpkgs, attribute):
-    found = read_json(cache_directory(nixpkgs.key, f"{attribute}.json"))
+    found = read_json(lookup_file(nixpkgs, attribute))
     if not is_complete(found) or not is_recent(nixpkgs, found.get("time")):
         return None
     # Garbage collection removes the derivation, and only a lookup writes it again
@@ -775,7 +860,7 @@ def look_up(nixpkgs, attribute):
     found["time"] = time.time()
     # Without the file, the next start only takes longer
     with contextlib.suppress(OSError):
-        write_json(cache_directory(nixpkgs.key, f"{attribute}.json"), found)
+        write_json(lookup_file(nixpkgs, attribute), found)
     return found
 
 
@@ -834,14 +919,24 @@ def is_valid(path):
     return status == 0
 
 
-def target(found):
+def needed(found, box):
+    """The store paths that a start needs. flatnix builds its wrapper from more of them."""
+    return list(dict.fromkeys([found["outpath"], *(found["paths"] if box else [])]))
+
+
+def targets(found, box):
     """What Nix has to realise: a finished copy, or the way to make one."""
-    return f"{found['drv']}!{found['output']}" if found["unfree"] else found["outpath"]
+    if not found["unfree"]:
+        return needed(found, box)
+    outputs = [found["output"], *(found["outputs"] if box else [])]
+    return [f"{found['drv']}!{','.join(dict.fromkeys(outputs))}"]
 
 
-def examine(found):
+def examine(found, box):
     """Ask Nix what a download would do. Raises a Failure if it cannot work."""
-    status, output = nix_output(["nix-store", "--realise", "--dry-run", target(found)])
+    status, output = nix_output(
+        ["nix-store", "--realise", "--dry-run", *targets(found, box)]
+    )
     if status != 0:
         raise explain(output, "Nix could not be asked about this app.")
 
@@ -888,7 +983,8 @@ def check_space(found, transfer):
         )
 
 
-def make_plan(nixpkgs, attribute, found, transfer):
+def make_plan(nixpkgs, attribute, found, transfer, box):
+    tools = sandbox.FHS_TOOLS if found["fhs"] else 0
     return {
         "attribute": attribute,
         "name": found["name"],
@@ -902,6 +998,7 @@ def make_plan(nixpkgs, attribute, found, transfer):
         "nixpkgs": nixpkgs.label,
         "warning": nixpkgs.warning,
         "outpath": found["outpath"],
+        "sandbox": box and {"app_id": box.app_id, "tools_bytes": tools},
     }
 
 
@@ -910,14 +1007,19 @@ def make_plan(nixpkgs, attribute, found, transfer):
 # ----------------------------------------------------------------------------
 
 
-def accepted_app(attribute):
-    """What was started before with the consent of the user, or None."""
+def accepted_app(attribute, box):
+    """What was started before with the consent of the user, or None.
+
+    The question told if the app gets a sandbox. So there is a new one if flatnix came
+    or went.
+    """
     app = read_json(state_directory("accepted", f"{attribute}.json"))
     if (
         app is None
         or not is_store_path(app.get("outpath"))
         or not is_program_name(app.get("program"))
         or not isinstance(app.get("unfree"), bool)
+        or is_store_path(app.get("wrapper")) != (box is not None)
     ):
         return None
     return app
@@ -927,10 +1029,15 @@ def is_current(nixpkgs, app):
     return app.get("key") == nixpkgs.key and is_recent(nixpkgs, app.get("time"))
 
 
-def starts_at_once(nixpkgs, app):
-    return (
-        app is not None and is_current(nixpkgs, app) and os.path.exists(app["outpath"])
-    )
+def starts_at_once(nixpkgs, app, box):
+    return app is not None and is_current(nixpkgs, app) and is_here(app, box)
+
+
+def is_here(app, box):
+    """Is everything on disk? A wrapper is only good for the settings it was built with."""
+    if box is not None and app.get("sandbox") != box.key:
+        return False
+    return os.path.exists(app["wrapper"] if box else app["outpath"])
 
 
 def ready_attributes():
@@ -949,7 +1056,13 @@ def ready_attributes():
         nixpkgs = find_nixpkgs()
     except Failure:
         return set()
-    return {name for name in candidates if starts_at_once(nixpkgs, accepted_app(name))}
+    index = load_index()
+    ready = set()
+    for name in candidates:
+        box = sandbox_for(index.get(name, {}))
+        if starts_at_once(nixpkgs, accepted_app(name, box), box):
+            ready.add(name)
+    return ready
 
 
 # ----------------------------------------------------------------------------
@@ -1105,20 +1218,110 @@ def add_root(attribute, outpath):
         pass
 
 
-def download(attribute, found, transfer, report):
+def download(found, transfer, box, report):
     check_space(found, transfer)
     log = DownloadLog(report, transfer)
     log.begin()
     status = run_nix(
-        ["nix-store", "--realise", target(found), "--log-format", "internal-json"],
+        ["nix-store", "--realise", *targets(found, box)]
+        + ["--log-format", "internal-json"],
         log.line,
     )
-    if status != 0 or not is_valid(found["outpath"]):
+    if status != 0 or not all(map(is_valid, needed(found, box))):
         messages = "\n".join(log.messages)
         failed = (
             "could not be prepared" if transfer.builds else "could not be downloaded"
         )
         raise explain(messages, f"{found['name']} {failed}.")
+
+
+# ----------------------------------------------------------------------------
+# The sandbox of flatnix
+# ----------------------------------------------------------------------------
+
+
+def nixpkgs_in_store(nixpkgs):
+    """A copy of nixpkgs with a hash. `flatnix run` reads nothing without one."""
+    path = os.path.realpath(locate(nixpkgs))
+    if not is_store_path(path):
+        copy = Nixpkgs(f"path:{quote(path)}", nixpkgs.key, nixpkgs.label, False)
+        path = os.path.realpath(locate(copy))
+    _, output = nix_output(["nix-store", "--query", "--hash", path])
+    try:
+        return path, sandbox.sri_hash(output.strip().rpartition("\n")[2])
+    except ValueError:
+        raise explain(output, "nixpkgs could not be read.") from None
+
+
+def add_flake(files):
+    """Put the files into the store, where nobody can change them any more."""
+    # Even if this process is killed, nothing in there outlives the session
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or None
+    with tempfile.TemporaryDirectory(prefix="deferred-apps-", dir=runtime) as directory:
+        flake = os.path.join(directory, "deferred-apps-sandbox")
+        os.mkdir(flake)
+        for name, text in files.items():
+            with open(os.path.join(flake, name), "w", encoding="utf-8") as file:
+                file.write(text)
+        status, output = nix_output(["nix-store", "--add", flake])
+    path = output.strip().rpartition("\n")[2]
+    if status != 0 or not is_store_path(path) or not sandbox.has_only(path, files):
+        raise explain(output, "The sandbox could not be prepared.")
+    return path
+
+
+def wrap(nixpkgs, attribute, found, program, box, report):
+    """Let flatnix build its wrapper. Returns the store path of the wrapper."""
+    report("progress", percent=None, text="Preparing the sandbox")
+    path, nar_hash = nixpkgs_in_store(nixpkgs)
+    flake = add_flake(
+        sandbox.flake_files(
+            nixpkgs=path,
+            narHash=nar_hash,
+            system=found["system"],
+            attribute=attribute,
+            outpath=found["outpath"],
+            program=program,
+        )
+    )
+    app_id = ["--app-id", box.app_id] if box.app_id else []
+    status, output = nix_output(
+        [box.command, "run", "--print-wrapper", *app_id, f"path:{flake}"]
+    )
+    last = output.strip().rpartition("\n")[2]
+    wrapper = sandbox.wrapper_of(last, STORE_DIR, program)
+    if status == 0 and wrapper:
+        return wrapper
+    if "this is not the accepted package" in output:
+        # A nixpkgs without a fixed revision has changed since the lookup
+        with contextlib.suppress(OSError):
+            os.unlink(lookup_file(nixpkgs, attribute))
+        raise Failure(
+            "failed", "Your nixpkgs has just changed. Please try again.", output
+        )
+    if "imperativeRun" in output:
+        raise FLATNIX_OFF
+    if "not running it unsandboxed" in output:
+        raise Failure(
+            "sandbox",
+            f"flatnix has no sandbox for {found['name']}, so it was not started.",
+            output,
+        )
+    raise explain(output, f"The sandbox for {found['name']} could not be prepared.")
+
+
+def program_of(app, box):
+    """The program to start. With flatnix, raises sandbox.Refused if it has no sandbox."""
+    if box is None:
+        return os.path.join(app["outpath"], "bin", app["program"])
+    wrapper = app["wrapper"]
+    program = sandbox.sandboxed_program(wrapper, app["program"], box.app_id)
+    # The file with the accepted apps is in the home directory. Only something that Nix
+    # has built or downloaded has references, no copied file has any.
+    status, output = nix_output(["nix-store", "--query", "--references", wrapper])
+    if status != 0 or app["outpath"] not in output.splitlines():
+        raise sandbox.Refused(f"{wrapper} is not a wrapper of {app['outpath']}")
+    return program
 
 
 # ----------------------------------------------------------------------------
@@ -1185,9 +1388,12 @@ def find_program(found):
     )
 
 
-def hand_over(app, report, lock=None):
+def hand_over(program, report, lock=None):
     """Become the app. Returns only by an exception, and then nothing was started."""
-    program = os.path.join(app["outpath"], "bin", app["program"])
+    environment = dict(os.environ)
+    if sandbox.is_used():
+        # The launcher of flatnix can ask Nix something outside of the sandbox
+        environment["NIX_USER_CONF_FILES"] = os.devnull
     # A request that arrives from here on waits, until it is clear what it means
     signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
     try:
@@ -1220,7 +1426,7 @@ def hand_over(app, report, lock=None):
     # In a terminal, Ctrl+C counts up to here: it ends this process before the start
     signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
     try:
-        os.execv(program, [program])
+        os.execve(program, [program], environment)
     except OSError as error:
         if lock is not None:
             lock.forget_start()  # so that whoever waits does not count on it
@@ -1239,7 +1445,6 @@ def hand_over(app, report, lock=None):
 def check(attribute):
     """Everything that can be refused without asking Nix."""
     entry = index_entry(attribute)
-    refuse_flatnix()
     if module := entry.get("needs_module"):
         lines = [f"{module} = true;"]
         if entry.get("unfree"):
@@ -1251,15 +1456,25 @@ def check(attribute):
             + "\n".join(lines)
             + "\n\nThen run: sudo nixos-rebuild switch",
         )
+    return entry
 
 
-def prepare(nixpkgs, attribute):
+def prepare(nixpkgs, attribute, box):
     """Look the app up. Returns what was found and what is missing on disk."""
     found = remembered_lookup(nixpkgs, attribute) or look_up(nixpkgs, attribute)
-    if is_valid(found["outpath"]):
+    if all(map(is_valid, needed(found, box))):
         return found, None
     refuse_offline()
-    return found, examine(found)
+    return found, examine(found, box)
+
+
+def start_again(app, box, report):
+    """Start an accepted app. Returns if its wrapper has to be built again."""
+    try:
+        program = program_of(app, box)
+    except sandbox.Refused:
+        return
+    hand_over(program, report)
 
 
 def run(attribute, accept, report, began=None):
@@ -1268,30 +1483,32 @@ def run(attribute, accept, report, began=None):
     `accept` is the store path that the user has agreed to, or True for any.
     """
     began = time.time_ns() if began is None else began
-    check(attribute)
+    box = sandbox_for(check(attribute))
     nixpkgs = find_nixpkgs()
-    before = accepted_app(attribute)
+    before = accepted_app(attribute, box)
     if isinstance(accept, str) and before and before["outpath"] != accept:
         before = None  # the question was about another version
-    if starts_at_once(nixpkgs, before):
-        hand_over(before, report)
+    if starts_at_once(nixpkgs, before, box):
+        start_again(before, box, report)
+    if box is not None:
+        check_sandbox(box)
 
     report("lookup")
     try:
-        found, missing = prepare(nixpkgs, attribute)
+        found, missing = prepare(nixpkgs, attribute, box)
     except Failure as failure:
         # The version from before nixpkgs changed is better than nothing
         if (
             failure.code in ("offline", "uncached")
             and before is not None
-            and os.path.exists(before["outpath"])
+            and is_here(before, box)
         ):
             report(
                 "progress",
                 percent=None,
                 text="Starting the version that is already here",
             )
-            hand_over(before, report)
+            start_again(before, box, report)
         raise
 
     # An app that was accepted and is still here. The path is the same, also when
@@ -1299,20 +1516,20 @@ def run(attribute, accept, report, began=None):
     known = before is not None and before["outpath"] == found["outpath"]
     known = known and missing is None
     if not known:
-        report("plan", **make_plan(nixpkgs, attribute, found, missing or Transfer()))
+        plan = make_plan(nixpkgs, attribute, found, missing or Transfer(), box)
+        report("plan", **plan)
         if accept is not True and accept != found["outpath"]:
             return EXIT_NOT_ACCEPTED
 
     lock = Lock(attribute)
     lock.take(report)
     if lock.started_since(began):
-        started = accepted_app(attribute)
+        started = accepted_app(attribute, box)
         if started and started["outpath"] == found["outpath"]:
             report("starting")
             return EXIT_OK
-    if missing is not None and not is_valid(found["outpath"]):
-        download(attribute, found, missing, report)
-    add_root(attribute, found["outpath"])
+    if missing is not None and not all(map(is_valid, needed(found, box))):
+        download(found, missing, box, report)
     app = {
         "version": 1,
         "attribute": attribute,
@@ -1323,8 +1540,20 @@ def run(attribute, accept, report, began=None):
         "nixpkgs": nixpkgs.label,
         "time": found["time"],
     }
+    if box is not None:
+        app["wrapper"] = wrap(nixpkgs, attribute, found, app["program"], box, report)
+        app["sandbox"] = box.key
+    try:
+        program = program_of(app, box)
+    except sandbox.Refused as refused:
+        raise Failure(
+            "sandbox",
+            f"The sandbox for {found['name']} does not work, so it was not started.",
+            str(refused),
+        ) from None
+    add_root(attribute, app.get("wrapper") or app["outpath"])
     write_json(state_directory("accepted", f"{attribute}.json"), app)
-    hand_over(app, report, lock)
+    hand_over(program, report, lock)
     return EXIT_FAILED  # not reached
 
 

@@ -67,6 +67,8 @@ def question_text(attribute, plan, name):
     if plan.get("description"):
         lines.append(markup(one_line(plan["description"])))
     lines += ["", markup(run.size_text(plan)), ""]
+    if text := run.sandbox_text(plan):
+        lines += [markup(text), ""]
     # Each part has its own limit, so that no part can push another one out
     package = [one_line(plan.get(key), 60) for key in ("name", "version")]
     origin = [] if package[0] == attribute else [attribute]

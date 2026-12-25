@@ -15,6 +15,10 @@
 # needs no other library. It does not load GTK.
 #
 # Nix is not part of the closure. The command uses the Nix in PATH.
+#
+# On a computer with flatnix the apps start in its sandbox, see sandbox.py. There,
+# `flatnix` is the path of flatnix's command and is only needed with Home Manager
+# alone. Then a Nix comes with it, which nobody has to look up in the home directory.
 {
   pkgs,
   lib,
@@ -29,6 +33,8 @@
   desktop-file-utils,
   gnome-shell,
   kdePackages,
+  nix,
+  flatnix ? null,
 }:
 
 let
@@ -68,6 +74,7 @@ let
             ./open.py
             ./queries.json
             ./run.py
+            ./sandbox.py
             ./search.py
             ./service.py
             ./tests
@@ -143,6 +150,7 @@ let
     program="$out/libexec/deferred-apps-search"
     install -Dm644 ${./open.py} "$program/open.py"
     install -Dm644 ${./run.py} "$program/run.py"
+    install -Dm644 ${./sandbox.py} "$program/sandbox.py"
     install -Dm644 ${./search.py} "$program/search.py"
     install -Dm644 ${./service.py} "$program/service.py"
     install -Dm644 ${./window.py} "$program/window.py"
@@ -157,6 +165,11 @@ let
       --replace-fail 'ZENITY = "zenity"' 'ZENITY = "${lib.getExe zenity}"'
     substituteInPlace "$program/service.py" \
       --replace-fail 'JEEPNEY = ""' 'JEEPNEY = "${jeepney}"'
+    ${lib.optionalString (flatnix != null) ''
+      substituteInPlace "$program/sandbox.py" \
+        --replace-fail 'FLATNIX = ""' 'FLATNIX = "${flatnix}"' \
+        --replace-fail 'NIX = ""' 'NIX = "${nix}/bin"'
+    ''}
     # The store is read-only, so Python cannot do this at the first start
     ${python} -m compileall -q --invalidation-mode unchecked-hash "$program"
 
@@ -191,7 +204,11 @@ buildEnv {
     command
     files
   ];
-  passthru.tests = { inherit unit installed; };
+  passthru = {
+    tests = { inherit unit installed; };
+    # It downloads apps, which is not possible in a sandbox. The apps get their own.
+    flatnixSkip = true;
+  };
   meta = {
     description = "Find an app from nixpkgs, download it and start it";
     homepage = "https://github.com/WitteShadovv/deferred-apps";

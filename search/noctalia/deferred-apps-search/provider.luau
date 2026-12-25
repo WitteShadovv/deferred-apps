@@ -103,8 +103,8 @@ function onQuery(text: string)
         if answer.blocked then
             table.insert(rows, {
                 id = "",
-                title = "Apps cannot be started here",
-                subtitle = "This computer runs its apps in the sandbox of " .. tostring(answer.blocked),
+                title = "Apps cannot be started here yet",
+                subtitle = "Pick one to see the missing setting of " .. tostring(answer.blocked),
                 glyph = "lock",
             })
         end

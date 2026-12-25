@@ -12,10 +12,7 @@ import re
 import sys
 import unicodedata
 
-# flatnix writes the first file on NixOS whenever it sandboxes apps, also through
-# Home Manager. The second one is in the data directory with Home Manager alone.
-FLATNIX_SYSTEM_FILE = "/etc/flatnix/apps.json"
-FLATNIX_USER_FILE = "flatnix/report.txt"
+import sandbox
 
 INDEX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.json")
 DEFAULT_LIMIT = 10
@@ -76,17 +73,6 @@ def load_index():
         with open(INDEX, encoding="utf-8") as file:
             _index = json.load(file)["apps"]
     return _index
-
-
-def flatnix_file():
-    """The file that shows that flatnix is in use, or None. run.py then refuses."""
-    data = os.environ.get("XDG_DATA_HOME") or ""
-    if not data.startswith("/"):
-        data = os.path.expanduser("~/.local/share")
-    for path in (FLATNIX_SYSTEM_FILE, os.path.join(data, FLATNIX_USER_FILE)):
-        if os.path.lexists(path):
-            return path
-    return None
 
 
 def fold(text):
@@ -337,7 +323,7 @@ def main(arguments):
             words.append(argument)
     query = " ".join(words)
     results = search(query, limit, ready_attributes())
-    blocked = "flatnix" if flatnix_file() else None
+    blocked = "flatnix" if sandbox.is_blocked() else None
     if as_json:
         # ASCII only, so that it can be printed in every locale
         answer = {"version": 1, "query": query, "blocked": blocked, "results": results}
@@ -349,7 +335,10 @@ def main(arguments):
                 file=sys.stderr,
             )
         elif blocked:
-            print("Apps cannot be started here, because of flatnix.", file=sys.stderr)
+            print(
+                "flatnix does not let picked apps start yet. Pick one to see the setting.",
+                file=sys.stderr,
+            )
         for result in results:
             print(f"{result['attribute']}\t{result['name']}\t{result['generic']}")
     return 0
