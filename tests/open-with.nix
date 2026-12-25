@@ -15,6 +15,7 @@ let
     pkgs.loupe
     pkgs.vlc
     pkgs.gnome-text-editor
+    pkgs.emacs
     pkgs.hello
   ];
   configWith =
@@ -147,6 +148,7 @@ in
           loupe.mimeTypes = [ ];
           vlc.mimeTypes = [ "video/mp4" ];
           gnome-text-editor.mimeTypes = [ ];
+          emacs.mimeTypes = [ ];
         };
       };
       flatnix = configWith {

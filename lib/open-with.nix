@@ -7,7 +7,8 @@
 #
 # Desktops prefer an app that names the exact type to one that only knows a more general
 # one. A code editor would take scripts from the text editor, so text is left out. So are
-# the types of empty and of unknown files.
+# the types of empty and of unknown files. Some entries use an old name for a type, such as
+# application/x-shellscript for text/x-shellscript.
 { pkgs, lib }:
 
 launchers:
@@ -15,7 +16,7 @@ launchers:
 pkgs.runCommandLocal "deferred-apps-open-with"
   {
     nativeBuildInputs = [ pkgs.desktop-file-utils ];
-    subclasses = "${pkgs.shared-mime-info}/share/mime/subclasses";
+    mime = "${pkgs.shared-mime-info}/share/mime";
     launchers = lib.concatMapStrings (launcher: "${launcher}\n") launchers;
     passAsFile = [ "launchers" ];
     # The launchers are installed next to it
@@ -35,19 +36,23 @@ pkgs.runCommandLocal "deferred-apps-open-with"
               if (is_text(parent[type, i])) return 1
             return 0
           }
-          FNR == NR { parent[$1, ++count[$1]] = $2; next }
+          FILENAME ~ "/aliases$" { name[$1] = $2; next }
+          FILENAME ~ "/subclasses$" { parent[$1, ++count[$1]] = $2; next }
           /^MimeType=/ {
             kept = ""
             amount = split(substr($0, 10), types, ";")
-            for (n = 1; n <= amount; n++)
-              if (types[n] != "" && (types[n] !~ "^application/" || !is_text(types[n])) && types[n] !~ "^text/")
-                kept = kept types[n] ";"
+            for (n = 1; n <= amount; n++) {
+              type = types[n] in name ? name[types[n]] : types[n]
+              if (type != "" && !(type in seen) && (type !~ "^application/" || !is_text(type)) && type !~ "^text/")
+                kept = kept type ";"
+              seen[type] = 1
+            }
             if (kept != "") { print "MimeType=" kept; found = 1 }
             next
           }
           { print }
           END { exit !found }
-        ' "$subclasses" "$file" > entry || continue
+        ' "$mime/aliases" "$mime/subclasses" "$file" > entry || continue
         mv entry "$target/zz-deferred-apps-$(basename "$file")"
       done
     done < "$launchersPath"
