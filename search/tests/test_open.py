@@ -1,14 +1,15 @@
-"""Tests of open.py, window.py and main.py, with a fake zenity and a fake `run`.
+"""Tests of open.py and main.py, with a fake `run`. The window is the real one.
 
-Run with: python3 -m unittest discover -s search/tests
+A robot reads the window and presses its buttons, see robot.py. The windows need a
+display, such as Xvfb. Tests of the window alone are in test_window.py.
+
+Run with: xvfb-run python3 -m unittest discover -s search/tests
 """
 
 import contextlib
-import importlib.util
 import io
 import json
 import os
-import re
 import select
 import signal
 import subprocess
@@ -16,7 +17,6 @@ import sys
 import tempfile
 import threading
 import time
-import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -24,40 +24,19 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(HERE), str(HERE / "tests")]
 
+import open as opener
+import robot
+import run
 import test_run
 
-# Writes its arguments to $FAKE/windows and behaves as $FAKE/<kind> says
-ZENITY = """\
-import json, os, sys, time
-from pathlib import Path
-fake = Path(os.environ["FAKE"])
-kind = sys.argv[2].removeprefix("--")
-if (fake / "no-display").exists():
-    sys.exit("(zenity:1): Gtk-WARNING **: 01:02:03.004: Failed to open display")
-if (fake / "crash").exists():
-    os.kill(os.getpid(), 9)
-with open(fake / "windows", "a") as log:
-    log.write(json.dumps(sys.argv[1:]) + "\\n")
-if kind == "progress":
-    if (fake / "cancel").exists():
-        time.sleep(0.2)
-        sys.exit(int((fake / "cancel").read_text() or 1))
-    for line in sys.stdin:
-        with open(fake / "progress", "a") as log:
-            log.write(line)
-    sys.exit(0)
-if (fake / "stay").exists():
-    time.sleep(60)
-answers = fake / kind
-if answers.exists():
-    status, _, output = answers.read_text().partition(" ")
-    if status == "1":
-        # As the real one does
-        status = os.environ.get("ZENITY_CANCEL", os.environ.get("DIALOG_CANCEL", status))
-    print(output)
-    sys.exit(int(status))
-sys.exit(0)
-"""
+import search
+
+try:
+    opener.load_window().check_display()
+    WHY = None
+except OSError as error:
+    WHY = str(error)
+needs_window = unittest.skipIf(WHY, WHY)
 
 # Writes events, sleeps, and notes a SIGTERM. $FAKE/run and $FAKE/run-yes (with
 # consent) are programs for it: a JSON list of events, numbers (seconds), {"exit": N} and
@@ -87,6 +66,7 @@ for step in json.loads((fake / ("run-yes" if "--accept" in arguments else "run")
 (fake / "app").touch()
 """
 
+OUTPATH = f"/nix/store/{'x' * 32}-kdenlive-26.1"
 PLAN = {
     "event": "plan",
     "name": "kdenlive",
@@ -98,68 +78,66 @@ PLAN = {
     "unpacked_bytes": 456_000_000,
     "will_build": False,
     "nixpkgs": "abc123",
-    "outpath": "/nix/store/x-kdenlive",
+    "outpath": OUTPATH,
 }
-ENTRY = {"name": "Kdenlive"}
+INDEX = {
+    "kdePackages.kdenlive": test_run.entry(
+        "Kdenlive", generic="Video Editor", size_upto=500_000_000
+    ),
+    "gimp": test_run.entry("GIMP", generic="Image Editor", size_upto=None),
+}
 
 
-def load(name, file):
-    spec = importlib.util.spec_from_file_location(name, HERE / file)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module  # dataclasses need it
-    spec.loader.exec_module(module)
-    return module
+class Case(unittest.TestCase):
+    """open.py in this process, with the program below instead of run.py."""
 
-
-class OpenTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.fake = Path(temporary.name)
+        (self.fake / "fake_run.py").write_text(RUN)
 
-        modules = mock.patch.dict(sys.modules)
-        modules.start()
-        self.addCleanup(modules.stop)
-        search = types.ModuleType("search")
-        search.load_index = lambda: {"kdePackages.kdenlive": dict(ENTRY)}
-        search.rank = lambda words, index: []
-        search.icon = lambda attribute: None
-        sys.modules["search"] = search
-        run = load("run", "run.py")
+        def patch(owner, name, value):
+            change = mock.patch.object(owner, name, value)
+            change.start()
+            self.addCleanup(change.stop)
+
+        def command(*arguments):
+            return [sys.executable, str(self.fake / "fake_run.py"), *arguments]
+
+        patch(search, "_index", INDEX)
+        patch(run, "_stop_pipe", None)
+        patch(opener, "run_command", command)
+        patch(opener, "SHOW_AFTER", 0.1)
+        patch(opener, "EARLY_EXIT", 0.5)
+        # The next window looks at the environment of this test
+        patch(opener, "_window", None)
+        patch(opener, "_environment", None)
         for number in run.STOP_SIGNALS:
             self.addCleanup(signal.signal, number, signal.getsignal(number))
         self.addCleanup(signal.set_wakeup_fd, -1)
-        self.window = load("window", "window.py")
-        self.open = load("search_open", "open.py")
-
-        zenity = self.fake / "zenity"
-        zenity.write_text(f"#!{sys.executable}\n{ZENITY}")
-        zenity.chmod(0o755)
-        (self.fake / "fake_run.py").write_text(RUN)
-        self.window.ZENITY = str(zenity)
-        self.open.SHOW_AFTER = 0
-        self.open.EARLY_EXIT = 0.5
-        self.open.run_command = lambda *arguments: [
-            sys.executable,
-            str(self.fake / "fake_run.py"),
-            *arguments,
-        ]
-        environment = mock.patch.dict(
-            os.environ,
-            {
-                "FAKE": str(self.fake),
-                "XDG_RUNTIME_DIR": str(self.fake),
-                "WAYLAND_DISPLAY": "none",
-            },
-        )
+        self.addCleanup(robot.install(opener, self.fake))
+        home = {
+            "FAKE": str(self.fake),
+            "HOME": str(self.fake),
+            "XDG_RUNTIME_DIR": str(self.fake),
+        }
+        environment = mock.patch.dict(os.environ, home)
         environment.start()
         self.addCleanup(environment.stop)
+        for name in ("XDG_STATE_HOME", "XDG_DATA_HOME", "DEFERRED_APPS_NIXPKGS"):
+            os.environ.pop(name, None)
+
+    def accepted(self, attribute="kdePackages.kdenlive"):
+        """The user has said yes to this app before."""
+        app = {"outpath": OUTPATH, "program": "kdenlive", "unfree": False}
+        run.write_json(run.state_directory("accepted", f"{attribute}.json"), app)
 
     def program(self, name, *steps):
         (self.fake / name).write_text(json.dumps(steps))
 
-    def answer(self, kind, status, output=""):
-        (self.fake / kind).write_text(f"{status} {output}")
+    def answers(self, **answers):
+        (self.fake / "answers").write_text(json.dumps(answers))
 
     def lines(self, name):
         file = self.fake / name
@@ -169,18 +147,58 @@ class OpenTest(unittest.TestCase):
             else []
         )
 
-    def windows(self, kind):
-        return [window for window in self.lines("windows") if window[1] == f"--{kind}"]
+    def read(self, name):
+        file = self.fake / name
+        return file.read_text().strip() if file.exists() else ""
+
+    def states(self):
+        """The states that the window has shown, each change once."""
+        states = [window["state"] for window in self.lines("windows")]
+        before = [None, *states]
+        return [now for now, last in zip(states, before, strict=False) if now != last]
+
+    def windows(self):
+        """The same without those that a fast computer skips."""
+        found = []
+        for state in self.states():
+            if state not in ("lookup", "cancelling", *found[-1:]):
+                found.append(state)
+        return found
+
+    def texts(self, state):
+        """Everything that was to read in this state."""
+        windows = [w for w in self.lines("windows") if w["state"] == state]
+        return [text for window in windows for text in window["texts"]]
 
     def start(self, attribute="kdePackages.kdenlive"):
         with contextlib.redirect_stderr(io.StringIO()) as errors:
-            status = self.open.open_app(attribute)
+            status = opener.open_app(attribute)
         self.errors = errors.getvalue()
+        self.assertNotIn("Traceback", self.errors)
+        return status
+
+    def pick(self, words=""):
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            status = opener.pick(words)
+        self.errors = errors.getvalue()
+        self.assertNotIn("Traceback", self.errors)
         return status
 
     def exists(self, name):
         return (self.fake / name).exists()
 
+    def processes(self):
+        """What is left of the work."""
+        found = []
+        for file in Path("/proc").glob("[0-9]*/cmdline"):
+            with contextlib.suppress(OSError):
+                if f"{self.fake}/fake_run.py".encode() in file.read_bytes():
+                    found.append(file.parent.name)
+        return found
+
+
+@needs_window
+class OpenTest(Case):
     # New apps
 
     def test_asks_then_downloads_then_starts(self):
@@ -198,104 +216,160 @@ class OpenTest(unittest.TestCase):
         self.assertTrue(self.exists("app"))
         self.assertEqual(
             self.lines("runs"),
-            [
-                ["kdePackages.kdenlive"],
-                ["kdePackages.kdenlive", "--accept", PLAN["outpath"]],
-            ],
+            [["kdePackages.kdenlive"], ["kdePackages.kdenlive", "--accept", OUTPATH]],
         )
-        (question,) = self.windows("question")
-        text = next(item for item in question if item.startswith("--text="))
-        self.assertIn("Free &lt;video&gt; editor &amp; more", text)
-        self.assertIn("Download: 123 MB, needs 456 MB on disk", text)
-        self.assertIn("kdePackages.kdenlive · kdenlive 26.1 · kdenlive.org", text)
-        self.assertIn("--default-cancel", question)
-        progress = (self.fake / "progress").read_text()
-        self.assertIn("# Down\\\\loading &lt;b&gt;\npulsate:false\n40\n", progress)
-        self.assertIn("\n99\n", progress)
-        self.assertNotIn("100", progress)
+        self.assertEqual(self.windows(), ["question", "progress"])
+        question = self.texts("question")
+        for text in (
+            "Kdenlive",
+            "Free <video> editor & more",
+            "123 MB",
+            "456 MB",
+            "Open source",
+            "kdePackages.kdenlive 26.1",
+            "kdenlive.org",
+            "nixpkgs abc123",
+        ):
+            self.assertIn(text, question)
+        self.assertIn("Down\\loading <b> · 40%", self.texts("progress"))
 
     def test_no_download_without_consent(self):
         self.program("run", PLAN, {"exit": 10})
-        self.answer("question", 1)
-        self.assertEqual(self.start(), 130)
-        self.assertEqual(self.lines("runs"), [["kdePackages.kdenlive"]])
-
-    def test_variables_of_zenity_do_not_change_the_answer(self):
-        self.program("run", PLAN, {"exit": 10})
-        self.answer("question", 1)
-        for name in ("ZENITY_CANCEL", "DIALOG_CANCEL"):
-            with self.subTest(name), mock.patch.dict(os.environ, {name: "0"}):
+        for answer in ("close", "escape"):
+            with self.subTest(answer):
+                self.answers(question=answer)
                 self.assertEqual(self.start(), 130)
         self.assertEqual(self.lines("runs"), [["kdePackages.kdenlive"]] * 2)
 
     def test_changed_plan_is_asked_for_again(self):
+        other = OUTPATH.replace("x" * 32, "y" * 32)
         self.program("run", PLAN, {"exit": 10})
-        self.program(
-            "run-yes", {**PLAN, "outpath": "/nix/store/y-kdenlive"}, {"exit": 10}
-        )
-
-        def confirm(attribute, plan, entry):
-            asked.append(plan["outpath"])
-            return len(asked) < 2
-
-        asked = []
-        self.window.confirm = confirm
+        self.program("run-yes", {**PLAN, "outpath": other}, {"exit": 10})
+        self.answers(question=["accept", "accept", "close"])
         self.assertEqual(self.start(), 130)
-        self.assertEqual(asked, ["/nix/store/x-kdenlive", "/nix/store/y-kdenlive"])
+        self.assertEqual(
+            [r[1:] for r in self.lines("runs")][1:],
+            [["--accept", OUTPATH], ["--accept", other]],
+        )
+        self.assertTrue(any("has changed" in text for text in self.texts("question")))
+
+    def test_answers_that_make_no_sense(self):
+        for events in (
+            [{**PLAN, "outpath": "/nix/store/x; rm"}, {"exit": 10}],
+            [{"event": "plan"}, {"exit": 10}],
+            [{"exit": 10}],
+        ):
+            with self.subTest(events):
+                self.program("run", *events)
+                self.assertEqual(self.start(), 1)
+        self.assertNotIn("question", self.windows())
+
+    def test_unusual_values_in_events(self):
+        odd = {"version": 3, "description": ["x"], "homepage": 7, "nixpkgs": None}
+        self.program("run", {**PLAN, **odd, "download_bytes": "many"}, {"exit": 10})
+        steps = [
+            {"event": "progress", "percent": p} for p in ("9", None, -5, 1e99, True)
+        ]
+        self.program(
+            "run-yes", {"event": "progress"}, *steps, 0.1, {"event": "starting"}
+        )
+        self.assertEqual(self.start(), 0)
+        self.assertIn("Size unknown", self.texts("question"))
+
+    def test_output_that_is_not_json(self):
+        (self.fake / "noise.py").write_text(
+            "import json, sys\n"
+            "sys.stdout.buffer.write(b'x' * 3_000_000)\n"
+            "sys.stdout.buffer.write(b'\\n\\xff\\x00\\n{\\n[]\\n7\\n' + b'[' * 90_000 + b'\\n')\n"
+            f"print(json.dumps({PLAN!r}))\n"
+            "sys.exit(10)\n"
+        )
+        command = [sys.executable, str(self.fake / "noise.py")]
+        self.answers(question="close")
+        with mock.patch.object(opener, "run_command", lambda *_: command):
+            self.assertEqual(self.start(), 130)
+        self.assertIn("question", self.windows())
 
     # Apps that are already here
 
     def test_ready_app_starts_without_a_window(self):
-        self.open.SHOW_AFTER = 3
+        self.accepted()
+        opener.SHOW_AFTER = 5
         self.program("run", {"event": "starting"})
         self.assertEqual(self.start(), 0)
-        self.assertEqual(self.lines("windows"), [])
+        self.assertIsNone(opener._window)  # GTK was not even loaded
         self.assertEqual(self.lines("runs"), [["kdePackages.kdenlive"]])
 
     def test_large_output_of_the_app_does_not_block_it(self):
         noise = {"event": "noise", "text": "x" * 60_000}
         self.program("run", {"event": "starting"}, 0.1, *[noise] * 10)
-        self.assertEqual(self.start(), 0)
-        self.assertTrue(self.exists("app"))
+        for accepted in (False, True):  # with the window and without
+            with self.subTest(accepted):
+                self.assertEqual(self.start(), 0)
+                self.assertTrue(self.exists("app"))
+                (self.fake / "app").unlink()
+                self.accepted()
 
     def test_accepted_app_on_disk_starts_after_a_new_lookup(self):
         # nixpkgs has changed, but there is nothing to download
-        self.program("run", {"event": "lookup"}, 0.1, {"event": "starting"})
+        self.accepted()
+        self.program("run", {"event": "lookup"}, 1, {"event": "starting"})
         self.assertEqual(self.start(), 0)
-        self.assertEqual(self.windows("question"), [])
+        self.assertEqual(self.states(), ["lookup"])
         self.assertTrue(self.exists("app"))
 
     # Cancel
 
-    def test_cancel_stops_the_download(self):
+    def test_cancel_stops_the_download_and_asks_again(self):
         self.program("run", PLAN, {"exit": 10})
         self.program("run-yes", PLAN, 20, {"event": "starting"})
-        (self.fake / "cancel").touch()
+        self.answers(question=["accept", "close"], progress="press Cancel")
         self.assertEqual(self.start(), 130)
-        self.assertTrue(self.exists("stopped"))
+        self.assertEqual(self.processes(), [])
         self.assertFalse(self.exists("app"))
-        self.assertEqual(self.windows("error"), [])
+        self.assertEqual(self.windows(), ["question", "progress", "question"])
+
+    def test_closing_the_window_stops_the_work(self):
+        self.program("run-yes", PLAN, 60)
+        for state in ("lookup", "progress"):
+            with self.subTest(state):
+                self.program(
+                    "run", PLAN, *([60] if state == "lookup" else [{"exit": 10}])
+                )
+                self.answers(**{state: "close"})
+                began = time.monotonic()
+                self.assertEqual(self.start(), 130)
+                self.assertLess(time.monotonic() - began, 20)
+                self.assertEqual(self.processes(), [])
+
+    def test_escape_does_not_end_a_download(self):
+        self.program("run", PLAN, {"exit": 10})
+        self.program("run-yes", PLAN, 1, {"event": "starting"})
+        self.answers(progress="escape")
+        self.assertEqual(self.start(), 0)
+        self.assertFalse(self.exists("stopped"))
 
     def test_stop_leaves_a_started_app_alone(self):
         self.program("run", {"event": "starting"}, 1)
-        work = self.open.Run("kdePackages.kdenlive")
-        while not self.open.run.wait_for([work.descriptor]):
+        work = opener.Run("kdePackages.kdenlive")
+        while not run.wait_for([work.descriptor]):
             pass
         time.sleep(0.1)
         self.assertFalse(work.started)  # not read yet, as with a late Cancel
         self.assertFalse(work.stop())
         self.assertEqual(work.process.wait(), 0)
-        work.process.stdout.close()
+        work.close()
         self.assertTrue(self.exists("app"))
 
     def deaf(self, *steps):
         """A run that no longer hears a SIGTERM."""
-        self.open.STOP_TIMEOUT = 1
+        opener.STOP_TIMEOUT = 1
+        self.addCleanup(setattr, opener, "STOP_TIMEOUT", 15.0)
         self.program("run", "deaf", {"event": "lookup"}, *steps)
-        work = self.open.Run("kdePackages.kdenlive")
-        self.addCleanup(work.process.stdout.close)
+        work = opener.Run("kdePackages.kdenlive")
+        self.addCleanup(work.close)
         while not work.pending:
-            self.open.run.wait_for([work.descriptor])
+            run.wait_for([work.descriptor])
             work.read()
         return work
 
@@ -310,81 +384,107 @@ class OpenTest(unittest.TestCase):
         self.assertTrue(work.stop())
         self.assertEqual(work.process.returncode, -signal.SIGKILL)
 
+    def test_a_deaf_process_does_not_outlive_the_window(self):
+        self.deaf(60).stop()
+        self.answers(lookup="close")
+        self.assertEqual(self.start(), 130)
+        self.assertEqual(self.states(), ["lookup"])
+
     def test_stop_when_the_process_has_just_ended(self):
         self.program("run", PLAN, {"exit": 10})
-        work = self.open.Run("kdePackages.kdenlive")
+        work = opener.Run("kdePackages.kdenlive")
         os.waitid(os.P_PID, work.process.pid, os.WEXITED | os.WNOWAIT)
         # poll() has not noticed the end yet, send_signal() does
         with mock.patch.object(work.process, "poll", side_effect=[None]):
             work.process.send_signal = lambda number: work.process.wait()
             self.assertTrue(work.stop())
         self.assertEqual(work.pending[-1]["event"], "plan")
-        work.process.stdout.close()
+        work.close()
 
     def test_sigterm_stops_the_download(self):
         self.program("run", PLAN, {"exit": 10})
         self.program("run-yes", PLAN, 20)
-        timer = threading.Timer(1.5, os.kill, (os.getpid(), signal.SIGTERM))
+        timer = threading.Timer(2.5, os.kill, (os.getpid(), signal.SIGTERM))
         timer.start()
         self.assertEqual(self.start(), 143)
+        self.assertEqual(self.windows()[-1], "progress")
         self.assertTrue(self.exists("stopped"))
 
-    # Errors
-
     def test_sigterm_leaves_a_started_app_alone(self):
-        self.open.EARLY_EXIT = 10
-        self.program("run", {"event": "starting"}, 1)
-        timer = threading.Timer(0.6, os.kill, (os.getpid(), signal.SIGTERM))
-        timer.start()
-        self.assertEqual(self.start(), 0)
-        while not self.exists("app"):
-            time.sleep(0.05)
+        opener.EARLY_EXIT = 10
+        self.program("run", {"event": "starting"}, 2)
+        for accepted in (False, True):  # with the window and without
+            with self.subTest(accepted):
+                timer = threading.Timer(1.5, os.kill, (os.getpid(), signal.SIGTERM))
+                timer.start()
+                self.assertEqual(self.start(), 0)
+                while not self.exists("app"):
+                    time.sleep(0.05)
+                timer.join()
+                (self.fake / "app").unlink()
+                self.accepted()
+
+    # Errors
 
     def test_error_is_shown_with_details_on_request(self):
         error = {
             "event": "error",
             "code": "offline",
             "message": "No network.",
-            "details": "log",
+            "details": "the log",
         }
         self.program("run", {"event": "lookup"}, error, {"exit": 1})
-        self.answer("error", 1, "Details")
         self.assertEqual(self.start(), 1)
-        (window,) = self.windows("error")
-        self.assertIn("--text=<b>Kdenlive</b>\n\nNo network.", window)
-        self.assertEqual(len(self.windows("text-info")), 1)
-        self.assertIn("No network.", self.errors)
+        self.assertIn("No network.", self.texts("error"))
+        self.assertIn("Details", self.texts("error"))
+        self.assertNotIn("the log", self.texts("error"))
+        self.assertIn("No network.\nthe log", self.errors)
+
+    def test_try_again(self):
+        self.program("run", PLAN, {"exit": 10})
+        error = {"event": "error", "code": "offline", "message": "No network."}
+        self.program("run-yes", PLAN, error, {"exit": 1})
+        self.answers(error=["press Try Again", "close"])
+        self.assertEqual(self.start(), 1)
+        # What was accepted stays accepted, but only that
+        runs = [arguments[1:] for arguments in self.lines("runs")]
+        self.assertEqual(runs, [[], ["--accept", OUTPATH], ["--accept", OUTPATH]])
 
     def test_needed_setting_is_shown_without_a_click(self):
         error = {
             "code": "needs-module",
             "message": "Needs a change.",
-            "details": "Add: a.b = true;",
+            "details": "Add:\n\na.b = true;",
         }
         self.program("run", {"event": "error", **error}, {"exit": 1})
         self.assertEqual(self.start(), 1)
-        (window,) = self.windows("error")
-        self.assertIn(
-            "--text=<b>Kdenlive</b>\n\nNeeds a change.\n\nAdd: a.b = true;", window
-        )
-        self.assertNotIn("--extra-button=Details", window)
+        texts = self.texts("error")
+        self.assertIn("Needs a change.", texts)
+        self.assertIn("Add:\n\na.b = true;", texts)
+        self.assertIn("Copy", texts)
+        self.assertNotIn("Try Again", texts)
 
     def test_cancelled_is_no_error(self):
         self.program(
             "run", {"event": "error", "code": "cancelled", "message": "Stopped."}
         )
         self.assertEqual(self.start(), 130)
-        self.assertEqual(self.windows("error"), [])
+        self.assertNotIn("error", self.windows())
 
     def test_silent_end_is_an_error(self):
         self.program("run", {"exit": 3})
         self.assertEqual(self.start(), 1)
-        self.assertIn("could not be started", self.errors)
+        self.assertIn("Kdenlive could not be started.", self.texts("error"))
 
     def test_app_that_fails_at_once_is_reported(self):
         self.program("run", {"event": "starting"}, {"exit": 1})
-        self.assertEqual(self.start(), 1)
-        self.assertIn("stopped right after", self.errors)
+        for accepted in (False, True):  # with the window and without
+            with self.subTest(accepted):
+                self.assertEqual(self.start(), 1)
+                text = "Kdenlive stopped right after it was started."
+                self.assertIn(text, self.texts("error"))
+                (self.fake / "windows").unlink()
+                self.accepted()
 
     def test_only_apps_of_the_index(self):
         for attribute in (
@@ -397,81 +497,98 @@ class OpenTest(unittest.TestCase):
         ):
             with self.subTest(attribute):
                 self.assertEqual(self.start(attribute), 1)
+                self.assertIn("not in the list of apps", self.errors)
         self.assertEqual(self.lines("runs"), [])
+        self.assertEqual(self.windows(), ["list"])
 
     def test_without_a_display(self):
-        del os.environ["WAYLAND_DISPLAY"]
-        with mock.patch.dict(os.environ, {"DISPLAY": ""}):
+        with mock.patch.dict(os.environ, {"DISPLAY": "", "WAYLAND_DISPLAY": ""}):
             self.assertEqual(self.start(), 1)
+            self.assertIn("deferred-apps run", self.errors)
+            self.assertEqual(self.pick(), 1)
+            self.assertIn("deferred-apps search", self.errors)
         self.assertEqual(self.lines("runs"), [])
         self.assertEqual(self.lines("windows"), [])
 
-    def test_window_that_cannot_be_shown(self):
-        self.program("run", PLAN, {"exit": 10})
-        for reason, message in (
-            ("no-display", "Failed to open display"),
-            ("crash", "signal 9"),
-        ):
-            with self.subTest(reason):
-                (self.fake / reason).touch()
-                for wait in (0, 5):  # in the progress window, in the question
-                    self.open.SHOW_AFTER = wait
-                    self.assertEqual(self.start(), 1)
-                    self.assertIn("cannot show a window", self.errors)
-                    self.assertIn(message, self.errors)
-                (self.fake / reason).unlink()
-
-    def test_unknown_end_of_a_window_is_no_cancel(self):
-        self.open.SHOW_AFTER = 5
-        self.program("run", PLAN, {"exit": 10})
-        for status in (255, 5):  # a wrong option, a timeout
-            with self.subTest(status):
-                self.answer("question", status)
-                self.assertEqual(self.start(), 1)
-                self.assertIn("cannot show a window", self.errors)
-
-    def test_unknown_end_of_the_progress_window(self):
-        self.program("run", 20, {"event": "starting"})
-        (self.fake / "cancel").write_text("255")
-        self.assertEqual(self.start(), 1)
-        self.assertIn("cannot show a window", self.errors)
+    def test_display_that_does_not_answer(self):
+        self.program("run", PLAN, 60)
+        code = (
+            f"import sys; sys.path.insert(0, {str(HERE)!r})\n"
+            "import open as opener\n"
+            f"opener.run_command = lambda *_: {opener.run_command('gimp')!r}\n"
+            "sys.exit(opener.open_app('gimp'))\n"
+        )
+        done = subprocess.run(
+            [sys.executable, "-c", code],
+            check=False,
+            env={**os.environ, "DISPLAY": ":54321", "WAYLAND_DISPLAY": ""},
+            capture_output=True,
+            text=True,
+            timeout=test_run.WAIT,
+        )
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("deferred-apps: cannot show a window", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
         self.assertTrue(self.exists("stopped"))
 
-    def test_locale_without_utf_8(self):
-        # zenity refuses the letters in the texts there
-        code = (
-            f"import sys; sys.path.insert(0, {str(HERE)!r}); import window\n"
-            "print(window.zenity_environment()['LC_ALL'])"
+    def test_a_killed_window_takes_the_work_with_it(self):
+        # With the real run.py, and a lookup that does not end
+        (self.fake / "real_run.py").write_text(
+            f"import sys; sys.path.insert(0, {str(HERE)!r})\n"
+            "import run\n"
+            "run.search.FLATNIX_SYSTEM_FILE = '/nowhere'\n"
+            "sys.exit(run.main(['gimp', '--events']))\n"
         )
-        for before, after in (("C", "C.UTF-8"), ("C.UTF-8", "C.UTF-8"), ("", "")):
-            with self.subTest(before):
-                found = subprocess.run(
-                    [sys.executable, "-c", code],
-                    check=True,
-                    env={**os.environ, "LC_ALL": before, "LANG": "C.UTF-8"},
-                    capture_output=True,
-                    text=True,
-                ).stdout
-                self.assertEqual(found.strip(), after)
-
-    def test_windows_end_with_a_killed_open(self):
-        (self.fake / "stay").touch()
-        (self.fake / "main.py").write_text(
-            "import sys, time\n"
-            f"sys.path.insert(0, {str(HERE)!r})\n"
-            "import window\n"
-            f"window.ZENITY = {self.window.ZENITY!r}\n"
-            "question = window.Window('--question')\n"
-            "print(question.process.pid, flush=True)\n"
+        code = (
+            f"import sys; sys.path.insert(0, {str(HERE)!r})\n"
+            "import open as opener, signal\n"
+            f"command = [sys.executable, {str(self.fake / 'real_run.py')!r}]\n"
+            "opener.run_command = lambda *_: command\n"
+            "print(opener.Run('gimp').process.pid, flush=True)\n"
+            "signal.pause()\n"
+        )
+        (self.fake / "nix-instantiate").write_text(
+            f"#!{sys.executable}\nimport os, time\n"
+            f"open({str(self.fake / 'nix-pid')!r}, 'w').write(str(os.getpid()))\n"
             "time.sleep(60)\n"
         )
-        with subprocess.Popen(
-            [sys.executable, self.fake / "main.py"], stdout=subprocess.PIPE, text=True
-        ) as process:
-            window = os.pidfd_open(int(process.stdout.readline()))
-            self.addCleanup(os.close, window)
-            process.kill()
-            self.assertTrue(select.select([window], [], [], 15)[0])
+        (self.fake / "nix-instantiate").chmod(0o755)
+        (self.fake / "default.nix").touch()
+        environment = {
+            **os.environ,
+            "PATH": f"{self.fake}:{os.environ['PATH']}",
+            "DEFERRED_APPS_NIXPKGS": str(self.fake),
+        }
+        process = subprocess.Popen(
+            [sys.executable, "-c", code],
+            stdout=subprocess.PIPE,
+            text=True,
+            env=environment,
+        )
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        work = os.pidfd_open(int(process.stdout.readline()))
+        self.addCleanup(os.close, work)
+        deadline = time.monotonic() + test_run.WAIT
+        while not (pid := self.read("nix-pid")) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        nix = os.pidfd_open(int(pid))
+        self.addCleanup(os.close, nix)
+        process.kill()
+        for descriptor in (work, nix):
+            self.assertTrue(select.select([descriptor], [], [], 15)[0])
+
+    def test_mistakes_in_this_program_do_not_end_in_silence(self):
+        self.program("run", PLAN, {"exit": 10})
+        self.answers(error="close")
+        with (
+            contextlib.redirect_stderr(io.StringIO()) as errors,
+            mock.patch.object(opener.Session, "on_plan", side_effect=TypeError("oh")),
+        ):
+            self.assertEqual(opener.open_app("gimp"), 1)
+        self.assertIn("Something went wrong in this window.", self.texts("error"))
+        self.assertIn("Traceback", errors.getvalue())
 
     def test_no_commands_for_the_terminal(self):
         error = {
@@ -484,115 +601,95 @@ class OpenTest(unittest.TestCase):
         self.assertEqual(self.start(), 1)
         for character in "\x1b\x07\u202e":
             self.assertNotIn(character, self.errors)
+            self.assertNotIn(character, "".join(self.texts("error")))
         self.assertIn("red\nsecond", self.errors)
 
     # Picking twice
 
     def test_second_pick_does_nothing(self):
-        with self.open.picked_once("kdePackages.kdenlive"):
-            self.assertEqual(self.start(), 0)
+        lock = opener.take_lock("kdePackages.kdenlive")
+        self.addCleanup(os.close, lock)
+        self.assertEqual(self.start(), 0)
+        self.answers(list="pick kdePackages.kdenlive then close")
+        self.assertEqual(self.pick(), 130)
         self.assertEqual(self.lines("runs"), [])
-
-    # Texts
-
-    def question(self, **changes):
-        text = self.window.question_text(
-            "kdePackages.kdenlive", {**PLAN, **changes}, "Kdenlive"
-        )
-        return text.replace("\u200b", "")
+        self.assertEqual(self.windows(), ["list"])
 
     def test_lock_without_a_runtime_directory(self):
         # Another user could hold a lock in /tmp
         del os.environ["XDG_RUNTIME_DIR"]
         os.environ["XDG_STATE_HOME"] = str(self.fake / "state")
-        with self.open.picked_once("kdePackages.kdenlive"):
-            locks = list((self.fake / "state").rglob("open-*.lock"))
-        self.assertEqual(len(locks), 1)
+        os.close(opener.take_lock("kdePackages.kdenlive"))
+        self.assertEqual(len(list((self.fake / "state").rglob("open-*.lock"))), 1)
 
-    def test_icon_is_removed_at_the_end_of_the_session(self):
-        icon = self.fake / "x.svg"
-        icon.touch()
-        with self.window.icon_theme(str(icon)) as (changes, name):
-            directory = Path(changes["XDG_DATA_DIRS"].split(":")[0])
-            self.assertEqual(directory.parent, self.fake)
-            self.assertTrue((directory / "icons" / f"{name}.svg").exists())
-        self.assertFalse(directory.exists())
+    # The list
 
-    def test_direction_characters_are_removed(self):
-        text = self.question(
-            name="view\u202ere", description="Safe \u202egro.live\u2066"
+    def test_from_the_list_to_the_app(self):
+        self.program("run", PLAN, {"exit": 10})
+        self.program("run-yes", PLAN, {"event": "starting"})
+        self.answers(list="pick gimp")
+        self.assertEqual(self.pick("image editor"), 0)
+        self.assertEqual(self.lines("runs")[0], ["gimp"])
+        self.assertEqual(self.windows(), ["list", "question", "progress"])
+
+    def test_enter_opens_the_first_result(self):
+        self.program("run", PLAN, {"exit": 10})
+        self.answers(list="enter then type video then enter", question="close")
+        self.assertEqual(self.pick(), 130)
+        self.assertEqual(self.lines("runs"), [["kdePackages.kdenlive"]])
+
+    def test_back_to_the_list_and_to_another_app(self):
+        self.program("run", {"event": "lookup"}, 60)
+        self.answers(
+            list=["pick gimp", "pick kdePackages.kdenlive", "pick gimp", "close"],
+            lookup=["back", "escape", "back"],
         )
-        self.assertIn("view re 26.1 · kdenlive.org", text)
-        self.assertIn("Safe gro.live\n", text)
+        self.assertEqual(self.pick(), 130)
+        self.assertEqual(self.states(), ["list", "lookup"] * 3 + ["list"])
 
-    def test_unusual_homepages(self):
-        for homepage in ("http://[evil", "ftp://a.org", "x", None):
-            self.assertIn("· kdenlive 26.1</small>", self.question(homepage=homepage))
-
-    def test_long_texts(self):
-        text = self.window.question_text(
-            "a", {**PLAN, "version": "9" * 4000, "description": "W" * 5000}, "A"
-        )
-        self.assertIn("kdenlive.org", text)
-        self.assertLess(max(map(len, re.split(r"[\s\u200b]", text))), 60)
-
-    def test_revision_is_short(self):
-        self.assertIn(">nixpkgs: abcdef0<", self.question(nixpkgs="abcdef0123" * 4))
-        self.assertIn(">nixpkgs: /home/x<", self.question(nixpkgs="/home/x"))
-
-    def test_the_name_is_not_repeated(self):
-        text = self.window.question_text("kdenlive", PLAN, "Kdenlive")
-        self.assertIn("<small>kdenlive 26.1 · kdenlive.org</small>", text)
-
-    def test_button_texts(self):
-        label = self.window.accept_label
-        self.assertEqual(label(PLAN), "Download and start")
-        self.assertEqual(label({**PLAN, "download_bytes": 0}), "Start")
-
-    def test_size_texts(self):
-        text = self.open.run.size_text
-        unfree = {**PLAN, "unfree": True}
-        self.assertIn("Fetched from the vendor", text(unfree))
-        self.assertIn("nothing to download", text({**unfree, "download_bytes": 0}))
-        self.assertIn("nothing to download", text({**PLAN, "download_bytes": 0}))
-        self.assertEqual(
-            text({**PLAN, "download_bytes": None}), "Download size unknown."
-        )
-        self.assertEqual(self.open.run.human_size(2_340_000_000), "2.3 GB")
+    def test_ready_app_starts_from_the_list(self):
+        self.accepted("gimp")
+        opener.SHOW_AFTER = 5
+        self.program("run", {"event": "starting"})
+        self.answers(list="pick gimp")
+        self.assertEqual(self.pick(), 0)
+        self.assertEqual(self.windows(), ["list"])
+        self.assertTrue(self.exists("app"))
 
 
+@needs_window
 class WithRunTest(test_run.Case):
-    """open.py together with the real run.py. Only Nix and zenity are stand-ins."""
+    """open.py together with the real run.py. Only Nix and the user are stand-ins."""
 
     def setUp(self):
         super().setUp()
-        self.write("zenity", f"#!{sys.executable}\n{ZENITY}", 0o755)
         self.write(
             "open-driver.py",
             "import os, sys\n"
             "base = os.environ['FAKE_BASE']\n"
-            f"sys.path.insert(0, {str(HERE)!r})\n"
-            "import open as opener, window\n"
-            "window.search.INDEX = base + '/index.json'\n"
-            "window.ZENITY = base + '/zenity'\n"
+            f"sys.path[:0] = [{str(HERE)!r}, {str(HERE / 'tests')!r}]\n"
+            "import open as opener, robot, run\n"
+            "run.STORE_DIR = base + '/store'\n"
+            "run.search.INDEX = base + '/index.json'\n"
             "opener.EARLY_EXIT = 0.5\n"
             "opener.run_command = lambda *arguments: [\n"
             f"    sys.executable, base + '/driver.py', {str(HERE)!r},"
             " *arguments, '--events']\n"
-            "confirm = window.confirm\n"
-            "def confirm_and_change(*arguments):\n"
-            "    answer = confirm(*arguments)\n"
+            "robot.install(opener, base)\n"
+            "accept = opener.Session.accept\n"
+            "def change_and_accept(session):\n"
             "    if os.path.exists(base + '/next'):\n"
             "        os.replace(base + '/next', base + '/scenario.json')\n"
             "        os.replace(base + '/registry', base + '/conf/registry.json')\n"
-            "    return answer\n"
-            "window.confirm = confirm_and_change\n"
+            "    accept(session)\n"
+            "opener.Session.accept = change_and_accept\n"
             "sys.exit(opener.open_app(sys.argv[1]))\n",
         )
         self.environment |= {
-            "FAKE": self.base,
             "XDG_RUNTIME_DIR": self.base,
-            "WAYLAND_DISPLAY": "none",
+            "DISPLAY": os.environ.get("DISPLAY", ""),
+            "GTK_THEME": "Adwaita:dark",  # the window ignores it, the app may not
+            "LC_ALL": "C.UTF-8",  # Python sets LC_CTYPE without it
         }
 
     def open(self):
@@ -609,12 +706,32 @@ class WithRunTest(test_run.Case):
         return done.returncode
 
     def questions(self):
-        return self.read("windows").count('"--question"')
+        """How often the window asked. The log has several lines for one question."""
+        states = [
+            json.loads(line)["state"] for line in self.read("windows").splitlines()
+        ]
+        return sum(
+            state == "question" != last
+            for state, last in zip(states, [None, *states], strict=False)
+        )
 
     def test_accept_then_start_again(self):
         self.assertEqual((self.open(), self.questions()), (0, 1))
         self.assertEqual((self.open(), self.questions()), (0, 1))
         self.assertEqual(self.read("started"), "viewer 1\n" * 2)
+
+    def test_the_app_gets_the_environment_of_the_user(self):
+        self.write("answers", json.dumps({"question": "accept"}))
+        app = f"{self.ready_made}/bin/viewer"
+        self.write(app, "#!/bin/sh\nenv -0 >$FAKE_BASE/app-environment\n", 0o755)
+        self.assertEqual((self.open(), self.questions()), (0, 1))
+        found = self.read("app-environment").split("\0")
+        found = dict(line.split("=", 1) for line in found if line)
+        # The shell sets these itself
+        for name in ("PWD", "SHLVL", "_", "OLDPWD"):
+            found.pop(name, None)
+        self.maxDiff = None
+        self.assertEqual(found, self.environment)
 
     def test_changed_package_is_asked_for(self):
         self.accept()
@@ -622,7 +739,7 @@ class WithRunTest(test_run.Case):
         self.new_nixpkgs("b")
         self.app("other-thing", version="9")
         os.rename(self.ready_made, self.outpath)
-        self.write("question", "1 ")
+        self.write("answers", json.dumps({"question": "close"}))
         self.assertEqual((self.open(), self.questions()), (130, 1))
         self.assertEqual(self.read("started"), "")
 
@@ -637,85 +754,6 @@ class WithRunTest(test_run.Case):
         self.scenario = first
         self.assertEqual((self.open(), self.questions()), (0, 2))
         self.assertEqual(self.read("started"), "viewer 2\n")
-
-
-class PickTest(unittest.TestCase):
-    """The search window. Each test gives the answers of its windows in order."""
-
-    def setUp(self):
-        modules = mock.patch.dict(sys.modules)
-        modules.start()
-        self.addCleanup(modules.stop)
-        self.window = load("window", "window.py")
-        self.open = load("search_open", "open.py")
-        self.windows = []
-        self.opened = []
-        self.answers = []
-
-        def dialog(*arguments, text=None):
-            self.windows.append((*arguments, text))
-            return self.answers.pop(0)
-
-        self.window.dialog = dialog
-        self.open.open_app = lambda attribute: self.opened.append(attribute) or 0
-        for number in self.open.run.STOP_SIGNALS:
-            self.addCleanup(signal.signal, number, signal.getsignal(number))
-        environment = mock.patch.dict(
-            os.environ, {"WAYLAND_DISPLAY": "none", "XDG_STATE_HOME": "/nowhere"}
-        )
-        environment.start()
-        self.addCleanup(environment.stop)
-
-    def pick(self, words, *answers):
-        self.answers = list(answers)
-        status = self.open.pick(words)
-        self.assertEqual(self.answers, [])
-        return status, [window[0] for window in self.windows]
-
-    def test_words_lead_to_a_list(self):
-        result = self.pick("photo editor", (0, "gimp"))
-        self.assertEqual(result, (0, ["--list"]))
-        self.assertEqual(self.opened, ["gimp"])
-
-    def test_asks_for_words_first(self):
-        result = self.pick("", (0, "photo editor"), (0, "gimp"))
-        self.assertEqual(result, (0, ["--entry", "--list"]))
-
-    def test_nothing_found_asks_again(self):
-        result = self.pick("qqqqqqqq <qqqqqqqq>", (0, "gimp"), (1, ""))
-        self.assertEqual(result, (130, ["--entry", "--list"]))
-        text = self.windows[0][2]
-        self.assertIn("No app found for “qqqqqqqq <qqqqqqqq>”", text)
-
-    def test_names_are_no_options_and_no_markup(self):
-        app = {
-            "attribute": "gimp",
-            "name": "--title=<b>x</b>\n\x1b[2J",
-            "generic": "",
-            "state": "new",
-            "needs_module": None,
-            "unfree": True,
-            "size_upto": None,
-        }
-        self.answers = [(0, "gimp"), (1, "")]
-        self.assertEqual(self.window.choose("--help <b>\\n", [app]), "gimp")
-        *arguments, cells = self.windows[0]
-        self.assertEqual(
-            cells.split("\n"), ["gimp", "--title=<b>x</b> [2J", " ", "Proprietary", ""]
-        )
-        self.assertIn("--text=Apps for “--help &lt;b&gt;\\\\n”", arguments)
-        self.assertNotIn("x</b>", " ".join(arguments))
-        self.window.ask_words("a_b")
-        self.assertIn("--text=a__b", self.windows[1])
-
-    def test_ok_without_a_choice_shows_the_list_again(self):
-        result = self.pick("gimp", (0, ""), (0, "hello"), (0, "gimp"))
-        self.assertEqual(result, (0, ["--list"] * 3))
-        self.assertEqual(self.opened, ["gimp"])
-
-    def test_cancel(self):
-        self.assertEqual(self.pick("", (1, "")), (130, ["--entry"]))
-        self.assertEqual(self.opened, [])
 
 
 class CommandTest(unittest.TestCase):

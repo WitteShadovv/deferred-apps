@@ -3,10 +3,8 @@
 # The result has the "deferred-apps" command with the subcommands search, run and open,
 # and the files for GNOME, KRunner and Noctalia.
 #
-# zenity shows the question, the progress and errors. Its closure is large on its
-# own (about 900 MiB), but nearly all of it is GTK 4 and libadwaita, which a
-# desktop with one GNOME app has already. yad (GTK 3, 855 MiB) is not smaller,
-# and kdialog needs 1.6 GiB.
+# The window is made with GTK 4 and libadwaita. Their closure is large (about 900 MiB),
+# but a desktop with one GNOME app has it already.
 #
 # Python is the full one: python3Minimal has no compiled standard library, and a
 # search would take ten times as long.
@@ -23,7 +21,20 @@
   callPackage,
   buildEnv,
   python3,
-  zenity,
+  gtk4,
+  libadwaita,
+  graphene,
+  pango,
+  harfbuzz,
+  gdk-pixbuf,
+  gobject-introspection-unwrapped,
+  gsettings-desktop-schemas,
+  adwaita-icon-theme,
+  dconf,
+  dejavu_fonts,
+  makeFontsConf,
+  xvfb,
+  xdotool,
   dbus,
   glib,
   desktop-file-utils,
@@ -35,9 +46,59 @@ let
   icons = import ./icons.nix { inherit pkgs; };
   python = "${python3}/bin/python3";
   jeepney = "${python3.pkgs.jeepney}/${python3.sitePackages}";
+  pygobject = "${python3.pkgs.pygobject3}/${python3.sitePackages}";
   # The same values as in service.py
   busName = "io.github.witteshadovv.DeferredApps.Search";
   busPath = "/io/github/witteshadovv/DeferredApps/Search";
+
+  # What GTK looks for at run time. Only these files, because the packages with the
+  # originals would add tools and settings that the window does not need.
+  shared = runCommandLocal "deferred-apps-search-window" { nativeBuildInputs = [ glib ]; } ''
+    mkdir -p "$out"/{typelibs,schemas,icons/hicolor/scalable/actions}
+    for package in ${
+      toString [
+        gtk4
+        libadwaita
+        glib.out
+        graphene
+        pango.out
+        harfbuzz
+        gdk-pixbuf
+        gobject-introspection-unwrapped
+      ]
+    }; do
+      cp -n "$package"/lib/girepository-1.0/*.typelib "$out/typelibs"
+    done
+
+    cp ${glib.getSchemaPath gtk4}/*.gschema.xml \
+      ${glib.getSchemaPath gsettings-desktop-schemas}/*.{gschema,enums}.xml "$out/schemas"
+    glib-compile-schemas --strict "$out/schemas"
+    rm "$out"/schemas/*.xml
+
+    # The names of our own do not change their look with the theme of the user. The
+    # others are used if the theme does not have them.
+    actions="$out/icons/hicolor/scalable/actions"
+    symbolic() {
+      cp "$(find ${adwaita-icon-theme}/share/icons/Adwaita/symbolic -name "$1-symbolic.svg")" \
+        "$actions/$2-symbolic.svg"
+    }
+    symbolic system-search deferred-apps-search
+    symbolic dialog-warning deferred-apps-error
+    symbolic package-x-generic deferred-apps-package
+    for name in edit-clear go-previous system-search \
+      window-close window-maximize window-minimize window-restore; do
+      symbolic "$name" "$name"
+    done
+  '';
+
+  window = runCommandLocal "window.py" { } ''
+    cp ${./window.py} "$out"
+    chmod u+w "$out"
+    substituteInPlace "$out" \
+      --replace-fail 'PYGOBJECT = ""' 'PYGOBJECT = "${pygobject}"' \
+      --replace-fail 'SHARED = ""' 'SHARED = "${shared}"' \
+      --replace-fail 'DCONF = ""' 'DCONF = "${lib.getLib dconf}/lib/gio/modules"'
+  '';
 
   # The interfaces as GNOME Shell and KRunner define them. Only their sources, so that
   # the tests do not download a desktop.
@@ -55,7 +116,10 @@ let
         nativeBuildInputs = [
           dbus
           python3
+          xdotool
+          xvfb
         ];
+        FONTCONFIG_FILE = makeFontsConf { fontDirectories = [ dejavu_fonts ]; };
         DEFERRED_APPS_SEARCH_ICONS = icons;
         DEFERRED_APPS_SEARCH_JEEPNEY = jeepney;
         DEFERRED_APPS_SEARCH_GNOME_XML = "${interfaces}/gnome.xml";
@@ -71,7 +135,6 @@ let
             ./search.py
             ./service.py
             ./tests
-            ./window.py
           ];
         };
       }
@@ -80,6 +143,13 @@ let
         mkdir "$HOME"
         cp -r "$source" source
         chmod -R u+w source
+        cp ${window} source/window.py
+
+        # A display for the window. The server writes its number as soon as it is ready.
+        mkfifo display
+        Xvfb -displayfd 3 -screen 0 1280x1024x24 -nolisten tcp 3>display &
+        read -r number <display
+        export DISPLAY=":$number"
         python3 -m unittest discover --start-directory source/tests --verbose
         touch "$out"
       '';
@@ -145,7 +215,7 @@ let
     install -Dm644 ${./run.py} "$program/run.py"
     install -Dm644 ${./search.py} "$program/search.py"
     install -Dm644 ${./service.py} "$program/service.py"
-    install -Dm644 ${./window.py} "$program/window.py"
+    install -Dm644 ${window} "$program/window.py"
     install -Dm644 ${./index.json} "$program/index.json"
 
     # -I: ignore PYTHONPATH and the like, the command must not run foreign code
@@ -153,8 +223,6 @@ let
     substituteInPlace "$program/main.py" \
       --replace-fail '#!/usr/bin/env python3' '#!${python} -I' \
       --replace-fail 'ICONS = ""' 'ICONS = "${icons}"'
-    substituteInPlace "$program/window.py" \
-      --replace-fail 'ZENITY = "zenity"' 'ZENITY = "${lib.getExe zenity}"'
     substituteInPlace "$program/service.py" \
       --replace-fail 'JEEPNEY = ""' 'JEEPNEY = "${jeepney}"'
     # The store is read-only, so Python cannot do this at the first start

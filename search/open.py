@@ -1,8 +1,11 @@
 """From a picked app to a running one, with a question, progress and errors.
 
-window.py shows the windows. `deferred-apps run` looks the app up, downloads it and
-starts it. It runs as a separate process, reports one JSON object per line, and can be
-stopped until it says "starting".
+`deferred-apps run` looks the app up, downloads it and starts it. It runs as a separate
+process, reports one JSON object per line, and can be stopped until it says "starting".
+window.py shows what happens. This file is between the two.
+
+GTK is only loaded when there is something to show. An app that was accepted before
+starts without it.
 """
 
 import contextlib
@@ -16,16 +19,47 @@ import sys
 import time
 
 import run
-import window
 from run import one_line
-from window import show_error
 
 import search
 
-SHOW_AFTER = 0.4  # seconds; a remembered lookup is faster and needs no window
+SHOW_AFTER = 0.4  # seconds; an accepted app starts faster and needs no window
 EARLY_EXIT = 5.0  # seconds after the start in which a failure is reported
 STOP_TIMEOUT = 15.0  # seconds that `run` has to clean up after Cancel
-PICK_RESULTS = 50
+
+# Trying again does not help against these
+FINAL_ERRORS = ("broken", "flatnix", "insecure", "missing", "needs-module", "uncached")
+LINE_MAX = 1024 * 1024  # bytes that are kept of a line without an end
+NO_DISPLAY = "This needs a desktop session. In a terminal, use: deferred-apps"
+
+# ----------------------------------------------------------------------------
+# The environment
+# ----------------------------------------------------------------------------
+
+_window = None
+_environment = None  # as it was before the window changed it
+
+
+def load_window():
+    """The module window. Loading it takes a moment and changes the environment."""
+    global _window, _environment
+    if _window is None:
+        _environment = dict(os.environ)
+        import window
+
+        _window = window
+    return _window
+
+
+def app_environment():
+    """What the app inherits: the environment of the user."""
+    environment = dict(os.environ if _environment is None else _environment)
+    environment.pop("DEFERRED_APPS_SEARCH_ICONS", None)
+    return environment
+
+
+def has_display():
+    return bool(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"))
 
 
 # ----------------------------------------------------------------------------
@@ -42,15 +76,13 @@ class Run:
     """`deferred-apps run --events` and the events that it has written so far."""
 
     def __init__(self, attribute, *flags):
-        # The app inherits this environment
-        environment = {
-            k: v for k, v in os.environ.items() if k != "DEFERRED_APPS_SEARCH_ICONS"
-        }
+        self.attribute = attribute
+        self.plan = None
         self.process = subprocess.Popen(
             run_command(attribute, *flags),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
-            env=environment,
+            env=app_environment(),
         )
         self.descriptor = self.process.stdout.fileno()
         os.set_blocking(self.descriptor, False)
@@ -72,10 +104,11 @@ class Run:
             if self.started:
                 continue  # output of the app
             *lines, self.partial = (self.partial + data).split(b"\n")
+            self.partial = self.partial[-LINE_MAX:]
             for line in lines:
                 try:
                     event = json.loads(line)
-                except ValueError:
+                except (ValueError, RecursionError):
                     continue
                 if isinstance(event, dict) and isinstance(event.get("event"), str):
                     self.pending.append(event)
@@ -95,120 +128,90 @@ class Run:
                 )
         self.read()
 
-    def stop(self):
-        """Stop the work. Returns False if the app starts, and leaves it alone then.
+    def signal(self, number):
+        """Send this, unless the app starts.
 
         The process turns into the app right after it wrote "starting". So it gets a
         signal only while it is on hold and has not written that.
         """
         self.hold()
         if not self.started:
-            self.process.send_signal(signal.SIGTERM)
+            self.process.send_signal(number)
         self.process.send_signal(signal.SIGCONT)
+
+    def stop(self):
+        """Stop the work and wait. Returns False if the app starts after all."""
+        self.signal(signal.SIGTERM)
         # The request can come too late. Then the app still starts, and stays.
         deadline = time.monotonic() + STOP_TIMEOUT
         while not (self.started or self.finished):
             left = deadline - time.monotonic()
-            if left > 0:
-                select.select([self.descriptor], [], [], left)
-                self.read()
-                continue
-            self.hold()
-            if not self.started:
-                self.process.kill()
-            self.process.send_signal(signal.SIGCONT)
-            break
+            if left <= 0:
+                self.signal(signal.SIGKILL)
+                break
+            select.select([self.descriptor], [], [], left)
+            self.read()
         if self.started:
             return False
         self.process.wait()
         return True
 
+    def close(self):
+        self.process.stdout.close()
 
-def follow(work, name):
-    """Show progress until something has to be decided.
 
-    Returns ("started" | "cancelled" | "plan" | "error", event). "plan" means that
-    `run` has ended, because the user has not agreed to this plan yet.
-    """
-    progress = None
-    plan = {}
-    text, percent = f"Looking up {name}…", None
-    show_at = time.monotonic() + SHOW_AFTER
+# ----------------------------------------------------------------------------
+# Without a window
+# ----------------------------------------------------------------------------
+
+
+def print_error(message, details=""):
+    # Messages of Nix can contain anything, also commands for the terminal
+    details = run.printable(run.ANSI_RE.sub("", str(details or ""))).strip()
+    print(f"deferred-apps: {one_line(message)}", file=sys.stderr)
+    if details:
+        print(details, file=sys.stderr)
+
+
+def starts_quietly(work):
+    """Wait a moment for the start of an app that needs no question."""
+    deadline = time.monotonic() + SHOW_AFTER
     try:
-        while True:
+        while not (work.started or work.finished):
             work.read()
-            changed = False
-            while work.pending:
-                event = work.pending.pop(0)
-                kind = event["event"]
-                if kind == "starting":
-                    return "started", event
-                if kind == "error":
-                    return "error", event
-                if kind == "plan":
-                    plan = event
-                if kind == "progress":
-                    text = event.get("text") or text
-                    percent = event.get("percent")
-                    changed = True
-            if work.finished:
-                if plan and work.process.wait() == run.EXIT_NOT_ACCEPTED:
-                    return "plan", plan
-                return "error", {}
-
-            if progress is None and time.monotonic() >= show_at:
-                progress = window.Progress(text)
-                changed = True
-            if progress is not None and changed:
-                progress.update(percent, text)
-
-            timeout = None if progress else max(0, show_at - time.monotonic())
-            windows = [progress.descriptor] if progress else []
-            ready = run.wait_for([work.descriptor, *windows], timeout)
-            if progress is not None and progress.descriptor in ready:
-                if not work.stop():
-                    return "started", {}
-                progress.check()
-                return "cancelled", {}
+            if any(e["event"] in ("plan", "progress") for e in work.pending):
+                return False
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return work.started
+            run.wait_for([work.descriptor], left)
     except run.Cancelled:
         if work.stop():
             raise
-        return "started", {}
-    finally:
-        if progress is not None:
-            progress.close()
+    return work.started
 
 
-def watch_start(work, name):
-    """Report an app that fails right away. Its output must not block it."""
+def keeps_running(work):
+    """Wait a moment for an app that fails right away. Its output must not block it."""
     deadline = time.monotonic() + EARLY_EXIT
     process = os.pidfd_open(work.process.pid)
     try:
         while work.process.poll() is None:
             left = deadline - time.monotonic()
             if work.finished and left <= 0:
-                return 0
+                return True
             output = [] if work.finished else [work.descriptor]
             run.wait_for([process, *output], left if left > 0 else None)
             work.read()
     except run.Cancelled:
-        return 0  # The app goes on without this process
+        return True  # The app goes on without this process
     finally:
         os.close(process)
-    if work.process.returncode == 0 or time.monotonic() > deadline:
-        return 0
-    show_error(f"{name} stopped right after it was started.")
-    return 1
+    return work.process.returncode == 0 or time.monotonic() > deadline
 
 
-# ----------------------------------------------------------------------------
-# From a picked attribute to a running app
-# ----------------------------------------------------------------------------
-
-
-@contextlib.contextmanager
-def picked_once(attribute):
-    """Yields a function that ends the lock, or None if a window is open."""
+def take_lock(attribute):
+    """A lock for one app, or None if another window has it."""
     # Never in /tmp, where another user could hold the lock
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     if runtime:
@@ -216,113 +219,411 @@ def picked_once(attribute):
     else:
         directory = run.state_directory("locks")
     os.makedirs(directory, mode=0o700, exist_ok=True)
-    flags = os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW
+    flags = os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC
     lock = os.open(os.path.join(directory, f"open-{attribute}.lock"), flags, 0o600)
-    closed = False
-
-    def release():
-        nonlocal closed
-        if not closed:
-            os.close(lock)
-            closed = True
-
     try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(lock)
+        return None
+    except BaseException:
+        os.close(lock)
+        raise
+    return lock
+
+
+# ----------------------------------------------------------------------------
+# With the window
+# ----------------------------------------------------------------------------
+
+
+class Session:
+    """What happens while the window is open.
+
+    There is one app at a time. If the user leaves it, its process is asked to stop and
+    stays in `ending` until it is gone. This process does not end before that.
+    """
+
+    def __init__(self, words=""):
+        self.gui = load_window()
+        self.gui.check_display()
+        self.loop = self.gui.Loop(self.failed)
+        self.window = self.gui.Window(self, words)
+        self.app = None  # the picked app
+        self.card = None  # its page, a moment later
+        self.lock = None
+        self.plan = None  # what the card shows
+        self.flags = []
+        self.work = None
+        self.ending = set()
+        self.watches = {}
+        self.timers = []
+        self.closing = False
+        self.status = 130  # that of a window that was closed
+
+    def run(self):
+        """Show the window until it is closed. Returns the exit status."""
+        before = {
+            number: signal.signal(number, self.on_signal) for number in run.STOP_SIGNALS
+        }
+        self.window.appear()
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            yield None
+            run.check_stop()
+            self.loop.run()
+        finally:
+            for number, handler in before.items():
+                signal.signal(number, handler)
+            self.unlock()
+            for work in [self.work, *self.ending]:
+                # Nothing is left here, except after a mistake in this program
+                if work is not None and not (work.started or work.finished):
+                    work.stop()
+        return self.status
+
+    # What the user does. window.py calls these.
+
+    def pick(self, attribute):
+        if self.app is not None or self.closing:
+            return  # two clicks
+        entry = run.index_entry(attribute)
+        lock = take_lock(attribute)
+        if lock is None:
+            name = one_line(entry["name"], 80)
+            self.window.tell(f"There is another window for {name} already.")
+            return
+        self.open(attribute, lock)
+        self.begin()
+        if run.accepted_app(attribute) is None:
+            self.show_card()
         else:
-            yield release
-    finally:
-        release()
+            self.later(int(SHOW_AFTER * 1000), self.show_card)
+
+    def accept(self):
+        if self.plan is None or self.work is not None:
+            return
+        # Only for what was shown. If nixpkgs changes now, there is a new question.
+        self.flags = ["--accept", self.plan["outpath"]]
+        self.card.progress(None, "Starting the download…")
+        self.begin()
+
+    def cancel(self):
+        self.card.cancelling()
+        self.drop_work()
+
+    def retry(self):
+        if self.work is None:
+            self.card.looking_up()
+            self.begin()
+
+    def leave(self):
+        """The user went back to the list."""
+        self.card = None
+        self.drop_work()
+        self.forget_app()
+
+    def close(self):
+        if not self.closing:
+            self.closing = True
+            self.drop_work()
+            self.finish()
+
+    # The picked app
+
+    def open(self, attribute, lock):
+        self.app = search.result(attribute)
+        self.name = one_line(self.app["name"], 80)
+        self.lock = lock
+        self.plan, self.flags = None, []
+
+    def show_card(self):
+        self.forget_timers()
+        if self.card is None:
+            self.card = self.window.open_card(self.app)
+            self.card.looking_up()
+
+    def forget_app(self):
+        self.unlock()
+        self.forget_timers()
+        self.app = self.plan = None
+        self.status = 130
+
+    def unlock(self):
+        if self.lock is not None:
+            os.close(self.lock)
+            self.lock = None
+
+    def later(self, milliseconds, function, *arguments):
+        self.timers.append(self.gui.after(milliseconds, function, *arguments))
+
+    def forget_timers(self):
+        for cancel in self.timers:
+            cancel()
+        self.timers = []
+
+    # Its process
+
+    def begin(self, work=None):
+        self.status = 130
+        try:
+            self.work = work = work or Run(self.app["attribute"], *self.flags)
+        except OSError as error:
+            self.show_error(f"{self.name} could not be started.", str(error))
+            return
+        self.watches[work] = self.gui.watch(
+            work.descriptor, lambda: self.on_output(work)
+        )
+        # Something may have been read already
+        self.gui.after(0, self.on_output, work)
+
+    def unwatch(self, work):
+        if work in self.watches:
+            self.watches.pop(work)()
+
+    def on_output(self, work):
+        if work not in self.watches:
+            return
+        work.read()
+        if work.finished:
+            self.unwatch(work)
+        if work is self.work:
+            self.on_events(work)
+        elif work in self.ending and (work.started or work.finished):
+            self.ended(work)
+
+    def on_events(self, work):
+        while work.pending:
+            event = work.pending.pop(0)
+            kind = event["event"]
+            if kind == "starting":
+                return self.started(work)
+            if kind == "error":
+                self.done(work)
+                return self.on_error(event)
+            if kind == "plan":
+                work.plan = event
+            if kind == "progress":
+                self.on_progress(event)
+        if work.finished:
+            self.done(work)
+            if work.plan and work.process.returncode == run.EXIT_NOT_ACCEPTED:
+                self.on_plan(work.plan)
+            else:
+                self.on_error({})
+        return None
+
+    def done(self, work):
+        """This process has ended, or does so now."""
+        self.unwatch(work)
+        work.process.wait()
+        work.close()
+        self.work = None
+
+    def on_plan(self, plan):
+        if not run.is_store_path(plan.get("outpath")):
+            self.on_error({"message": "Nix gave an answer that makes no sense."})
+            return
+        self.plan = plan
+        self.show_card()
+        self.card.ask(plan, changed=bool(self.flags))
+
+    def on_progress(self, event):
+        percent = event.get("percent")
+        if isinstance(percent, bool) or not isinstance(percent, (int, float)):
+            percent = None
+        self.show_card()
+        self.card.progress(
+            None if percent is None else int(max(0, min(100, percent))),
+            one_line(event.get("text")) or "Downloading",
+        )
+
+    def on_error(self, event):
+        code = event.get("code")
+        if code == "cancelled":
+            self.after_cancel()
+            return
+        message = event.get("message") or f"{self.name} could not be started."
+        self.show_error(message, event.get("details"), code)
+
+    def show_error(self, message, details="", code=None):
+        print_error(message, details)
+        self.show_card()
+        self.status = 1
+        self.card.error(
+            one_line(message),
+            details,
+            again=code not in FINAL_ERRORS,
+            setting=code == "needs-module",
+        )
+
+    # The end of the work
+
+    def drop_work(self):
+        """Stop the process without waiting for it. An app that has started stays."""
+        work, self.work = self.work, None
+        if work is None or work.started:
+            return
+        work.signal(signal.SIGTERM)
+        self.ending.add(work)
+        self.gui.after(int(STOP_TIMEOUT * 1000), self.force, work)
+        self.gui.after(0, self.on_output, work)
+
+    def force(self, work):
+        if work in self.ending:
+            work.signal(signal.SIGKILL)
+
+    def ended(self, work):
+        self.ending.discard(work)
+        self.unwatch(work)
+        if not work.started:
+            work.process.wait()
+            work.close()
+        if self.closing:
+            self.finish()
+        elif self.app is not None and self.work is None and self.plan_of(work):
+            if work.started:
+                self.work = work
+                self.started(work)
+            else:
+                self.after_cancel()
+
+    def plan_of(self, work):
+        """Is this the process that the card shows?"""
+        return work.attribute == self.app["attribute"] and self.card is not None
+
+    def after_cancel(self):
+        """Back to the question. Without one there is nothing to go back to."""
+        if self.plan:
+            self.card.ask(self.plan)
+        elif self.window.direct:
+            self.window.close()
+        else:
+            self.window.pages.pop()
+
+    def started(self, work):
+        """The app opens now. Its window should not have to compete with this one."""
+        self.unlock()
+        self.forget_timers()
+        self.window.disappear()
+        process = os.pidfd_open(work.process.pid)
+
+        def finish():
+            stop_watching()
+            os.close(process)
+
+        def exited():
+            finish()
+            self.forget_timers()
+            self.unwatch(work)
+            if work.process.wait() == 0 or self.closing:
+                self.finish(0)
+                return
+            self.work = None
+            self.show_error(f"{self.name} stopped right after it was started.")
+            self.window.appear()
+
+        stop_watching = self.gui.watch(process, exited)
+        self.later(int(EARLY_EXIT * 1000), self.finish, 0)
+
+    def finish(self, status=None):
+        """Leave the loop as soon as no process is left."""
+        if status is not None:
+            self.status = status
+        self.closing = True
+        if not self.ending:
+            self.loop.quit()
+
+    # Signals and mistakes
+
+    def on_signal(self, number, _frame):
+        # At any point of this program, so the work is done in the loop
+        self.gui.after(0, self.stop, number)
+
+    def stop(self, number):
+        if self.work is not None and self.work.started:
+            self.finish(0)
+            return
+        self.window.disappear()
+        self.status = 128 + number
+        self.close()
+
+    def failed(self, error):
+        self.drop_work()
+        if self.app is None:
+            self.window.tell("Something went wrong.")
+        else:
+            self.show_error("Something went wrong in this window.", repr(error))
 
 
-def report(event, name):
-    if event.get("code") == "cancelled":
-        return 130
-    message = event.get("message") or f"{name} could not be started."
-    # The setting is what the user needs to know, so do not hide it
-    hidden = event.get("code") != "needs-module"
-    show_error(message, event.get("details"), name, hidden)
+# ----------------------------------------------------------------------------
+# The commands
+# ----------------------------------------------------------------------------
+
+
+def report_no_window(error):
+    print(
+        f"deferred-apps: cannot show a window: {run.printable(str(error))}",
+        file=sys.stderr,
+    )
     return 1
 
 
-def ask_and_start(attribute, entry, release):
-    name = entry["name"]
-    flags = []
-    while True:
-        work = Run(attribute, *flags)
-        kind, event = follow(work, name)
-        if kind == "started":
-            release()
-            return watch_start(work, name)
-        if kind == "cancelled":
-            return 130
-        if kind == "error":
-            return report(event, name)
-        if not window.confirm(attribute, event, entry):
-            return 130
-        # Only for what was shown. If nixpkgs changes now, there is a new question.
-        flags = ["--accept", str(event.get("outpath"))]
-
-
-def find_and_pick(words):
-    """Search until the user has picked an app. Returns None after Cancel."""
-    text = "What do you need? For example: video editor"
-    while True:
-        if not words and (words := window.ask_words(text)) is None:
-            return None
-        if apps := search.search(words, PICK_RESULTS, search.ready_attributes()):
-            return window.choose(words, apps)
-        text = f"No app found for “{one_line(words, 60)}”. Try other words."
-        words = ""
-
-
-def pick(words):
-    """Search in a window, for desktops and moments without a search of their own."""
-    if not window.has_display():
-        show_error(
-            "This needs a desktop session. In a terminal, use: deferred-apps search"
-        )
+def pick(words, message=None):
+    """The window with the list, for desktops and moments without a search."""
+    if not has_display():
+        print_error(f"{NO_DISPLAY} search")
         return 1
     try:
         run.catch_stop_signals()
-        attribute = find_and_pick(one_line(words, search.MAX_QUERY))
+        session = Session(one_line(words, search.MAX_QUERY))
+        session.window.show_search()
+        if message:
+            session.window.tell(message)
+        return session.run()
     except run.Cancelled as cancelled:
         return 128 + cancelled.number
     except OSError as error:
-        show_error("The search could not be shown.", str(error))
-        return 1
-    return 130 if attribute is None else open_app(attribute)
+        return report_no_window(error)
 
 
 def open_app(attribute):
-    name = one_line(attribute, 80)
+    """Start an app. The window only opens if there is something to ask or to say."""
+    work = lock = None
     try:
         run.catch_stop_signals()
-        entry = run.index_entry(attribute)
-        name = one_line(entry["name"], 80)
-        if not window.has_display():
-            show_error(
-                "This needs a desktop session. In a terminal, use: deferred-apps run"
-            )
+        run.index_entry(attribute)
+        if not has_display():
+            print_error(f"{NO_DISPLAY} run")
             return 1
-        with picked_once(attribute) as release:
-            if release is None:
-                return 0  # The window for this app is already open
-            return ask_and_start(attribute, {**entry, "name": name}, release)
+        if (lock := take_lock(attribute)) is None:
+            return 0  # the window for this app is already open
+        work = Run(attribute)
+        quick = run.accepted_app(attribute) is not None and starts_quietly(work)
+        if quick:
+            os.close(lock)
+            lock = None
+            if keeps_running(work):
+                return 0
+        session = Session()
+        session.open(attribute, lock)
+        lock = None
+        if quick:
+            session.show_error(f"{session.name} stopped right after it was started.")
+        else:
+            session.show_card()
+            session.begin(work)
+        work = None
+        return session.run()
     except run.Cancelled as cancelled:
         return 128 + cancelled.number
     except run.Failure as failure:
-        # Before this is known to be an app, `name` is only what somebody typed
-        show_error(failure.message, failure.details)
+        print_error(failure.message, failure.details)
+        if has_display():
+            pick(attribute, failure.message)
         return 1
-    except window.WindowError as error:
-        print(
-            f"deferred-apps: cannot show a window: {run.printable(str(error))}",
-            file=sys.stderr,
-        )
-        return 1
-    except (OSError, ValueError) as error:
-        show_error(f"{name} could not be started.", str(error))
-        return 1
+    except OSError as error:
+        return report_no_window(error)
+    finally:
+        if work is not None and not (work.started or work.finished):
+            work.stop()
+        if lock is not None:
+            os.close(lock)
