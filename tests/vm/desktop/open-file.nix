@@ -40,7 +40,7 @@ pkgs.testers.runNixOSTest {
   };
 
   testScript = ''
-    import datetime
+    import datetime as dt
 
     ${session.helpers}
     ${search.helpers}
@@ -66,7 +66,7 @@ pkgs.testers.runNixOSTest {
         try:
             retry(
                 lambda _: words in machine.get_screen_text(),
-                timeout=datetime.timedelta(minutes=minutes),
+                timeout=dt.timedelta(minutes=minutes),
             )
         except Exception:
             machine.screenshot("failed")
@@ -106,8 +106,9 @@ pkgs.testers.runNixOSTest {
         open_file(FILE)
         wait_for_words("Apps That Open", minutes=2)
         machine.send_key("ret")
-        # Only in the answer of nixpkgs
-        wait_for_words("Space on disk", minutes=5)
+        # The source, which is only in the answer of nixpkgs
+        wait_for_words("nixpkgs", minutes=5)
+        assert state() == "waiting"
         machine.sleep(2)
         seen("question")
         assert not downloads(), downloads()
