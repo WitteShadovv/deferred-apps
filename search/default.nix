@@ -145,9 +145,12 @@ let
         chmod -R u+w source
         cp ${window} source/window.py
 
-        # A display for the window. The server writes its number as soon as it is ready.
+        # A display for the window. The server writes its number as soon as it is ready,
+        # and keeps the picture in a file.
         mkfifo display
-        Xvfb -displayfd 3 -screen 0 1280x1024x24 -nolisten tcp 3>display &
+        mkdir screen
+        export DEFERRED_APPS_SEARCH_SCREEN="$PWD/screen/Xvfb_screen0"
+        Xvfb -displayfd 3 -screen 0 1280x1024x24 -fbdir "$PWD/screen" -nolisten tcp 3>display &
         read -r number <display
         export DISPLAY=":$number"
         python3 -m unittest discover --start-directory source/tests --verbose

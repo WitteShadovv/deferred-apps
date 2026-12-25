@@ -535,6 +535,41 @@ class StateTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertTrue(theme.has_icon(f"{name}-symbolic"))
 
+    def test_moved_texts_leave_nothing_behind(self):
+        screen = os.environ.get("DEFERRED_APPS_SEARCH_SCREEN")
+        if not screen:
+            self.skipTest("DEFERRED_APPS_SEARCH_SCREEN is not set")
+        subprocess.run(["xdotool", "mousemove", "1279", "1023"], check=True)
+        # The picture has to be the same after everything was drawn again
+        code = (
+            f"import sys; sys.path[:0] = [{str(HERE)!r}, {str(HERE / 'tests')!r}]\n"
+            "import test_window as t\n"
+            "case = t.StateTest()\ncase.setUp()\n"
+            "case.window.set_default_size(560, 500)\n"
+            # No scroll bar, and no caret that comes and goes
+            "del case.apps[3:]\n"
+            "t.gui.Gtk.Settings.get_default().props.gtk_cursor_blink = False\n"
+            "case.list()\ncase.let_go(1)\n"
+            "case.window.page.set_offline('You are offline.')\ncase.let_go(1.5)\n"
+            f"screen = t.Path({screen!r})\nbefore = screen.read_bytes()\n"
+            "case.window.disappear()\ncase.let_go(0.3)\n"
+            "case.window.appear()\ncase.let_go(1.5)\n"
+            "after = screen.read_bytes()\n"
+            "print(len(set(after)), sum(a != b for a, b in zip(before, after)))\n"
+        )
+        done = subprocess.run(
+            [sys.executable, "-c", code],
+            check=False,
+            env={**os.environ, "GDK_SCALE": "2"},
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(done.returncode, 0, done.stderr)
+        colours, different = map(int, done.stdout.split())
+        self.assertGreater(colours, 20)  # there is a picture
+        self.assertEqual(different, 0)
+
     # Screen readers
 
     def test_no_crash_without_a_bus_for_screen_readers(self):
