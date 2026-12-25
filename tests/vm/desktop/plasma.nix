@@ -200,13 +200,11 @@ pkgs.testers.runNixOSTest {
         start_from_menu()
         wait_for("answer", lambda: seen.append(find_stop()) or seen[-1])
         move(*seen[-1])
-        # From now on, it stays
-        place = find_stop()
-        if not place:
+        # From now on, it stays. The pointer covers the word on the button.
+        if not popup("Still downloading"):
             move(300, 300)
             return False
-        assert popups() == 1
-        click(*place)
+        click(*seen[-1])
         return True
 
 
