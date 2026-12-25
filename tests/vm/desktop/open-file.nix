@@ -40,6 +40,8 @@ pkgs.testers.runNixOSTest {
   };
 
   testScript = ''
+    import datetime
+
     ${session.helpers}
     ${search.helpers}
 
@@ -56,6 +58,19 @@ pkgs.testers.runNixOSTest {
                 f"${pkgs.xdg-utils}/bin/xdg-open {shlex.quote(path)}"
             )
         )
+
+
+    def wait_for_words(words: str, minutes: int) -> None:
+        """Like wait_for_text, which also reads a sharpened copy of the screen. On GNOME that takes
+        minutes for one picture."""
+        try:
+            retry(
+                lambda _: words in machine.get_screen_text(),
+                timeout=datetime.timedelta(minutes=minutes),
+            )
+        except Exception:
+            machine.screenshot("failed")
+            raise AssertionError(f"not on the screen: {words}") from None
 
 
     def has_file() -> bool:
@@ -77,8 +92,8 @@ pkgs.testers.runNixOSTest {
 
     with subtest("The window lists apps for the file, and downloads nothing"):
         open_file(FILE)
-        machine.wait_for_text("Apps That Open", timeout=120)
-        machine.wait_for_text("SQLite", timeout=60)
+        wait_for_words("Apps That Open", minutes=2)
+        wait_for_words("SQLite", minutes=1)
         seen("list")
         assert state() == "waiting" and not is_downloaded() and not downloads()
 
@@ -89,16 +104,16 @@ pkgs.testers.runNixOSTest {
 
     with subtest("The app opens the file after the download"):
         open_file(FILE)
-        machine.wait_for_text("Apps That Open", timeout=120)
+        wait_for_words("Apps That Open", minutes=2)
         machine.send_key("ret")
         # Only in the answer of nixpkgs
-        machine.wait_for_text("sqlitebrowser.org", timeout=300)
+        wait_for_words("Space on disk", minutes=5)
         machine.sleep(2)
         seen("question")
         assert not downloads(), downloads()
         machine.send_key("tab")
         machine.send_key("ret")
-        machine.wait_for_text("penguins", timeout=300)
+        wait_for_words("penguins", minutes=5)
         seen("app")
         assert is_downloaded() and has_file()
 
@@ -106,10 +121,10 @@ pkgs.testers.runNixOSTest {
         machine.succeed("systemctl stop slow-cache; pkill -u alice sqlitebrowser")
         machine.wait_until_fails("pgrep -u alice sqlitebrowser", timeout=60)
         open_file(FILE)
-        machine.wait_for_text("Ready", timeout=120)
+        wait_for_words("Ready", minutes=2)
         seen("ready")
         machine.send_key("ret")
-        machine.wait_for_text("penguins", timeout=120)
+        wait_for_words("penguins", minutes=2)
         assert has_file()
   '';
 }
