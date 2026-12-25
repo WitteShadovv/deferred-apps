@@ -50,7 +50,11 @@ pkgs.testers.runNixOSTest {
     def open_file(path: str) -> None:
         """What a double click in the file manager does, in the environment of the session."""
         machine.succeed(
-            as_alice(f"systemd-run --user --collect ${pkgs.xdg-utils}/bin/xdg-open {shlex.quote(path)}")
+            as_alice(
+                # On GNOME the app is a child of xdg-open, and systemd would end both
+                "systemd-run --user --collect --property KillMode=process "
+                f"${pkgs.xdg-utils}/bin/xdg-open {shlex.quote(path)}"
+            )
         )
 
 
