@@ -471,6 +471,11 @@ def nixpkgs_from_ref(ref):
     return Nixpkgs(ref, short_hash(ref), revision or ref, pinned)
 
 
+def is_branch(reference):
+    """Does an entry of a registry name a branch or a revision?"""
+    return bool(reference.get("ref") or reference.get("rev"))
+
+
 def nixpkgs_from_registry():
     """Read the registries directly: this happens at every start and search."""
     files = [
@@ -482,12 +487,19 @@ def nixpkgs_from_registry():
         flakes = (read_json(file) or {}).get("flakes")
         for entry in flakes if isinstance(flakes, list) else []:
             with contextlib.suppress(AttributeError, KeyError, TypeError):
+                # An entry for one branch, such as nixpkgs/nixos-25.11, is only for that
+                if is_branch(entry["from"]):
+                    continue
                 # The first file wins
                 targets.setdefault(entry["from"]["id"], entry["to"])
 
     name = "nixpkgs"
     target = targets.pop(name, None)
-    while isinstance(target, dict) and target.get("type") == "indirect":
+    while (
+        isinstance(target, dict)
+        and target.get("type") == "indirect"
+        and not is_branch(target)
+    ):
         name = str(target.get("id"))
         target = targets.pop(name, None)  # pop, so that a circle ends
     if not isinstance(target, dict):

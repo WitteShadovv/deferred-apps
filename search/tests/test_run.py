@@ -1067,6 +1067,9 @@ class References(unittest.TestCase):
             return {"from": {"type": "indirect", "id": name}, "to": to}
 
         github = {"type": "github", "owner": "NixOS", "repo": "nixpkgs"}
+        # "nix registry add nixpkgs/old" is only for that name
+        branch = entry("nixpkgs", **github, rev="c" * 40)
+        branch["from"]["ref"] = "old"
         named = entry("nixpkgs", type="indirect", id="unstable")
         for user, system, pinned, ref, label in (
             ([], [], False, "flake:nixpkgs", "flake:nixpkgs"),
@@ -1086,6 +1089,22 @@ class References(unittest.TestCase):
                 False,
                 "flake:unstable",
                 "NixOS/nixpkgs",
+            ),
+            (
+                [branch],
+                [entry("nixpkgs", **github, rev="b" * 40)],
+                True,
+                "flake:nixpkgs",
+                "b" * 40,
+            ),
+            ([branch], [], False, "flake:nixpkgs", "flake:nixpkgs"),
+            (
+                # Nix follows this one itself, with the revision
+                [entry("nixpkgs", type="indirect", id="unstable", rev="d" * 40)],
+                [entry("unstable", **github)],
+                True,
+                "flake:nixpkgs",
+                "d" * 40,
             ),
             (
                 [named, entry("unstable", type="indirect", id="nixpkgs")],
