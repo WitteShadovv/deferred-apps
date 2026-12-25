@@ -14,6 +14,8 @@ The rebuild warns about these apps by name if `programs.deferredApps.enable` is 
 - use recipe mode
 - accept it and add the names to `programs.deferredApps.flatnix.ignore`
 
+Apps from the [app search](../search/README.md#in-the-sandbox-of-flatnix) always start in the sandbox. This needs none of the settings below.
+
 ## Recipe mode
 
 ```nix
@@ -103,4 +105,5 @@ Recipe mode works the same way with flatnix's Home Manager module in the same co
 ```bash
 nix flake check ./tests/flatnix                 # evaluation, real apps, recipes
 nix build ./tests/flatnix#vmTests.recipe -L     # first launch in a VM, needs KVM
+nix build ./tests/flatnix#vmTests.search -L     # an app from the search in a VM
 ```

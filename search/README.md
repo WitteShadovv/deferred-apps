@@ -27,7 +27,7 @@ Rebuild, then log out and in again.
 
 This adds about 3 MB to a system with GNOME or KDE Plasma and about 12 MB to one with niri and Noctalia. On a system without GTK 4 it is about 940 MB, because the windows need it.
 
-With [flatnix](../docs/flatnix.md) in the same configuration the rebuild stops with a message. See [Limits](#limits).
+With [flatnix](https://github.com/WitteShadovv/flatnix) in the same configuration the apps start [in its sandbox](#in-the-sandbox-of-flatnix).
 
 ## Try it without the option
 
@@ -138,9 +138,31 @@ The names are those of nixpkgs, such as `kdePackages.kdenlive`. If you type the 
 
 The app is looked up before the question. This can download nixpkgs if it is not pinned. The code of nixpkgs cannot build anything or use the network during the lookup.
 
+## In the sandbox of flatnix
+
+If flatnix sandboxes the apps of your computer, it does the same with the apps from the search. No app starts without the sandbox. The option of the search turns on `security.flatnix.imperativeRun.enable`, which this needs. If you set it to `false`, the search works and no app starts.
+
+With Home Manager inside NixOS, set it in the NixOS configuration:
+
+```nix
+security.flatnix.imperativeRun.enable = true;
+```
+
+The question tells you what the app may do:
+
+- About 240 of the 270 apps get the permissions that they have on Flathub.
+- The others have no internet, no sound and no access to your files. For some of them that is too little, for example for terminals, file managers and mail programs. Install these through your configuration, where `security.flatnix.apps.<name>.permissions` gives them more.
+
+The first start takes longer, because flatnix builds the sandbox. Later starts check it again, which takes about 0.1 s. A change of your nixpkgs or of the settings of flatnix leads to a new one.
+
+Some apps, such as Heroic and Zoom, need about 20 MB of build tools for that the first time. The question says so.
+
+Your own `~/.config/nix/nix.conf`, `$NIX_CONFIG` and the programs in your `PATH` are not used, because an app could change them. Set binary caches in `nix.settings`.
+
+After `nix profile add` on a system with flatnix from Home Manager alone, no app starts. Use the option there.
+
 ## Limits
 
-- With [flatnix](../docs/flatnix.md) on the system, apps do not start, because they would run outside its sandbox. Searching works.
 - Apps that need a NixOS option, such as Steam, only show that option.
 - Free apps that no binary cache has are refused. So are insecure and broken apps.
 - The size of proprietary apps is unknown.
