@@ -16,7 +16,10 @@ let
   inherit (helpers) mkCheck minimalNixosConfig;
   inherit (self.inputs) nixpkgs;
 
-  wrappersOf = builtins.filter (p: lib.hasPrefix "deferred-" (p.name or ""));
+  # Without packages of the module itself, such as deferred-apps-open-with
+  wrappersOf = builtins.filter (
+    p: lib.hasPrefix "deferred-" (p.name or "") && !lib.hasPrefix "deferred-apps-" p.name
+  );
 
   # Names of the wrappers, after evaluating each of them completely
   wrapperNames =
