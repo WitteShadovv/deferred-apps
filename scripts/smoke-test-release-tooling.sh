@@ -76,6 +76,15 @@ fi
 git rm --quiet docs/smoke-test.md
 git commit --quiet --message 'new documentation'
 
+# The hash is that of the commit. The changelog and the README do not count.
+printf '# not committed\n' >> package.nix
+if ./scripts/prepare-release.sh --version "$version" > /dev/null 2>&1; then
+  fail 'a release was prepared with changes that its hash does not cover'
+fi
+[[ $(git status --porcelain) == ' M package.nix' ]] || fail 'a refused preparation changed files'
+git checkout --quiet -- package.nix
+printf '\n' >> README.md
+
 # The final release needs no further change. Its notes hold those of the
 # candidate, also when it is prepared again later because of another change.
 prepare_and_check "$version"
