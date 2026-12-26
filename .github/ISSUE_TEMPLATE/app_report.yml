@@ -55,6 +55,6 @@ body:
     id: version
     attributes:
       label: Version of Deferred Apps
-      placeholder: v0.6.2, or a commit
+      placeholder: v0.7.0, or a commit
     validations:
       required: true

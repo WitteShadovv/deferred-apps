@@ -3,6 +3,26 @@
 What changed for users, newest release first. Changes since the last release
 are in [changelog.d](changelog.d/).
 
+## v0.7.0 - 2026-12-26
+
+### Added
+
+- `programs.deferredApps.search.enable` lets you search for apps in GNOME, KRunner and
+  Noctalia and start them without a rebuild. A window shows the app and asks before
+  the first download. The `deferred-apps` command gets `search`, `run` and `open` for this.
+  With flatnix the apps start in its sandbox.
+- `programs.deferredApps.search.openUnknownFiles` suggests apps for files that no app on your
+  computer opens. The app you pick is downloaded and opens the file.
+- `deferred-apps open --file FILE` shows these apps, and `deferred-apps run APP --file FILE`
+  opens a file with an app.
+
+### Changed
+
+- Launchers show the real name, category and search words of more than 2,200 apps, such as VLC,
+  GIMP and Blender. Terminal programs such as htop open in a terminal.
+- Launchers of more than 600 apps are also listed under "Open with". They open a file by themselves only if
+  no installed app names its type. Set `mimeTypes = [ ]` for an app to turn that off.
+
 ## v0.6.2 - 2026-12-26
 
 ### Fixed
