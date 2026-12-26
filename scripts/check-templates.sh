@@ -108,7 +108,7 @@ NIX
 # edit_flake <nixos|home> <module set>
 edit_flake() {
   sed -i \
-    -e '/^  inputs = {/a deferred-apps = { url = "github:WitteShadovv/deferred-apps/v0.6.0"; inputs.nixpkgs.follows = "nixpkgs"; };' \
+    -e '/^  inputs = {/a deferred-apps = { url = "github:WitteShadovv/deferred-apps/v0.6.1"; inputs.nixpkgs.follows = "nixpkgs"; };' \
     -e 's/{ nixpkgs, home-manager, /{ nixpkgs, deferred-apps, home-manager, /' \
     -e "/# $1 modules/a deferred-apps.$2.default ./deferred-apps.nix" \
     flake.nix
