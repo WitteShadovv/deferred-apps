@@ -198,13 +198,24 @@ in
             # Two versions of one app
             "editor": package("editor", "https://editor.example"),
             "editor-beta": package("editor", "https://editor.example"),
+            # Two programs of one app, with an entry each
+            "viewer": package("viewer", "https://viewer.example"),
+            "viewer-qt": package("viewer", "https://viewer.example"),
+            # The list has an app of KDE only by its last name
+            "kdePackages.otp": package("otp", "https://otp.example"),
+            "ic-otp": package("otp", "https://ic.example"),
             # Not in the lists
             "tool": package("tool"),
             "tool-2": package("tool"),
         }
-        lists = [{"mesh": 1, "editor": 1}, {"set.archiver": 1}]
+        lists = [{"mesh": 1, "editor": 1, "otp": 1}, {"set.archiver": 1, "viewer": 1, "viewer-qt": 2}]
         found = script.shared_names(packages, lists)
-        assert found == {"archiver": ["set.archiver"], "mesh": ["mesh"]}, found
+        assert found == {
+            "archiver": ["set.archiver"],
+            "mesh": ["mesh"],
+            "otp": ["kdePackages.otp"],
+            "viewer": ["viewer", "viewer-qt"],
+        }, found
 
         names = json.load(open(sys.argv[2]))
         assert names["netgen"] == ["netgen"] and names["ark"] == ["kdePackages.ark"]

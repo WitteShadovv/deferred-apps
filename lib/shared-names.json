@@ -19,11 +19,32 @@
   "evolution-data-server": [
     "evolution-data-server-gtk4"
   ],
+  "evolution-with-plugins": [
+    "evolutionWithPlugins"
+  ],
+  "firefox": [
+    "firefox",
+    "firefox-esr"
+  ],
   "flare": [
     "flare-signal"
   ],
+  "fltk": [
+    "fltk",
+    "fltk-minimal",
+    "fltk_1_4",
+    "fltk_1_4-minimal"
+  ],
+  "gimagereader": [
+    "gimagereader",
+    "gimagereader-qt"
+  ],
   "godot-mono-wrapper": [
     "godot-mono"
+  ],
+  "golden-cheetah": [
+    "golden-cheetah",
+    "golden-cheetah-bin"
   ],
   "helm": [
     "helm"
@@ -41,11 +62,31 @@
   "kermit": [
     "kermit-terminal"
   ],
+  "keysmith": [
+    "kdePackages.keysmith"
+  ],
+  "kid3": [
+    "kid3",
+    "kid3-qt"
+  ],
+  "lagrange": [
+    "lagrange",
+    "lagrange-tui"
+  ],
+  "losslesscut": [
+    "losslesscut",
+    "losslesscut-bin"
+  ],
+  "mir": [
+    "mir",
+    "mir_2_15"
+  ],
+  "mlterm": [
+    "mlterm",
+    "mlterm-wayland"
+  ],
   "netgen": [
     "netgen"
-  ],
-  "onionshare-cli": [
-    "onionshare"
   ],
   "pluto": [
     "python313Packages.pluto",
@@ -59,6 +100,11 @@
   ],
   "rare": [
     "rare"
+  ],
+  "simulide": [
+    "simulide",
+    "simulide_1_0_0",
+    "simulide_1_2_0"
   ],
   "snappy": [
     "python313Packages.snappy",
@@ -91,6 +137,10 @@
   ],
   "vdrift": [
     "vdrift-bin"
+  ],
+  "vte": [
+    "vte",
+    "vte-gtk4"
   ],
   "weechat-bin-env": [
     "weechat"

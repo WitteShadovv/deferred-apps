@@ -58,9 +58,11 @@ KEYS = (
     "Actions",
     "StartupWMClass",
 )
-# The entry of syncthing opens the web page of one that runs already. A launcher has to
-# start the program itself.
-NOT_THE_APP = frozenset(["syncthing"])
+# The entries of these only talk to one that runs already, for example to open its web page.
+# A launcher has to start the program itself.
+NOT_THE_APP = frozenset(["darkman", "syncthing", "xfce4-panel"])
+# Other versions of the app have the same name in nixpkgs, and so does the next one
+VERSION = re.compile(r" v?\d+(\.\d+)+(?= |$)")
 # The registered categories of the menu specification. Others are an error in an entry,
 # and so are TrayIcon, Applet and Shell without OnlyShowIn.
 CATEGORIES = frozenset(
@@ -282,6 +284,12 @@ def parse(text: str) -> dict[str, dict[str, str]] | None:
     ):
         return None
     entry = {"Desktop Entry": {k: main[k] for k in KEYS if k in main} | {"Exec": start}}
+    entry["Desktop Entry"]["Name"] = VERSION.sub("", main["Name"]) or main["Name"]
+    # Some entries end it like a list
+    if window := main.get("StartupWMClass", "").rstrip(";"):
+        entry["Desktop Entry"]["StartupWMClass"] = window
+    else:
+        entry["Desktop Entry"].pop("StartupWMClass", None)
     # An icon in the store belongs to one build as well
     if "/" in main.get("Icon", ""):
         del entry["Desktop Entry"]["Icon"]

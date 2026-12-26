@@ -18,8 +18,11 @@ import subprocess
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TARGET = ROOT / "lib/shared-names.json"
 LISTS = [ROOT / "lib/app-ids.json", ROOT / "lib/desktop-entries.json"]
-# attribute -> pname, homepage and description of all packages at the top level and of
-# those that the lists have in other sets
+# The lists have the graphical app under this name, which is onionshare-gui in nixpkgs. The
+# attribute is the command line tool.
+OTHER_APP = frozenset(["onionshare"])
+# attribute -> pname, homepage and description of all packages at the top level, of KDE's
+# and of those that the lists have in other sets
 PACKAGES = """
   let
     pkgs = import (builtins.getFlake (builtins.getEnv "FLAKE")).inputs.nixpkgs {
@@ -49,7 +52,9 @@ PACKAGES = """
       if result.success then result.value else { };
   in
   lib.filterAttrs (_: value: value != { }) (
-    lib.genAttrs (lib.unique (lib.attrNames pkgs ++ known)) about
+    lib.genAttrs (lib.unique (
+      lib.attrNames pkgs ++ map (name: "kdePackages.${name}") (lib.attrNames pkgs.kdePackages) ++ known
+    )) about
   )
 """
 
@@ -62,27 +67,33 @@ def is_same(first: dict[str, str], second: dict[str, str]) -> bool:
 
 
 def shared_names(packages: dict[str, dict], lists: list[dict]) -> dict[str, list[str]]:
+    def look_up(found: dict, attr: str) -> object:
+        """What the list has for an attribute. It has most apps of KDE only as `kate`."""
+        last = attr.rpartition(".")[2]
+        if attr in found or last in packages:
+            return found.get(attr)
+        return found.get(last)
+
     known = collections.defaultdict(list)
-    for attr in sorted(packages):
-        if any(attr in found for found in lists):
+    for attr in sorted(packages.keys() - OTHER_APP):
+        if any(look_up(found, attr) for found in lists):
             known[packages[attr]["pname"]].append(attr)
 
     shared = set()
-    for attr, package in packages.items():
-        name = package["pname"]
-        if attr == name:
-            continue
-        # Only under its attribute
-        missing = any(attr in found and name not in found for found in lists)
-        # Under the name of another app
-        other = packages.get(name)
-        wrong = (
-            other is not None
-            and any(name in found for found in lists)
-            and not is_same(package, other)
-        )
-        if missing or wrong:
-            shared.add(name)
+    for name, attrs in known.items():
+        for attr, package in packages.items():
+            if package["pname"] != name or attr == name:
+                continue
+            # The list has something else for it, such as the Qt version of the app
+            differs = attr in attrs and any(
+                look_up(found, attr) not in (None, found.get(name)) for found in lists
+            )
+            # The list has another app
+            wrong = any(name in found for found in lists) and not any(
+                is_same(package, packages[other]) for other in attrs
+            )
+            if differs or wrong:
+                shared.add(name)
     # The package with this name first
     return {
         name: sorted(known[name], key=lambda attr: (attr != name, attr))
