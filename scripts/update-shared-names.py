@@ -56,7 +56,9 @@ PACKAGES = """
 
 def is_same(first: dict[str, str], second: dict[str, str]) -> bool:
     """As getKnownName in package.nix."""
-    return any(first[key] and first[key] == second[key] for key in ["homepage", "description"])
+    return any(
+        first[key] and first[key] == second[key] for key in ["homepage", "description"]
+    )
 
 
 def shared_names(packages: dict[str, dict], lists: list[dict]) -> dict[str, list[str]]:
