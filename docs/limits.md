@@ -59,13 +59,15 @@ You can also run this right after a rebuild to get the slow part done. The resul
 
 ## ISO files and disk images need `keepDrv = false`
 
-An ISO or disk image contains the whole system. Nix refuses to put a recipe into it without everything that the recipe builds, and stops with `path '/nix/store/...' is not valid`. This happens with unfree packages, or if you set `keepDrv = true`.
+An ISO or disk image contains the whole system. Nix refuses to put a build recipe into it without everything that the recipe builds. The build stops with `path '/nix/store/...' is not valid`. This happens with unfree packages, or if you set `keepDrv = true`.
 
 ```nix
 programs.deferredApps.keepDrv = false;
 ```
 
 Set this only in the configuration of the image. `nixos-rebuild build-vm` works without it.
+
+A NixOS container with unfree deferred apps needs the same setting if the host uses nixos-selinux or if you run `build-vm` for the host. Set it in the `config` of the container.
 
 ## When a launch fails
 

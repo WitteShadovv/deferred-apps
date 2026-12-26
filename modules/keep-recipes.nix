@@ -16,8 +16,13 @@ let
   cfg = config.programs.deferredApps;
 
   # Home Manager as a part of NixOS is in /etc. The NixOS module takes its recipes.
-  nixosKeepsThem =
-    target == "home-manager" && (moduleArgs.osConfig or { }).programs.deferredApps or { } ? recipes;
+  # A standalone Home Manager can have an osConfig, too, but NixOS does not know it.
+  nixos =
+    if target == "home-manager" && config.submoduleSupport.enable or false then
+      moduleArgs.osConfig or { }
+    else
+      { };
+  nixosKeepsThem = nixos.programs.deferredApps or { } ? recipes;
 
   recipesOfUser =
     user:
@@ -26,9 +31,9 @@ let
       lib.attrValues (user.specialisation or { })
     );
 
-  # `nixos-rebuild build-vm` and the NixOS tests export the whole system. These
-  # machines use the store of the host.
-  isVm = options ? virtualisation.additionalPaths;
+  # `nixos-rebuild build-vm` and the NixOS tests export the whole system, so these
+  # machines cannot have the recipes. Only they have this option.
+  isVm = options ? virtualisation.additionalPaths || nixos.virtualisation or { } ? additionalPaths;
 in
 {
   options.programs.deferredApps = {
@@ -44,8 +49,8 @@ in
       internal = true;
       readOnly = true;
       # Not in an old Home Manager. Then the launchers refer to their recipes.
-      default = target == "nixos" || nixosKeepsThem || options ? home.extraDependencies;
-      description = "Whether something refers to `recipes`.";
+      default = target == "nixos" || nixosKeepsThem || isVm || options ? home.extraDependencies;
+      description = "Whether the launchers can leave `recipes` to this module.";
     };
   };
 
@@ -61,6 +66,6 @@ in
       }
     else
       lib.optionalAttrs (options ? home.extraDependencies) {
-        home.extraDependencies = lib.mkIf (!nixosKeepsThem) (lib.unique cfg.recipes);
+        home.extraDependencies = lib.mkIf (!nixosKeepsThem && !isVm) (lib.unique cfg.recipes);
       };
 }

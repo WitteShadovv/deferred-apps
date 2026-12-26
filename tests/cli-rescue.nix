@@ -19,6 +19,11 @@ let
   source = toString ../.;
 
   app = pkgs.runCommand "acme-app-1.0" { meta.mainProgram = "acme"; } "exit 1";
+  unfree = app // {
+    meta = app.meta // {
+      license = lib.licenses.unfree;
+    };
+  };
   drvPath = builtins.unsafeDiscardStringContext app.drvPath;
   plain = builtins.unsafeDiscardStringContext;
   hash = package: plain package.drvPath;
@@ -221,6 +226,23 @@ in
     packages = config: config.environment.systemPackages;
     place = "the system";
     recipes = config: config.system.extraDependencies;
+  };
+
+  # The launcher of the command itself leaves the recipe to the system
+  rescue-nixos-unfree = mkRescueCheck "rescue-nixos-unfree" {
+    machine = plainNixos { environment.systemPackages = [ unfree ]; };
+    packages = config: config.environment.systemPackages;
+    place = "the system";
+    recipes = config: config.system.extraDependencies;
+    launcher =
+      (import ../package.nix {
+        inherit pkgs lib;
+        resolveIcons = false;
+      }).mkDeferredApp
+        {
+          package = unfree;
+          recipeInLauncher = false;
+        };
   };
 
   # With the module, the launcher has the settings of the configuration

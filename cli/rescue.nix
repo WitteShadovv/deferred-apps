@@ -146,13 +146,22 @@ let
       package: lib.elem (package.name or "") launcherNames
     ) (throw "the deferred-apps module made no launcher") installed;
 
-  ownLauncher =
-    (import "${source}/package.nix" {
-      inherit pkgs lib;
-      # The icon theme would be a large download
-      resolveIcons = false;
-    }).mkDeferredApp
-      { package = target; };
+  ownLibrary = import "${source}/package.nix" {
+    inherit pkgs lib;
+    # The icon theme would be a large download
+    resolveIcons = false;
+  };
+  # Where the system or the Home Manager generation can keep a recipe itself. In the
+  # profile it would break programs that export its closure, such as nixos-selinux.
+  extraDependencies = [
+    (if kind == "nixos" then "system" else "home")
+    "extraDependencies"
+  ];
+  canKeep = lib.hasAttrByPath extraDependencies (machine.options or { });
+  ownLauncher = ownLibrary.mkDeferredApp {
+    package = target;
+    recipeInLauncher = !canKeep;
+  };
 
   replaceIn =
     place:
@@ -177,7 +186,12 @@ let
     let
       added = lib.subtractLists (recipesIn place machine) (recipesIn place (withTarget place));
     in
-    lib.optional (hasModule place && added != [ ]) (lib.setAttrByPath (recipesOption place) added);
+    if hasModule place then
+      lib.optional (added != [ ]) (lib.setAttrByPath (recipesOption place) added)
+    else
+      lib.optional (canKeep && ownLibrary.keepsRecipe "unfree" target) (
+        lib.setAttrByPath extraDependencies [ (ownLibrary.recipeOf target) ]
+      );
 
   replaced = machine.extendModules {
     modules =

@@ -144,7 +144,7 @@ in
       exported = exportedBy config ++ [ config.home-manager.users.alice.home.activationPackage ];
     };
 
-  # Without the NixOS module, only the generation can keep them
+  # Without the NixOS module, only the generation can keep them. Not in a VM, see below.
   keep-recipes-home-alone =
     let
       inherit
@@ -163,6 +163,13 @@ in
     in
     mkCheck "keep-recipes-home-alone" (
       same config.home-manager.users.alice.home.extraDependencies [ (recipeOf one) ]
+      && (
+        let
+          inherit (config.virtualisation.vmVariant.home-manager.users.alice) home programs;
+        in
+        home.extraDependencies == [ ]
+        && !builtins.hasContext programs.deferredApps.launchers.recipe-one.wrapperScript.text
+      )
     );
 
   keep-recipes-home =
@@ -170,6 +177,8 @@ in
       inherit
         (import "${homeManagerSource}/modules" {
           inherit pkgs;
+          # NixOS does not know this user, whatever it has
+          extraSpecialArgs.osConfig = system;
           configuration = {
             imports = [ user ];
             home = {

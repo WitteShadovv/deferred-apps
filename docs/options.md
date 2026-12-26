@@ -536,5 +536,6 @@ Add `self` to the arguments of `outputs` and run `nix build .#my-deferred-apps`.
 |---|---|---|
 | Launchers and `libnotify` | `environment.systemPackages` | `home.packages` |
 | Links | `environment.pathsToLink` | `xdg.dataFile` with `home-manager.useUserPackages` |
+| With `keepDrv` | `system.extraDependencies` | `home.extraDependencies`, or the one of NixOS if its module is imported |
 | With `keepFor` | user timer `deferred-apps-keep-for` | user timer `deferred-apps-keep-for-home` |
 | With `keepCompressed` | service, timer, socket and system user `deferred-apps-compressed`, the mount `/run/deferred-apps-compressed` and `nix.settings.trusted-substituters` | |
