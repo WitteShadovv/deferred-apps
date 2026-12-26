@@ -3,6 +3,13 @@
 What changed for users, newest release first. Changes since the last release
 are in [changelog.d](changelog.d/).
 
+## v0.6.1 - 2026-12-26
+
+### Fixed
+
+- `deferred-apps rescue` works again for configurations that do not use the Deferred Apps module.
+  It stopped with a missing file.
+
 ## v0.6.0 - 2026-12-25
 
 ### Added
