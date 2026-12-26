@@ -235,6 +235,8 @@ let
 
   # What the setting keepDrv means for a package
   keepsRecipe = keepDrv: pkg: if keepDrv == "unfree" then isDerivationUnfree pkg else keepDrv;
+  # The .drv file and all it needs, but not the outputs
+  recipeOf = pkg: builtins.unsafeDiscardOutputDependency pkg.drvPath;
 
   # ===========================================================================
   # Package Derivation Helpers (for direct package references)
@@ -643,6 +645,8 @@ let
   #   keepDrv               - keep the .drv closure of the package, so that it can be built again
   #                           after a garbage collection: true, false, or "unfree" (default) for
   #                           unfree packages, which no cache has (only used with package)
+  #   recipeInLauncher      - whether the launcher refers to the .drv closure that keepDrv keeps
+  #                           (defaults to true). The modules set false and keep it elsewhere
   #   keepFor               - like gcRoot, but only until the app was not started for this long:
   #                           a number of days or "12h", "60d", "8w" (defaults to null). The
   #                           launcher only renews the date of the root. Removing old ones needs
@@ -705,6 +709,7 @@ let
       minFreeSpaceMb ? 0,
       notificationDetail ? "full",
       keepDrv ? "unfree",
+      recipeInLauncher ? true,
       keepFor ? null,
       updates ? "wait",
       updatesMaxAge ? 7,
@@ -795,7 +800,8 @@ let
       # CRITICAL: We store paths as PLAIN STRINGS (no Nix context).
       # This keeps .drv files OUT of the system closure entirely!
       # The exception is keepDrv, by default for unfree packages: it makes the .drv and everything needed to build
-      # it part of the closure, but not the outputs, so nothing is built early.
+      # it part of the closure, but not the outputs, so nothing is built early. The modules do that
+      # outside of the launcher, see modules/keep-recipes.nix.
       #
       # How it works at runtime:
       # 1. nix-store -r <outPath> fetches from binary cache (works for nixpkgs)
@@ -1065,11 +1071,7 @@ let
           # 2. If that fails and the .drv exists locally, nix-store --realise <DRV_PATH>
           # 3. If both fail, show a helpful error
           {
-            DRV_PATH =
-              if keepsRecipe keepDrv package then
-                builtins.unsafeDiscardOutputDependency package.drvPath
-              else
-                pkgDrvPath;
+            DRV_PATH = if recipeInLauncher && keepsRecipe keepDrv package then recipeOf package else pkgDrvPath;
             OUT_PATH = pkgOutPath;
             UPDATES = updates;
             ARCHIVE_DIR = if archiveDir == null then "" else archiveDir;
@@ -1501,6 +1503,7 @@ in
     # For the modules
     hasStorePath
     keepsRecipe
+    recipeOf
     getPackage
     findPackage
     getAppNames

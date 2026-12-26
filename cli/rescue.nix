@@ -98,22 +98,38 @@ let
       ]
     ) false config;
 
+  # The configuration with the package in the list of our module
+  withTarget =
+    place:
+    machine.extendModules {
+      modules = [
+        (lib.setAttrByPath (
+          place.module
+          ++ [
+            "programs"
+            "deferredApps"
+            "packages"
+          ]
+        ) [ target ])
+      ];
+    };
+
+  # The .drv files that the module keeps for keepDrv
+  recipesOption =
+    place:
+    place.module
+    ++ [
+      "programs"
+      "deferredApps"
+      "recipes"
+    ];
+  recipesIn = place: result: lib.attrByPath (recipesOption place) [ ] result.config;
+
   # The launcher that this configuration would make, with all its settings
   launcherFromModule =
     place:
     let
-      extended = machine.extendModules {
-        modules = [
-          (lib.setAttrByPath (
-            place.module
-            ++ [
-              "programs"
-              "deferredApps"
-              "packages"
-            ]
-          ) [ target ])
-        ];
-      };
+      extended = withTarget place;
       installed =
         if kind == "nixos" && place.module == [ ] then
           extended.config.environment.systemPackages
@@ -130,13 +146,22 @@ let
       package: lib.elem (package.name or "") launcherNames
     ) (throw "the deferred-apps module made no launcher") installed;
 
-  ownLauncher =
-    (import "${source}/package.nix" {
-      inherit pkgs lib;
-      # The icon theme would be a large download
-      resolveIcons = false;
-    }).mkDeferredApp
-      { package = target; };
+  ownLibrary = import "${source}/package.nix" {
+    inherit pkgs lib;
+    # The icon theme would be a large download
+    resolveIcons = false;
+  };
+  # Where the system or the Home Manager generation can keep a recipe itself. In the
+  # profile it would break programs that export its closure, such as nixos-selinux.
+  extraDependencies = [
+    (if kind == "nixos" then "system" else "home")
+    "extraDependencies"
+  ];
+  canKeep = lib.hasAttrByPath extraDependencies (machine.options or { });
+  ownLauncher = ownLibrary.mkDeferredApp {
+    package = target;
+    recipeInLauncher = !canKeep;
+  };
 
   replaceIn =
     place:
@@ -155,9 +180,23 @@ let
       lib.mkOverride 5 (lib.filter (package: !isTarget package) (packagesIn place) ++ launchers)
     );
 
+  # The launcher only names the recipe, so the configuration has to keep it
+  recipesFor =
+    place:
+    let
+      added = lib.subtractLists (recipesIn place machine) (recipesIn place (withTarget place));
+    in
+    if hasModule place then
+      lib.optional (added != [ ]) (lib.setAttrByPath (recipesOption place) added)
+    else
+      lib.optional (canKeep && ownLibrary.keepsRecipe "unfree" target) (
+        lib.setAttrByPath extraDependencies [ (ownLibrary.recipeOf target) ]
+      );
+
   replaced = machine.extendModules {
     modules =
       map replaceIn affected
+      ++ lib.concatMap recipesFor affected
       ++ lib.optional (kind == "nixos") {
         environment.pathsToLink = [
           "/share/applications"

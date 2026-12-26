@@ -76,7 +76,7 @@ Garbage collection can remove the build tools and icons after the rebuild. The n
 | ripgrep through `cliPackages` | 49,544 B |
 | ripgrep through `cliApps` | 48,576 B |
 
-This is the NAR size from `nix path-info -s` with v0.5.0. A launcher has no runtime dependencies in the store. Unfree packages are the exception, because [`keepDrv`](options.md#packages-that-no-cache-has) keeps their build recipes. That adds 12.5 MB for Discord and 12.8 MB for Spotify.
+This is the NAR size from `nix path-info -s` with v0.5.0. A launcher has no runtime dependencies in the store. For unfree packages the system also keeps the [build recipes](options.md#packages-that-no-cache-has). That adds 12.5 MB for Discord and 12.8 MB for Spotify.
 
 ## Icon theme
 

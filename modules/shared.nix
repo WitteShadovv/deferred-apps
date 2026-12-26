@@ -573,7 +573,16 @@ let
   hasDesktopApps = lib.any (app: !app.cliOnly) (lib.attrValues finalApps);
 
   # name -> launcher
-  launchers = lib.mapAttrs (_: deferredAppsLib.mkDeferredApp) finalApps;
+  launchers = lib.mapAttrs (
+    _: app:
+    deferredAppsLib.mkDeferredApp (
+      app
+      // lib.optionalAttrs (app ? package) {
+        # If the module is off, nothing else keeps it
+        recipeInLauncher = !(cfg.enable && cfg.keepsRecipes);
+      }
+    )
+  ) finalApps;
   wrappers = lib.attrValues launchers;
 
   # The same for other parts of the configuration. lib.getExe needs a program in bin,
@@ -785,7 +794,10 @@ in
   # Options (shared between NixOS and Home Manager)
   # ===========================================================================
 
-  imports = [ (import ./flatnix.nix { inherit target; }) ];
+  imports = [
+    (import ./flatnix.nix { inherit target; })
+    (import ./keep-recipes.nix { inherit target; })
+  ];
 
   options.programs.deferredApps = removedOptions.options // {
     enable = lib.mkEnableOption "deferred applications that download on first launch";
@@ -1166,10 +1178,19 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       {
-        programs.deferredApps.flatnix.launchers = lib.mapAttrsToList (name: app: {
-          inherit name;
-          cli = app.cliOnly;
-        }) finalApps;
+        programs.deferredApps = {
+          flatnix.launchers = lib.mapAttrsToList (name: app: {
+            inherit name;
+            cli = app.cliOnly;
+          }) finalApps;
+          recipes = lib.mkIf cfg.keepsRecipes (
+            map (app: baseLib.recipeOf app.package) (
+              lib.filter (app: app ? package && baseLib.keepsRecipe app.keepDrv app.package) (
+                lib.attrValues finalApps
+              )
+            )
+          );
+        };
       }
       # The tests evaluate the Home Manager module without all of Home Manager
       (lib.optionalAttrs (options ? warnings) {

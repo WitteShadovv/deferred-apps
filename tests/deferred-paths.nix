@@ -250,7 +250,12 @@ in
     in
     mkCheck "deferred-paths-recipe" (
       plain recipe == plain pkgs.hello.drvPath
-      && builtins.getContext recipe == { ${plain pkgs.hello.drvPath}.path = true; }
+      # In /etc only as text
+      && !(builtins.hasContext recipe)
+      &&
+        map builtins.getContext config.programs.deferredApps.recipes == [
+          { ${plain pkgs.hello.drvPath}.path = true; }
+        ]
       && !(builtins.hasContext (link config "hello"))
       && !(basic.environment.etc ? "deferred-apps/path-recipes/hello")
       && (eval { paths.app = unfree; }).environment.etc ? "deferred-apps/path-recipes/app"

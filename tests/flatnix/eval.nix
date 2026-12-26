@@ -186,6 +186,31 @@ in
         touch $out
       '';
 
+  # An unfree app: its .drv file is part of the system, but not of the launcher
+  keeps-recipe =
+    let
+      app = pkgs.gnome-calculator // {
+        meta = pkgs.gnome-calculator.meta // {
+          license = lib.licenses.unfree;
+        };
+      };
+      config.programs.deferredApps = {
+        packages = [ app ];
+        flatnix.enable = true;
+      };
+      recipe = [ (builtins.unsafeDiscardOutputDependency app.drvPath) ];
+      launcher = find (nixos config) "gnome-calculator";
+    in
+    assert launcher ? deferredFlatnixRecipe;
+    assert (nixos config).system.extraDependencies == recipe;
+    assert lib.elem (lib.head recipe) (home config).home.extraDependencies;
+    closureCheck "keeps-recipe"
+      [
+        launcher
+        (find (home config) "gnome-calculator")
+      ]
+      [ app ];
+
   refuses-fhs = check "refuses-fhs" (
     !installs (nixos {
       imports = [ recipeOn ];

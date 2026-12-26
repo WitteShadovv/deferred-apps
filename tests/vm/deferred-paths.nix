@@ -75,8 +75,6 @@ pkgs.testers.runNixOSTest {
           paths = lib.mkForce { inherit local; };
           pathSettings.keepDrv = true;
         };
-        # As text only: the test driver would build it for the machine otherwise
-        environment.etc."deferred-apps/path-recipes/local".source = lib.mkForce (plain local.drvPath);
       };
       off.configuration.programs.deferredApps.paths = lib.mkForce { };
     };

@@ -1,6 +1,6 @@
 # Home Manager
 
-Here are two complete flakes, one for each way to use Home Manager. The [options](options.md) are the same as on NixOS. Only [folders](deferred-folders.md), [compressed copies](options.md#compressed-copies) and the [fetch service](selinux.md#the-fetch-service) need the NixOS module.
+Here are two complete flakes, one for each way to use Home Manager. The [options](options.md) are the same as on NixOS. Only [folders](deferred-folders.md), [compressed copies](options.md#compressed-copies) and the [fetch service](selinux.md#the-fetch-service) need the NixOS module. Import it as well if you use [nixos-selinux](selinux.md#on-nixos-selinux).
 
 There is also a [template](../templates/README.md#home-manager) for the standalone version.
 
@@ -15,7 +15,7 @@ There is also a [template](../templates/README.md#home-manager) for the standalo
       inputs.nixpkgs.follows = "nixpkgs";
     };
     deferred-apps = {
-      url = "github:WitteShadovv/deferred-apps/v0.6.1";
+      url = "github:WitteShadovv/deferred-apps/v0.6.2";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -63,7 +63,7 @@ On other distributions the menu entries only show up if `XDG_DATA_DIRS` of your 
       inputs.nixpkgs.follows = "nixpkgs";
     };
     deferred-apps = {
-      url = "github:WitteShadovv/deferred-apps/v0.6.1";
+      url = "github:WitteShadovv/deferred-apps/v0.6.2";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };

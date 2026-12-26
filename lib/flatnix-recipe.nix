@@ -19,7 +19,7 @@ let
   # flatnixSpec.specVersion that recipes were tested with
   supportedSpecVersion = 1;
 
-  inherit (import ../package.nix { inherit pkgs lib; }) keepsRecipe;
+  inherit (import ../package.nix { inherit pkgs lib; }) keepsRecipe recipeOf;
 
   plain = builtins.unsafeDiscardStringContext;
 
@@ -202,8 +202,8 @@ let
         RECIPE = "${recipe}";
         APP_PATHS = recipe.appPaths;
         DRV_PATH =
-          if keepsRecipe (option "keepDrv" "unfree") package then
-            builtins.unsafeDiscardOutputDependency package.drvPath
+          if option "recipeInLauncher" true && keepsRecipe (option "keepDrv" "unfree") package then
+            recipeOf package
           else
             plain package.drvPath;
         STORE_DIR = builtins.storeDir;
