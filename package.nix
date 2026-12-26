@@ -472,6 +472,29 @@ let
     in
     pname: found.${pname} or found.${lib.last (parsePname pname)} or default;
 
+  # The name under which the lists below have a package. Usually its pname, but some apps
+  # share one: `netgen` makes 3D meshes, and netgen-vlsi, a tool for circuits, has the same
+  # pname. For these names, lib/shared-names.json has the attributes that the lists know.
+  # null: the lists have another app of this name. Written by scripts/update-shared-names.py.
+  getKnownName =
+    let
+      shared = lib.importJSON ./lib/shared-names.json;
+      about =
+        package:
+        let
+          read = value: builtins.tryEval (builtins.deepSeq value value);
+          homepage = read (lib.toLower (lib.removeSuffix "/" (toString (package.meta.homepage or ""))));
+          description = read (toString (package.meta.description or ""));
+        in
+        lib.filter (value: value != false && value != "") [
+          homepage.value
+          description.value
+        ];
+      isSame = package: attr: lib.intersectLists (about (findPackage attr)) (about package) != [ ];
+    in
+    package: pname:
+    if shared ? ${pname} then lib.findFirst (isSame package) null shared.${pname} else pname;
+
   # The ID of an app, such as org.gnome.Calculator, or null. Desktops find the entry of a
   # window by it. Written by scripts/update-app-ids.py.
   getAppId = getKnown ./lib/app-ids.json null;
@@ -893,21 +916,30 @@ let
       isKnownApp =
         flakeRef == "nixpkgs"
         && (exe == null || sourcePackage != null && finalExe == getMainProgramFromPackage sourcePackage);
-      knownName = if hasPackage then pkgPname else validatedPname;
-      knownAppId = if isKnownApp then getAppId knownName else null;
+      knownName = if hasPackage then getKnownName package pkgPname else validatedPname;
+      knownAppId = if isKnownApp && knownName != null then getAppId knownName else null;
       # The window class in an entry is often only right on X11. The file name of the entry
       # is the ID on Wayland, and the launcher has another file name.
-      knownEntries = map (
-        entry:
-        entry
-        // {
-          "Desktop Entry" =
-            removeAttrs entry."Desktop Entry" [ "MimeType" ]
-            // lib.optionalAttrs (knownAppId != null) { StartupWMClass = toDesktopString knownAppId; };
-          # Not in the entry in the menu, see filesItem
-          fileTypes = entry."Desktop Entry".MimeType or "";
-        }
-      ) (fitKnownEntries finalExe [ knownName finalExe ] (getKnownEntries knownName));
+      knownEntries =
+        map
+          (
+            entry:
+            entry
+            // {
+              "Desktop Entry" =
+                removeAttrs entry."Desktop Entry" [ "MimeType" ]
+                // lib.optionalAttrs (knownAppId != null) { StartupWMClass = toDesktopString knownAppId; };
+              # Not in the entry in the menu, see filesItem
+              fileTypes = entry."Desktop Entry".MimeType or "";
+            }
+          )
+          (
+            lib.optionals (knownName != null) (
+              fitKnownEntries finalExe [ knownName sourcePname finalExe ] (getKnownEntries knownName)
+            )
+          );
+
+      sourcePname = if hasPackage then pkgPname else validatedPname;
 
       # An app the user renamed (spotify-unstable) needs a name of its own
       isRenamed = pnameOverride != null && hasPackage && pnameOverride != pkgPname;

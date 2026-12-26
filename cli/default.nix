@@ -53,6 +53,7 @@ runCommand "deferred-apps-cli"
         "read-script.nix"
         "app-ids.json"
         "desktop-entries.json"
+        "shared-names.json"
       ]
     }
 

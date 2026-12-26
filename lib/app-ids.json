@@ -597,6 +597,8 @@
 "kcollectd": "net.aerusso.kcollectd",
 "kcolorchooser": "org.kde.kcolorchooser",
 "kde-dev-utils": "org.kde.kuiviewer",
+"kdePackages.ark": "org.kde.ark",
+"kdePackages.spacebar": "org.kde.spacebar",
 "kdebugsettings": "org.kde.kdebugsettings",
 "kded": "org.kde.kded6",
 "kdenlive": "org.kde.kdenlive",

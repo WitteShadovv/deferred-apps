@@ -58,6 +58,9 @@ KEYS = (
     "Actions",
     "StartupWMClass",
 )
+# The entry of syncthing opens the web page of one that runs already. A launcher has to
+# start the program itself.
+NOT_THE_APP = frozenset(["syncthing"])
 # The registered categories of the menu specification. Others are an error in an entry,
 # and so are TrayIcon, Applet and Shell without OnlyShowIn.
 CATEGORIES = frozenset(
@@ -529,6 +532,7 @@ def main() -> None:
     app_ids = load("update-app-ids")
     found = packages(app_ids.listing(FILES))
     taken = app_ids.strangers({attr: p["pname"] for attr, p in found.items()})
+    found = {attr: p for attr, p in found.items() if attr not in NOT_THE_APP}
     apps = set(json.loads(KNOWN_APPS.read_text(encoding="utf-8"))["apps"])
     entries, skipped, failed = read_all(found, Cache(), options.max_mb * 1e6, apps)
     for path, error in sorted(failed.items()):

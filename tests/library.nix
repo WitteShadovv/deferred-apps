@@ -73,6 +73,10 @@ in
       # Its pname is only kate
       expect ${launcher { package = pkgs.kdePackages.kate; }}/kate.desktop org.kde.kate
       expect ${launcher { pname = "kdePackages.kate"; }}/kdePackages.kate.desktop org.kde.kate
+      # `ark` and `solanum` are other packages, and the pname of these
+      expect ${launcher { package = pkgs.kdePackages.ark; }}/ark.desktop org.kde.ark
+      expect ${launcher { pname = "kdePackages.ark"; }}/kdePackages.ark.desktop org.kde.ark
+      expect ${launcher { package = pkgs.gnome-solanum; }}/solanum.desktop org.gnome.Solanum
       # The usual program, but written down
       expect ${
         launcher {
@@ -159,11 +163,51 @@ in
         # `edit` is another app in nixpkgs
         found = script.app_ids(listing, {"edit", "calc"})
         assert "edit" not in found and "calc" in found, found
+        assert found["kdePackages.edit"] == "org.kde.edit", found
 
         ids = json.load(open(sys.argv[2]))
         assert len(ids) >= script.MINIMUM
         bad = {n: i for n, i in ids.items() if not script.APP_ID.fullmatch(i)}
         assert not bad, bad
+        EOF
+        touch "$out"
+      '';
+
+  # Test: the script that writes lib/shared-names.json
+  lib-shared-names-script =
+    pkgs.runCommand "check-lib-shared-names-script" { nativeBuildInputs = [ pkgs.python3 ]; }
+      ''
+        python3 -B - ${../scripts/update-shared-names.py} ${../lib/shared-names.json} <<'EOF'
+        import importlib.util
+        import json
+        import sys
+
+        spec = importlib.util.spec_from_file_location("script", sys.argv[1])
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+
+        def package(pname, homepage="", description=""):
+            return {"pname": pname, "homepage": homepage, "description": description}
+
+        packages = {
+            # Two apps with one pname, the list has the first
+            "mesh": package("mesh", "https://mesh.example", "3D"),
+            "mesh-circuits": package("mesh", "https://circuits.example", "Circuits"),
+            # Only under its attribute
+            "set.archiver": package("archiver", "https://archiver.example"),
+            # Two versions of one app
+            "editor": package("editor", "https://editor.example"),
+            "editor-beta": package("editor", "https://editor.example"),
+            # Not in the lists
+            "tool": package("tool"),
+            "tool-2": package("tool"),
+        }
+        lists = [{"mesh": 1, "editor": 1}, {"set.archiver": 1}]
+        found = script.shared_names(packages, lists)
+        assert found == {"archiver": ["set.archiver"], "mesh": ["mesh"]}, found
+
+        names = json.load(open(sys.argv[2]))
+        assert names["netgen"] == ["netgen"] and names["ark"] == ["kdePackages.ark"]
         EOF
         touch "$out"
       '';

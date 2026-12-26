@@ -1,0 +1,102 @@
+{
+  "PortfolioPerformance": [
+    "portfolio"
+  ],
+  "ark": [
+    "kdePackages.ark"
+  ],
+  "cameractrls": [
+    "cameractrls",
+    "cameractrls-gtk3",
+    "cameractrls-gtk4"
+  ],
+  "deluge-gtk": [
+    "deluge"
+  ],
+  "dosage": [
+    "dosage-tracker"
+  ],
+  "evolution-data-server": [
+    "evolution-data-server-gtk4"
+  ],
+  "flare": [
+    "flare-signal"
+  ],
+  "godot-mono-wrapper": [
+    "godot-mono"
+  ],
+  "helm": [
+    "helm"
+  ],
+  "ibus": [
+    "ibus",
+    "ibusMinimal"
+  ],
+  "junction": [
+    "junction"
+  ],
+  "kcc": [
+    "kcc"
+  ],
+  "kermit": [
+    "kermit-terminal"
+  ],
+  "netgen": [
+    "netgen"
+  ],
+  "onionshare-cli": [
+    "onionshare"
+  ],
+  "pluto": [
+    "python313Packages.pluto",
+    "python314Packages.pluto"
+  ],
+  "portfolio": [
+    "portfolio-filemanager"
+  ],
+  "rage": [
+    "enlightenment.rage"
+  ],
+  "rare": [
+    "rare"
+  ],
+  "snappy": [
+    "python313Packages.snappy",
+    "python314Packages.snappy",
+    "snappy-topology"
+  ],
+  "solanum": [
+    "gnome-solanum"
+  ],
+  "spacebar": [
+    "kdePackages.spacebar"
+  ],
+  "taxi": [
+    "taxi"
+  ],
+  "tecla": [
+    "gnome-tecla"
+  ],
+  "trackma": [
+    "trackma-curses",
+    "trackma-gtk",
+    "trackma-qt"
+  ],
+  "transmission": [
+    "transmission_4-gtk",
+    "transmission_4-qt"
+  ],
+  "twine": [
+    "twinejs"
+  ],
+  "vdrift": [
+    "vdrift-bin"
+  ],
+  "weechat-bin-env": [
+    "weechat"
+  ],
+  "zathura-with-plugins": [
+    "zathura",
+    "zathura_poppler"
+  ]
+}

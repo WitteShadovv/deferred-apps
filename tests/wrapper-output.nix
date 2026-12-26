@@ -400,6 +400,16 @@ in
       && lib.hasInfix "image/png" (mkDeferredApp { package = pkgs.loupe; }).filesItem.text
       # Its own entry says keepassxc, which is only right on X11
       && has (textOf { package = pkgs.keepassxc; }) "StartupWMClass=org.keepassxc.KeePassXC"
+      # Another package has the pname netgen, and the list only knows that one
+      && has (textOf { package = pkgs.netgen; }) "Name=Netgen Mesh Generator"
+      && !lib.hasInfix "Mesh" (textOf {
+        package = pkgs.netgen-vlsi;
+      })
+      && has (textOf { package = pkgs.kdePackages.ark; }) "GenericName=Archiving Tool"
+      # The entry of the package only opens the web page of one that runs
+      && !lib.hasInfix " browser" (textOf {
+        package = pkgs.syncthing;
+      })
       # What the user has set wins
       && has (textOf {
         package = pkgs.htop;

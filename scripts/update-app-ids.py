@@ -144,7 +144,8 @@ def app_ids(listing: str, taken: Collection[str] = ()) -> dict[str, str]:
     for attr, found in entries.items():
         last = attr.rpartition(".")[2]
         app_id = choose(found, {last, pnames[attr]})
-        if last == attr:
+        # With the whole name it is clear that kdePackages.ark is the archive manager
+        if last == attr or last in taken:
             chosen[attr] = app_id
         # The launcher of `kdePackages.kate` only knows the name `kate`. The app of
         # `lutris` is in `lutris-unwrapped`.
