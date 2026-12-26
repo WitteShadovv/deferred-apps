@@ -220,7 +220,7 @@ pkgs.testers.runNixOSTest {
               directory = machine.succeed(
                   as_user(user, "${pkgs.python3}/bin/python3 ${useSearchDirectory}")
               ).strip()
-              labels = machine.succeed(f"find {directory} -printf '%Z\\n' | sort -u")
+              labels = machine.succeed(f"find {directory} -exec stat -c %C {{}} + | sort -u")
               assert labels.count("\n") == 1, labels
               assert ":deferred_apps_search_var_lib_t:" in labels, labels
               for private in ["/var/lib/deferred-apps-fetch", "/var/lib"]:
