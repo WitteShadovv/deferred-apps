@@ -164,6 +164,16 @@ programs.deferredApps.gcRoot = true;      # keep all of them
 programs.deferredApps.keepFor = "60d";    # keep the ones you opened in the last 60 days
 ```
 
+### Search for new apps
+
+```nix
+programs.deferredApps.search.enable = true;
+```
+
+Log out and in after the rebuild. Then type what you need into the search of GNOME, KRunner or Noctalia, for example `video editor`. Pick an app, and it downloads and starts without a rebuild. On other desktops open "Get Apps" from the menu. The list has about 270 apps.
+
+It can also suggest apps for files that no app on your computer opens. See [App search](search/README.md).
+
 ### The `deferred-apps` command
 
 ```nix
