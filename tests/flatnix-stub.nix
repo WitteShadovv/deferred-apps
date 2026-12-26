@@ -53,23 +53,40 @@ rec {
     // extra;
 
   # target: "nixos" or "home-manager"
-  module =
+  module = moduleWith { };
+  # Before flatnix had `flatnix run`
+  oldModule = moduleWith { hasRun = false; };
+  # For a machine that really starts: nobody can build the wrappers from here
+  bootableModule = moduleWith { wraps = false; };
+
+  moduleWith =
+    {
+      hasRun ? true,
+      wraps ? true,
+    }:
     target:
     { config, ... }:
     let
       cfg = config.security.flatnix;
       wrapPackage =
         p:
-        if !lib.isDerivation p || lib.elem (lib.getName p) cfg.exclude || p.flatnixWrapped or false then
+        if
+          !lib.isDerivation p || lib.elem (lib.getName p) cfg.exclude || p.flatnixWrapped or false
+
+        then
           p
         else
           wrap { } p;
-      apply = map (if cfg.enable then wrapPackage else lib.id);
+      apply = map (if cfg.enable && wraps then wrapPackage else lib.id);
     in
     {
       options = {
         security.flatnix = {
           enable = lib.mkEnableOption "the flatnix stub";
+          package = lib.mkOption {
+            type = lib.types.package;
+            default = pkgs.writeShellScriptBin "flatnix" "exit 1";
+          };
           exclude = lib.mkOption {
             type = lib.types.listOf lib.types.str;
             default = [ ];
@@ -79,6 +96,9 @@ rec {
             readOnly = true;
             default = wrapPackage;
           };
+        }
+        // lib.optionalAttrs hasRun {
+          imperativeRun.enable = lib.mkEnableOption "the command `flatnix run`";
         };
       }
       // (

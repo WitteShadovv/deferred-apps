@@ -238,6 +238,63 @@ in
     }) "gnome-calculator"
   );
 
+  # The app search turns on `flatnix run` and is not put in a sandbox itself
+  search =
+    let
+      on.programs.deferredApps.search.enable = true;
+      off.security.flatnix.imperativeRun.enable = false;
+      package = c: lib.findFirst (p: lib.getName p == "deferred-apps-search") null (packagesOf c);
+      system = nixos on;
+      user = home {
+        imports = [ on ];
+        nix.registry.nixpkgs.to = {
+          type = "path";
+          path = "/nix/store/of-home-manager";
+        };
+      };
+      refused = nixos {
+        imports = [
+          on
+          off
+        ];
+      };
+      command = c: c.programs.deferredApps.flatnix.command;
+      userRefused = home {
+        imports = [
+          on
+          off
+        ];
+      };
+    in
+    assert lib.all (c: package c != null && !((package c).flatnixWrapped or false)) [
+      system
+      user
+      refused
+      userRefused
+    ];
+    assert
+      !lib.any mentionsUs (
+        lib.concatMap (c: c.warnings) [
+          system
+          user
+          refused
+          userRefused
+        ]
+      );
+    assert system.environment.etc ? "flatnix/wrap.nix";
+    assert !(refused.environment.etc ? "flatnix/wrap.nix");
+    pkgs.runCommand "check-search" { } ''
+      # Home Manager alone: a command with flatnix's settings is part of the search
+      run() { "$1" run --print-wrapper /nonexistent#app 2>&1 || true; }
+      run ${command user} | grep -F 'No such file or directory'
+      run ${command userRefused} | grep -F security.flatnix.imperativeRun.enable
+      program=$(dirname $(readlink -f ${package user}/share/applications/*.desktop))/../../libexec/deferred-apps-search
+      grep -F 'FLATNIX = "${command user}"' $program/sandbox.py
+      grep -F "CONFIG = \"$(realpath $program)/config\"" $program/sandbox.py
+      grep -F /nix/store/of-home-manager $program/config/nix/registry.json
+      touch $out
+    '';
+
   # Recipe mode off: the warning describes what flatnix really does
   guard = check "guard" (
     lib.all

@@ -440,13 +440,13 @@ let
     ).sections;
 
   # The desktop entry that a package generates with makeDesktopItem, parsed.
-  # Its text is known at evaluation, so nothing is built or downloaded.
+  # Its text is known at evaluation, so nothing is built or downloaded. Other packages
+  # ship it as a file. For them this uses `known`, the entries from getKnownEntries.
   #
   # Some packages have entries for several programs, so this prefers the one
-  # that starts exe. Returns { } if it is not clear which entry is the right one,
-  # and for packages that ship their desktop entry in another way.
+  # that starts exe. Returns { } if it is not clear which entry is the right one.
   getDesktopEntry =
-    exe: pkg:
+    exe: known: pkg:
     let
       items = lib.toList (pkg.desktopItems or [ ]) ++ lib.toList (pkg.desktopItem or [ ]);
       texts = map (item: builtins.unsafeDiscardStringContext item.text) (
@@ -457,19 +457,120 @@ let
         entry: entry ? "Desktop Entry" && (entry."Desktop Entry".NoDisplay or "false") != "true"
       ) (map parseDesktopEntry texts);
       result = builtins.tryEval (builtins.deepSeq visible visible);
-      entries = if result.success then result.value else [ ];
+      own = if result.success then result.value else [ ];
+      entries = if own != [ ] then own else known;
       startsExe = entry: getExecArgs exe (entry."Desktop Entry".Exec or "") != null;
       fallback = if lib.length entries == 1 then lib.head entries else { };
     in
     lib.findFirst startsExe fallback entries;
 
-  # The ID of an app in nixpkgs, such as org.gnome.Calculator, or null. Desktops find the
-  # entry of a window by it. Written by scripts/update-app-ids.py.
-  getAppId =
+  # What the scripts have found out about the apps in nixpkgs, by name
+  getKnown =
+    file: default:
     let
-      appIds = lib.importJSON ./lib/app-ids.json;
+      found = lib.importJSON file;
     in
-    pname: appIds.${pname} or appIds.${lib.last (parsePname pname)} or null;
+    pname: found.${pname} or found.${lib.last (parsePname pname)} or default;
+
+  # The name under which the lists below have a package. Usually its pname, but some apps
+  # share one: `netgen` makes 3D meshes, and netgen-vlsi, a tool for circuits, has the same
+  # pname. For these names, lib/shared-names.json has the attributes that the lists know.
+  # null: the lists have another app of this name. Written by scripts/update-shared-names.py.
+  getKnownName =
+    let
+      shared = lib.importJSON ./lib/shared-names.json;
+      about =
+        package:
+        let
+          read = value: builtins.tryEval (builtins.deepSeq value value);
+          homepage = read (lib.toLower (lib.removeSuffix "/" (toString (package.meta.homepage or ""))));
+          description = read (toString (package.meta.description or ""));
+        in
+        lib.filter (value: value != false && value != "") [
+          homepage.value
+          description.value
+        ];
+      isSame = package: attr: lib.intersectLists (about (findPackage attr)) (about package) != [ ];
+      programOf = package: (builtins.tryEval (package.meta.mainProgram or null)).value;
+      # Transmission has a package for GTK and one for Qt, which start different programs
+      choose =
+        package: pname: attrs:
+        let
+          same = lib.filter (isSame package) attrs;
+          fits = attr: programOf (findPackage attr) == programOf package;
+        in
+        if lib.length same == 1 then
+          lib.head same
+        else
+          lib.findFirst fits (if lib.elem pname same then pname else null) same;
+    in
+    package: pname: if shared ? ${pname} then choose package pname shared.${pname} else pname;
+
+  # The ID of an app, such as org.gnome.Calculator, or null. Desktops find the entry of a
+  # window by it. Written by scripts/update-app-ids.py.
+  getAppId = getKnown ./lib/app-ids.json null;
+
+  # The desktop entries in the files of a package, parsed and without the hidden ones.
+  # Written by scripts/update-desktop-entries.py.
+  getKnownEntries = getKnown ./lib/desktop-entries.json [ ];
+
+  # The entries from getKnownEntries that fit an app. The scripts do not know which program
+  # the launcher starts. testdisk only has the entry of QPhotoRec, a second program.
+  #
+  # An entry for exe is used as a whole. If only the names agree, such as MPlayer with
+  # gmplayer, its texts are right, but its arguments and file types are for the other one.
+  fitKnownEntries =
+    exe: names: entries:
+    let
+      # gimp-3.2, djview4 and xournalpp-wrapper start the same app
+      programOf =
+        exec:
+        let
+          program = lib.toLower (baseNameOf (lib.head (lib.splitString " " exec)));
+          parts = builtins.match "(.*[a-z+])([-_]?[0-9][0-9.]*|[-_](wrapper|launcher))" program;
+        in
+        if parts == null then program else lib.head parts;
+      startsApp = exec: programOf exec == programOf exe;
+      plain =
+        name:
+        lib.concatStrings (
+          lib.filter lib.isString (
+            builtins.split "[^a-z0-9]" (lib.replaceStrings [ "+" ] [ "p" ] (lib.toLower name))
+          )
+        );
+      withExe =
+        section:
+        if startsApp (section.Exec or "") then
+          section
+          // {
+            Exec = lib.concatStringsSep " " ([ exe ] ++ lib.tail (lib.splitString " " section.Exec));
+          }
+        else
+          section;
+      fit =
+        entry:
+        let
+          main = entry."Desktop Entry";
+        in
+        if startsApp main.Exec then
+          [ (lib.mapAttrs (_: withExe) entry) ]
+        else if lib.elem (plain main.Name) (map plain names) then
+          [
+            {
+              "Desktop Entry" = removeAttrs main [
+                "Exec"
+                "Terminal"
+                "MimeType"
+                "Actions"
+              ];
+            }
+          ]
+        else
+          [ ];
+      isExact = entry: getExecArgs exe entry."Desktop Entry".Exec != null;
+      sorted = lib.partition isExact entries;
+    in
+    lib.concatMap fit (sorted.right ++ sorted.wrong);
 
   # The arguments after the program of an Exec line, or null if the line starts
   # another program than exe
@@ -808,7 +909,10 @@ let
 
       sourcePackage = if hasPackage then package else pnamePackage;
       sourceEntry =
-        if cliOnlyBool || sourcePackage == null then { } else getDesktopEntry finalExe sourcePackage;
+        if cliOnlyBool || sourcePackage == null then
+          { }
+        else
+          getDesktopEntry finalExe (lib.optionals isKnownApp knownEntries) sourcePackage;
       sourceMain = sourceEntry."Desktop Entry" or { };
       sourceText =
         key: if sourceMain.${key} or "" == "" then null else fromDesktopString sourceMain.${key};
@@ -819,15 +923,34 @@ let
       firstOf = values: lib.findFirst (value: value != null) null values;
 
       # Another flake can use the name for something else, and another program of the
-      # package has another ID
-      knownAppId =
-        if
-          flakeRef == "nixpkgs"
-          && (exe == null || sourcePackage != null && finalExe == getMainProgramFromPackage sourcePackage)
-        then
-          getAppId (if hasPackage then pkgPname else validatedPname)
-        else
-          null;
+      # package has another ID and another entry
+      isKnownApp =
+        flakeRef == "nixpkgs"
+        && (exe == null || sourcePackage != null && finalExe == getMainProgramFromPackage sourcePackage);
+      knownName = if hasPackage then getKnownName package pkgPname else validatedPname;
+      knownAppId = if isKnownApp && knownName != null then getAppId knownName else null;
+      # The window class in an entry is often only right on X11. The file name of the entry
+      # is the ID on Wayland, and the launcher has another file name.
+      knownEntries =
+        map
+          (
+            entry:
+            entry
+            // {
+              "Desktop Entry" =
+                removeAttrs entry."Desktop Entry" [ "MimeType" ]
+                // lib.optionalAttrs (knownAppId != null) { StartupWMClass = toDesktopString knownAppId; };
+              # Not in the entry in the menu, see filesItem
+              fileTypes = entry."Desktop Entry".MimeType or "";
+            }
+          )
+          (
+            lib.optionals (knownName != null) (
+              fitKnownEntries finalExe [ knownName sourcePname finalExe ] (getKnownEntries knownName)
+            )
+          );
+
+      sourcePname = if hasPackage then pkgPname else validatedPname;
 
       # An app the user renamed (spotify-unstable) needs a name of its own
       isRenamed = pnameOverride != null && hasPackage && pnameOverride != pkgPname;
@@ -1069,6 +1192,31 @@ let
         ]);
       };
 
+      # The file types that the user did not ask for. An entry in the menu with them could
+      # take a file type away from an installed app, because desktops go by the alphabet.
+      # So they get an entry of their own, which menus do not show. The modules install it
+      # in a way that installed apps win, see lib/open-with.nix.
+      fileTypes =
+        if mimeTypes != null || !lib.hasInfix "%" desktopExecArgs then
+          [ ]
+        else
+          # LibreOffice has one entry for each of its programs, and all start the same one
+          lib.unique (
+            lib.concatMap (entry: lib.filter (x: x != "") (lib.splitString ";" entry.fileTypes)) (
+              lib.optionals (sourceEntry ? fileTypes) knownEntries
+            )
+          );
+      filesItem = makeDesktopItem {
+        name = finalDesktopId;
+        exec = desktopExec + desktopExecArgs;
+        icon = "@icon@";
+        desktopName = toDesktopString finalDesktopName;
+        noDisplay = true;
+        mimeTypes = map toDesktopString fileTypes;
+        terminal = sourceMain.Terminal or "false" == "true";
+        startupNotify = true;
+      };
+
       # Validation: unfree check for pname mode
     in
     assert lib.assertMsg (hasPackage || !packageIsUnfree || allowUnfree) (unfreeMessage validatedPname);
@@ -1083,7 +1231,9 @@ let
         ) "-${pkgVersion}"
       }"
       (
-        (lib.optionalAttrs (!cliOnlyBool) { inherit desktopItem; })
+        (lib.optionalAttrs (!cliOnlyBool) (
+          { inherit desktopItem; } // lib.optionalAttrs (fileTypes != [ ]) { inherit filesItem; }
+        ))
         // {
           # Without this, lib.getName guesses where the version starts and is wrong
           # for "v1.2" and "2048-in-terminal"
@@ -1211,6 +1361,13 @@ let
         if [ -z "$cliOnlyStr" ]; then
           substitute "$desktopItem/share/applications/$finalDesktopId.desktop" \
                      "$out/share/applications/$finalDesktopId.desktop" \
+            --replace-fail '@out@' "$out" \
+            --replace-fail '@icon@' "$RESOLVED_ICON"
+        fi
+        if [ -n "''${filesItem:-}" ]; then
+          mkdir -p "$out/share/deferred-apps-files"
+          substitute "$filesItem/share/applications/$finalDesktopId.desktop" \
+                     "$out/share/deferred-apps-files/$finalDesktopId.desktop" \
             --replace-fail '@out@' "$out" \
             --replace-fail '@icon@' "$RESOLVED_ICON"
         fi

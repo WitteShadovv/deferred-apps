@@ -381,6 +381,104 @@ in
           { echo "FAIL: no private window action"; exit 1; }
       '';
 
+  # Its entry is a file in the package, so it comes from lib/desktop-entries.json
+  output-desktop-known =
+    let
+      textOf = args: (mkDeferredApp args).desktopItem.text;
+      known = textOf { package = pkgs.htop; };
+      has = text: line: lib.hasInfix "\n${line}\n" text;
+    in
+    mkCheck "output-desktop-known" (
+      has known "Name=Htop"
+      && has known "GenericName=Process Viewer"
+      && has known "Terminal=true"
+      && has (textOf { pname = "htop"; }) "GenericName=Process Viewer"
+      # Its file types are in an entry that menus do not show, see tests/open-with.nix
+      && !lib.hasInfix "MimeType" (textOf {
+        package = pkgs.loupe;
+      })
+      && lib.hasInfix "image/png" (mkDeferredApp { package = pkgs.loupe; }).filesItem.text
+      # Its own entry says keepassxc, which is only right on X11
+      && has (textOf { package = pkgs.keepassxc; }) "StartupWMClass=org.keepassxc.KeePassXC"
+      # Another package has the pname netgen, and the list only knows that one
+      && has (textOf { package = pkgs.netgen; }) "Name=Netgen Mesh Generator"
+      && !lib.hasInfix "Mesh" (textOf {
+        package = pkgs.netgen-vlsi;
+      })
+      && has (textOf { package = pkgs.kdePackages.ark; }) "GenericName=Archiving Tool"
+      # Two packages of one app, with a program and an entry each
+      && has (textOf { package = pkgs.transmission_4-gtk; }) "Name=Transmission"
+      && has (textOf { package = pkgs.transmission_4-qt; }) "Name=Transmission (Qt)"
+      # The entry of the package only opens the web page of one that runs
+      && !lib.hasInfix " browser" (textOf {
+        package = pkgs.syncthing;
+      })
+      # What the user has set wins
+      && has (textOf {
+        package = pkgs.htop;
+        desktopName = "Mine";
+      }) "Name=Mine"
+      # The same name in another flake, or another program, is another app
+      && !has (textOf {
+        pname = "htop";
+        exe = "htop";
+        flakeRef = "github:someone/else";
+      }) "GenericName=Process Viewer"
+      && !has (textOf {
+        package = pkgs.htop;
+        exe = "other";
+      }) "GenericName=Process Viewer"
+      # The entry in nixpkgs is newer than the list
+      && has (textOf {
+        package = fancyPackage // {
+          pname = "htop";
+        };
+      }) "Name=Fancy!"
+    );
+
+  # The program of an entry decides what a launcher takes from it
+  output-desktop-known-program =
+    let
+      # Packages that are only a name and a program
+      app =
+        pname: mainProgram:
+        mkDeferredApp {
+          package = pkgs.hello // {
+            inherit pname;
+            meta = pkgs.hello.meta // {
+              inherit mainProgram;
+            };
+          };
+        };
+      has = launcher: line: lib.hasInfix "\n${line}\n" launcher.desktopItem.text;
+      hasKey = launcher: key: lib.hasInfix "\n${key}=" launcher.desktopItem.text;
+      gimp = app "gimp" "gimp";
+      djview = app "djview" "djview";
+      handbrake = app "handbrake" "HandBrakeCLI";
+      testdisk = app "testdisk" "testdisk";
+      rage = app "rage" "rage";
+      libreoffice = app "libreoffice" "libreoffice";
+    in
+    mkCheck "output-desktop-known-program" (
+      # The entry starts gimp-3.2
+      has gimp "Name=GNU Image Manipulation Program"
+      && lib.hasInfix "image/png" gimp.filesItem.text
+      # djview4 %f: a file name, not a URL
+      && lib.hasInfix "/deferred-djview %f\n" djview.filesItem.text
+      # The entry starts ghb. HandBrakeCLI cannot open a video in a window.
+      && has handbrake "Name=HandBrake"
+      && hasKey handbrake "Categories"
+      && !(handbrake ? filesItem)
+      # The only entry is for QPhotoRec
+      && has testdisk "Name=Testdisk"
+      # In nixpkgs, enlightenment.rage is a video player and rage encrypts files
+      && !(rage ? filesItem)
+      && !has rage "Comment=Video player"
+      # From the entry of Calc. The launcher starts the program for all of them.
+      && lib.hasInfix "application/vnd.oasis.opendocument.spreadsheet" libreoffice.filesItem.text
+      && lib.hasInfix "/deferred-libreoffice %U\n" libreoffice.filesItem.text
+    );
+
   output-desktop-id-invalid = testShouldFail "output-desktop-id-invalid" (mkDeferredApp {
     pname = "hello";
     desktopId = "../evil";

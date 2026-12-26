@@ -1,0 +1,18 @@
+id           = "deferred-apps/search"
+name         = "Get Apps"
+version      = "0.1.0"
+plugin_api   = 24
+author       = "deferred-apps"
+license      = "GPL-3.0-or-later"
+description  = "Find an app from nixpkgs, download it and start it."
+tags         = ["launcher", "utility"]
+dependencies = ["deferred-apps"]
+icon         = "package"
+
+[[launcher_provider]]
+id                       = "apps"
+entry                    = "provider.luau"
+prefix                   = "get"
+glyph                    = "package"
+debounce_ms              = 120
+include_in_global_search = false

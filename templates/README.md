@@ -31,7 +31,7 @@ This adds `deferred-apps.nix`. Then change your `flake.nix` in three places:
 ```nix
 # 1. In `inputs`:
 deferred-apps = {
-  url = "github:WitteShadovv/deferred-apps/v0.6.2";
+  url = "github:WitteShadovv/deferred-apps/v0.7.0";
   inputs.nixpkgs.follows = "nixpkgs";
 };
 

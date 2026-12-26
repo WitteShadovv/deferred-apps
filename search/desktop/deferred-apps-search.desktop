@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Get Apps
+Comment=Find an app, download it and start it
+Exec=@command@ open
+Icon=@icon@
+Categories=System;PackageManager;
+Keywords=nix;nixpkgs;install;download;software;store;
+StartupNotify=true

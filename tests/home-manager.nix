@@ -10,14 +10,12 @@
 }:
 
 let
-  inherit (helpers) evalHomeModule forceEvalHomePackages mkCheck;
-
-  # The Home Manager that nixpkgs packages. A flake input would end up in the
-  # lock files of all users; this follows the nixpkgs lock instead.
-  homeManagerSource = builtins.fetchTarball {
-    url = "https://github.com/nix-community/home-manager/archive/${pkgs.home-manager.src.rev}.tar.gz";
-    sha256 = pkgs.home-manager.src.outputHash;
-  };
+  inherit (helpers)
+    evalHomeModule
+    forceEvalHomePackages
+    homeManagerSource
+    mkCheck
+    ;
 in
 {
   # ===========================================================================

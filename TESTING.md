@@ -51,6 +51,7 @@ These are in `tests/`:
 | `system-fetch.nix` | the fetch service and the warning for confined SELinux logins |
 | `deferred-paths.nix` | folders that download themselves |
 | `keep-compressed.nix` | compressed copies |
+| `search.nix` | the app search with its own tests in `search/tests/`, and its option. Its window opens on a virtual display |
 | `templates.nix` | templates and examples |
 | `flatnix-recipe.nix` | flatnix integration, with a stub of flatnix |
 
@@ -80,6 +81,9 @@ nix build .#vmTests.first-launch -L
 | `keep-compressed` | [compressed copies](docs/options.md#compressed-copies): offline launch, garbage collection, unsigned and damaged archives, access rights, a cache with a password |
 | `gnome` | a real app on a real GNOME desktop: popup, progress, second click, Stop button, window, start without the cache |
 | `plasma` | the same on a real KDE Plasma desktop, also a failed download and a popup that the user closes |
+| `search-gnome` | the [app search](search/README.md) in the overview of GNOME: results, the window with the question, a closed window during a download, a start without one, the list behind the icon |
+| `search-plasma` | the same in KRunner, with the results below installed apps |
+| `open-file-gnome`, `open-file-plasma` | [a file that no app opens](search/README.md#files-that-no-app-opens): the list, the download, the app with the file, and a file that an installed app keeps |
 
 ## Test helpers
 

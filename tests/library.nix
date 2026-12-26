@@ -73,6 +73,10 @@ in
       # Its pname is only kate
       expect ${launcher { package = pkgs.kdePackages.kate; }}/kate.desktop org.kde.kate
       expect ${launcher { pname = "kdePackages.kate"; }}/kdePackages.kate.desktop org.kde.kate
+      # `ark` and `solanum` are other packages, and the pname of these
+      expect ${launcher { package = pkgs.kdePackages.ark; }}/ark.desktop org.kde.ark
+      expect ${launcher { pname = "kdePackages.ark"; }}/kdePackages.ark.desktop org.kde.ark
+      expect ${launcher { package = pkgs.gnome-solanum; }}/solanum.desktop org.gnome.Solanum
       # The usual program, but written down
       expect ${
         launcher {
@@ -156,12 +160,81 @@ in
         found = script.app_ids(listing)
         assert found == expected, found
         assert list(found) == sorted(found)
+        # `edit` is another app in nixpkgs
+        found = script.app_ids(listing, {"edit", "calc"})
+        assert "edit" not in found and "calc" in found, found
+        assert found["kdePackages.edit"] == "org.kde.edit", found
 
         ids = json.load(open(sys.argv[2]))
         assert len(ids) >= script.MINIMUM
         bad = {n: i for n, i in ids.items() if not script.APP_ID.fullmatch(i)}
         assert not bad, bad
         EOF
+        touch "$out"
+      '';
+
+  # Test: the script that writes lib/shared-names.json
+  lib-shared-names-script =
+    pkgs.runCommand "check-lib-shared-names-script" { nativeBuildInputs = [ pkgs.python3 ]; }
+      ''
+        python3 -B - ${../scripts/update-shared-names.py} ${../lib/shared-names.json} <<'EOF'
+        import importlib.util
+        import json
+        import sys
+
+        spec = importlib.util.spec_from_file_location("script", sys.argv[1])
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+
+        def package(pname, homepage="", description=""):
+            return {"pname": pname, "homepage": homepage, "description": description}
+
+        packages = {
+            # Two apps with one pname, the list has the first
+            "mesh": package("mesh", "https://mesh.example", "3D"),
+            "mesh-circuits": package("mesh", "https://circuits.example", "Circuits"),
+            # Only under its attribute
+            "set.archiver": package("archiver", "https://archiver.example"),
+            # Two versions of one app
+            "editor": package("editor", "https://editor.example"),
+            "editor-beta": package("editor", "https://editor.example"),
+            # Two programs of one app, with an entry each
+            "viewer": package("viewer", "https://viewer.example"),
+            "viewer-qt": package("viewer", "https://viewer.example"),
+            # The list has an app of KDE only by its last name
+            "kdePackages.otp": package("otp", "https://otp.example"),
+            "ic-otp": package("otp", "https://ic.example"),
+            # Not in the lists
+            "tool": package("tool"),
+            "tool-2": package("tool"),
+        }
+        lists = [{"mesh": 1, "editor": 1, "otp": 1}, {"set.archiver": 1, "viewer": 1, "viewer-qt": 2}]
+        found = script.shared_names(packages, lists)
+        assert found == {
+            "archiver": ["set.archiver"],
+            "mesh": ["mesh"],
+            "otp": ["kdePackages.otp"],
+            "viewer": ["viewer", "viewer-qt"],
+        }, found
+
+        names = json.load(open(sys.argv[2]))
+        assert names["netgen"] == ["netgen"] and names["ark"] == ["kdePackages.ark"]
+        EOF
+        touch "$out"
+      '';
+
+  # Test: the script that writes lib/desktop-entries.json
+  lib-desktop-entries-script =
+    pkgs.runCommand "check-lib-desktop-entries-script"
+      {
+        nativeBuildInputs = [
+          pkgs.python3
+          pkgs.desktop-file-utils
+        ];
+      }
+      ''
+        python3 -B ${./desktop-entries-test.py} ${../scripts/update-desktop-entries.py} \
+          ${../lib/desktop-entries.json}
         touch "$out"
       '';
 
@@ -223,12 +296,12 @@ in
   # DESKTOP NAME PARAMETER
   # ===========================================================================
 
-  # Test: Auto-generated desktop name (obs-studio -> "Obs Studio")
+  # Test: Auto-generated desktop name (git-crypt -> "Git Crypt")
   lib-desktopName-auto =
-    mkBuildCheck "lib-desktopName-auto" (deferredAppsLib.mkDeferredApp { pname = "obs-studio"; })
+    mkBuildCheck "lib-desktopName-auto" (deferredAppsLib.mkDeferredApp { pname = "git-crypt"; })
       ''
-        grep -q 'Name=Obs Studio' "$drvPath/share/applications/obs-studio.desktop" || \
-          { echo "FAIL: desktop name should be 'Obs Studio'"; exit 1; }
+        grep -q 'Name=Git Crypt' "$drvPath/share/applications/git-crypt.desktop" || \
+          { echo "FAIL: desktop name should be 'Git Crypt'"; exit 1; }
       '';
 
   # Test: Custom desktop name

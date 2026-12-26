@@ -1,0 +1,152 @@
+{
+  "PortfolioPerformance": [
+    "portfolio"
+  ],
+  "ark": [
+    "kdePackages.ark"
+  ],
+  "cameractrls": [
+    "cameractrls",
+    "cameractrls-gtk3",
+    "cameractrls-gtk4"
+  ],
+  "deluge-gtk": [
+    "deluge"
+  ],
+  "dosage": [
+    "dosage-tracker"
+  ],
+  "evolution-data-server": [
+    "evolution-data-server-gtk4"
+  ],
+  "evolution-with-plugins": [
+    "evolutionWithPlugins"
+  ],
+  "firefox": [
+    "firefox",
+    "firefox-esr"
+  ],
+  "flare": [
+    "flare-signal"
+  ],
+  "fltk": [
+    "fltk",
+    "fltk-minimal",
+    "fltk_1_4",
+    "fltk_1_4-minimal"
+  ],
+  "gimagereader": [
+    "gimagereader",
+    "gimagereader-qt"
+  ],
+  "godot-mono-wrapper": [
+    "godot-mono"
+  ],
+  "golden-cheetah": [
+    "golden-cheetah",
+    "golden-cheetah-bin"
+  ],
+  "helm": [
+    "helm"
+  ],
+  "ibus": [
+    "ibus",
+    "ibusMinimal"
+  ],
+  "junction": [
+    "junction"
+  ],
+  "kcc": [
+    "kcc"
+  ],
+  "kermit": [
+    "kermit-terminal"
+  ],
+  "keysmith": [
+    "kdePackages.keysmith"
+  ],
+  "kid3": [
+    "kid3",
+    "kid3-qt"
+  ],
+  "lagrange": [
+    "lagrange",
+    "lagrange-tui"
+  ],
+  "losslesscut": [
+    "losslesscut",
+    "losslesscut-bin"
+  ],
+  "mir": [
+    "mir",
+    "mir_2_15"
+  ],
+  "mlterm": [
+    "mlterm",
+    "mlterm-wayland"
+  ],
+  "netgen": [
+    "netgen"
+  ],
+  "pluto": [
+    "python313Packages.pluto",
+    "python314Packages.pluto"
+  ],
+  "portfolio": [
+    "portfolio-filemanager"
+  ],
+  "rage": [
+    "enlightenment.rage"
+  ],
+  "rare": [
+    "rare"
+  ],
+  "simulide": [
+    "simulide",
+    "simulide_1_0_0",
+    "simulide_1_2_0"
+  ],
+  "snappy": [
+    "python313Packages.snappy",
+    "python314Packages.snappy",
+    "snappy-topology"
+  ],
+  "solanum": [
+    "gnome-solanum"
+  ],
+  "spacebar": [
+    "kdePackages.spacebar"
+  ],
+  "taxi": [
+    "taxi"
+  ],
+  "tecla": [
+    "gnome-tecla"
+  ],
+  "trackma": [
+    "trackma-curses",
+    "trackma-gtk",
+    "trackma-qt"
+  ],
+  "transmission": [
+    "transmission_4-gtk",
+    "transmission_4-qt"
+  ],
+  "twine": [
+    "twinejs"
+  ],
+  "vdrift": [
+    "vdrift-bin"
+  ],
+  "vte": [
+    "vte",
+    "vte-gtk4"
+  ],
+  "weechat-bin-env": [
+    "weechat"
+  ],
+  "zathura-with-plugins": [
+    "zathura",
+    "zathura_poppler"
+  ]
+}

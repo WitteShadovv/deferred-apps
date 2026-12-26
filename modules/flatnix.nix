@@ -16,6 +16,9 @@
 # would run the app with no sandbox, so both hang on the same list
 # (`managedNames`), and an assertion compares the result.
 #
+# With programs.deferredApps.search.enable, the apps from the search start through
+# `flatnix run`, see ../search/sandbox.py. This file turns that command on.
+#
 # ./shared.nix imports this file and passes every launcher through the internal
 # `finishLauncher` function. Nothing here needs flatnix as a flake input.
 { target }:
@@ -26,7 +29,7 @@
   lib,
   pkgs,
   ...
-}:
+}@args:
 
 let
   cfg = config.programs.deferredApps;
@@ -34,6 +37,33 @@ let
   hasFlatnix = options ? security && options.security ? flatnix;
   flatnixOn = hasFlatnix && config.security.flatnix.enable;
   recipeMode = cfg.flatnix.enable;
+  # Older versions of flatnix have no `flatnix run`
+  hasRun = hasFlatnix && options.security.flatnix ? imperativeRun;
+
+  # nixos-selinux: a confined login may not write to /var/lib, so the directory of
+  # the search gets a type of its own. Only NixOS has these options.
+  hasSelinuxPolicy =
+    options ? security.selinux.policy.extraRules && options ? security.selinux.policy.extraFileContexts;
+  selinuxPolicy = {
+    extraRules = ''
+
+      # deferred-apps: what the app search remembers. Nix keeps databases there,
+      # which it maps into memory.
+      type deferred_apps_search_var_lib_t;
+      files_type(deferred_apps_search_var_lib_t)
+      gen_require(`
+      	type user_t, staff_t;
+      ')
+      files_search_var_lib({ user_t staff_t })
+      manage_dirs_pattern({ user_t staff_t }, deferred_apps_search_var_lib_t, deferred_apps_search_var_lib_t)
+      manage_files_pattern({ user_t staff_t }, deferred_apps_search_var_lib_t, deferred_apps_search_var_lib_t)
+      manage_lnk_files_pattern({ user_t staff_t }, deferred_apps_search_var_lib_t, deferred_apps_search_var_lib_t)
+      allow { user_t staff_t } deferred_apps_search_var_lib_t:file map;
+    '';
+    extraFileContexts = ''
+      /var/lib/deferred-apps-search(/.*)?	gen_context(system_u:object_r:deferred_apps_search_var_lib_t,s0)
+    '';
+  };
 
   inherit (import ../package.nix { inherit pkgs lib; })
     getPnameFromPackage
@@ -71,6 +101,59 @@ let
   # What ends up installed, after flatnix has replaced packages by wrappers.
   # Only for warnings and assertions.
   installed = import ../lib/installed-packages.nix { inherit lib target config; };
+
+  # ===========================================================================
+  # The app search
+  # ===========================================================================
+  # On NixOS flatnix's command is at a place that only root changes. Home Manager alone
+  # puts it into the profile of the user, which an app with access to the home directory
+  # could replace. So the search gets the store path of a command with the same settings.
+  # flatnix's own one cannot be used: it refers to all packages, also to the search.
+  systemFlatnix = (args.osConfig or null).security.flatnix or null;
+  insideNixOS = systemFlatnix != null;
+  runFile = config.xdg.dataFile."flatnix/wrap.nix".source or null;
+  ownCommand =
+    pkgs.runCommand "deferred-apps-flatnix"
+      {
+        nativeBuildInputs = [ pkgs.makeBinaryWrapper ];
+        # What modules/app-index.nix of flatnix writes. Without imperativeRun, the
+        # command says that `flatnix run` is off.
+        settings = pkgs.writeText "flatnix-command.json" (
+          builtins.toJSON (
+            {
+              schemaVersion = 1;
+              indexes = [ "/etc/flatnix/apps.json" ];
+              reportDirs = [ "/etc/flatnix" ];
+              inherit (builtins) storeDir;
+            }
+            // lib.optionalAttrs (runFile != null) { imperativeRun = "${runFile}"; }
+          )
+        );
+        meta.mainProgram = "flatnix";
+      }
+      ''
+        makeBinaryWrapper ${config.security.flatnix.package}/bin/flatnix "$out/bin/flatnix" \
+          --add-flags "--flatnix-config=$settings --"
+      '';
+  command =
+    if target == "nixos" || !flatnixOn then
+      null
+    else if insideNixOS then
+      "/run/current-system/sw/bin/flatnix"
+    else
+      lib.getExe ownCommand;
+  # With flatnix the search ignores ~/.config/nix/registry.json, so the entries of Home
+  # Manager reach it as a store path
+  registry =
+    if command == null || !(options ? nix.registry) || config.nix.registry == { } then
+      null
+    else
+      pkgs.writeText "registry.json" (
+        builtins.toJSON {
+          version = 2;
+          flakes = lib.mapAttrsToList (_: entry: { inherit (entry) from to exact; }) config.nix.registry;
+        }
+      );
 
   # ===========================================================================
   # Recipe mode off: say what will go wrong
@@ -261,6 +344,22 @@ in
       '';
     };
 
+    command = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      internal = true;
+      readOnly = true;
+      default = command;
+      description = "The flatnix command for the app search, null to find it on NixOS.";
+    };
+
+    registry = lib.mkOption {
+      type = lib.types.nullOr lib.types.package;
+      internal = true;
+      readOnly = true;
+      default = registry;
+      description = "The flake registry of Home Manager for the app search, null without one.";
+    };
+
     launchers = lib.mkOption {
       type = lib.types.listOf lib.types.raw;
       internal = true;
@@ -284,9 +383,40 @@ in
   # finishLauncher
   config = lib.optionalAttrs hasFlatnix (
     lib.mkIf cfg.enable {
-      security.flatnix.exclude = lib.mkIf recipeMode managedNames;
+      security = {
+        flatnix = {
+          exclude = lib.mkMerge [
+            (lib.mkIf recipeMode managedNames)
+            # It has to run Nix. The package says so itself, but then flatnix warns.
+            (lib.mkIf cfg.search.enable [ "deferred-apps-search" ])
+          ];
+        }
+        // lib.optionalAttrs hasRun {
+          # A default, so that the user can still say no
+          imperativeRun.enable = lib.mkIf cfg.search.enable (lib.mkDefault true);
+        };
+      }
+      // lib.optionalAttrs hasSelinuxPolicy {
+        selinux.policy = lib.mkIf (
+          config.security.selinux.enable && flatnixOn && cfg.search.enable
+        ) selinuxPolicy;
+      };
 
-      warnings = lib.optional (flatnixOn && !recipeMode && broken ++ unsandboxed != [ ]) guardWarning;
+      # Where the search remembers the wrappers. Every user gets an own directory in it,
+      # which no app sees.
+      ${if target == "nixos" then "systemd" else null}.tmpfiles.rules = lib.mkIf (
+        flatnixOn && cfg.search.enable
+      ) [ "d /var/lib/deferred-apps-search 1777 root root -" ];
+
+      warnings =
+        lib.optional (flatnixOn && !recipeMode && broken ++ unsandboxed != [ ]) guardWarning
+        ++ lib.optional (flatnixOn && !hasRun && cfg.search.enable) ''
+          programs.deferredApps.search.enable: this flatnix has no command `flatnix run`,
+          so the search finds apps but does not start them. Update flatnix.''
+        ++ lib.optional (flatnixOn && insideNixOS && !systemFlatnix.enable && cfg.search.enable) ''
+          programs.deferredApps.search.enable: the command `flatnix run` comes from NixOS, so
+          the search finds apps but does not start them. Set security.flatnix.enable and
+          security.flatnix.imperativeRun.enable in the NixOS configuration, too.'';
 
       assertions = lib.optionals recipeMode [
         {

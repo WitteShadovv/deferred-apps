@@ -43,7 +43,7 @@ Add the input and the module to your flake:
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     deferred-apps = {
-      url = "github:WitteShadovv/deferred-apps/v0.6.2";
+      url = "github:WitteShadovv/deferred-apps/v0.7.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -92,8 +92,8 @@ Use `deferred-apps.homeManagerModules.default`. The options are the same. See [H
 
 let
   deferred-apps = import (fetchTarball {
-    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.6.2/deferred-apps-v0.6.2.tar.gz";
-    sha256 = "1gsc9hsrnfp8cszwn4jrc4y3mkvcr2gvj7qmvinygyq83g22g8h1";
+    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.7.0/deferred-apps-v0.7.0.tar.gz";
+    sha256 = "0cbp8qqxjvd59gwm0di2bnia840w0spmvv1ay7kr9byq6z4fi5jz";
   });
 in {
   imports = [ deferred-apps.nixosModules.default ];
@@ -117,8 +117,8 @@ in {
 
 let
   deferred-apps = import (fetchTarball {
-    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.6.2/deferred-apps-v0.6.2.tar.gz";
-    sha256 = "1gsc9hsrnfp8cszwn4jrc4y3mkvcr2gvj7qmvinygyq83g22g8h1";
+    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.7.0/deferred-apps-v0.7.0.tar.gz";
+    sha256 = "0cbp8qqxjvd59gwm0di2bnia840w0spmvv1ay7kr9byq6z4fi5jz";
   });
 in {
   imports = [ deferred-apps.homeManagerModules.default ];
@@ -163,6 +163,16 @@ programs.deferredApps.gcRoot = true;      # keep all of them
 # or
 programs.deferredApps.keepFor = "60d";    # keep the ones you opened in the last 60 days
 ```
+
+### Search for new apps
+
+```nix
+programs.deferredApps.search.enable = true;
+```
+
+Log out and in after the rebuild. Then type what you need into the search of GNOME, KRunner or Noctalia, for example `video editor`. Pick an app, and it downloads and starts without a rebuild. On other desktops open "Get Apps" from the menu. The list has about 270 apps.
+
+It can also suggest apps for files that no app on your computer opens. See [App search](search/README.md).
 
 ### The `deferred-apps` command
 

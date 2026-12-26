@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Service
+Name=Get Apps
+Comment=Find an app, download it and start it
+Icon=@icon@
+X-KDE-PluginInfo-Name=deferred-apps-search
+X-KDE-PluginInfo-Version=1.0
+X-KDE-PluginInfo-License=GPL-3.0-or-later
+X-KDE-PluginInfo-EnabledByDefault=true
+X-Plasma-API=DBus
+X-Plasma-DBusRunner-Service=@name@
+X-Plasma-DBusRunner-Path=@path@
+X-Plasma-Request-Actions-Once=true
+X-Plasma-Runner-Min-Letter-Count=2

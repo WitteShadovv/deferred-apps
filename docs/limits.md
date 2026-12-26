@@ -24,7 +24,7 @@ Special cases, and what to do when a launch fails. Deferred Apps runs on Linux o
 ## Desktop integration
 
 - Each package gets one command. If the program's name was guessed wrong, you only see it at the first launch. See [Terminal commands](options.md#terminal-commands).
-- File types are only known for packages that define their desktop entry in nixpkgs. For others such as Blender, OBS Studio and GIMP you can [list them](options.md#desktop-entries).
+- File types are known for more than 600 apps in nixpkgs, and for packages that define them there. For other apps you can [list them](options.md#desktop-entries).
 - Man pages, shell completions, translations, D-Bus services, udev rules and systemd units of the package are not installed.
 - On Wayland, the window can have a generic icon or show up as a second dock item. Set [`desktopId`](options.md#desktop-entries) to the name the app uses. For OBS Studio that is `com.obsproject.Studio`.
 - An app without a known category is listed under `Utility`. Set `extraApps.<name>.categories` to change it.

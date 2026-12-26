@@ -24,6 +24,7 @@
 #   cli-rescue   - "deferred-apps rescue", on made-up configurations and real NixOS ones
 #   deferred-paths - Folders that download themselves
 #   keep-compressed - Compressed copies of apps
+#   search       - The app search and its option
 #   keep-recipes - Where the modules keep the .drv files of keepDrv
 #   templates    - Files in ./templates and ./examples
 #
@@ -107,6 +108,8 @@ let
       ;
   };
   deferredPathsTests = import ./deferred-paths.nix { inherit pkgs lib helpers; };
+  searchTests = import ./search.nix { inherit pkgs lib helpers; };
+  openWithTests = import ./open-with.nix { inherit pkgs lib helpers; };
   templateTests = import ./templates.nix {
     inherit
       pkgs
@@ -169,5 +172,7 @@ in
 // systemFetchTests
 // deferredPathsTests
 // keepCompressedTests
+// searchTests
+// openWithTests
 // keepRecipesTests
 // templateTests

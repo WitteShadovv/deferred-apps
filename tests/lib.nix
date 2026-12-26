@@ -58,6 +58,13 @@ let
   # Home Manager Module Testing
   # ===========================================================================
 
+  # The Home Manager that nixpkgs packages. A flake input would end up in the
+  # lock files of all users; this follows the nixpkgs lock instead.
+  homeManagerSource = builtins.fetchTarball {
+    url = "https://github.com/nix-community/home-manager/archive/${pkgs.home-manager.src.rev}.tar.gz";
+    sha256 = pkgs.home-manager.src.outputHash;
+  };
+
   # Minimal Home Manager config boilerplate for module tests
   minimalHomeConfig = {
     home = {
@@ -71,8 +78,10 @@ let
   # Note: This creates a standalone evaluation without the full home-manager
   # infrastructure. It's sufficient for testing option evaluation and package
   # generation, but not for testing actual home activation.
-  evalHomeModule =
-    config:
+  evalHomeModule = evalHomeModuleWith { };
+  # specialArgs: for example the `osConfig` that Home Manager gives inside NixOS
+  evalHomeModuleWith =
+    specialArgs: config:
     lib.evalModules {
       modules = [
         self.homeManagerModules.default
@@ -100,7 +109,10 @@ let
           }
         )
       ];
-      specialArgs = { inherit pkgs lib; };
+      specialArgs = {
+        inherit pkgs lib;
+      }
+      // specialArgs;
     };
 
   # Helper to force evaluation of home.packages (catches eval-time errors)
@@ -271,8 +283,10 @@ in
     evalModule
     forceEvalPackages
     # Home Manager helpers
+    homeManagerSource
     minimalHomeConfig
     evalHomeModule
+    evalHomeModuleWith
     forceEvalHomePackages
     # Generic helpers
     mkCheck

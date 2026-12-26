@@ -1,6 +1,6 @@
-# The system fetch service for confined logins, SELinux in enforcing mode:
-# bob is user_u, carol is staff_u (nixos-selinux's tests/lab-vm.nix). Neither may
-# connect to the Nix daemon.
+# The system fetch service for confined logins and the directory of the app search,
+# SELinux in enforcing mode: bob is user_u, carol is staff_u (nixos-selinux's
+# tests/lab-vm.nix). Neither may connect to the Nix daemon.
 {
   pkgs,
   lab,
@@ -56,6 +56,38 @@ let
   };
 
   plain = builtins.unsafeDiscardStringContext;
+
+  # What the search does in its directory, with its own code. Nix keeps SQLite
+  # databases there, with a journal or a write-ahead log.
+  useSearchDirectory = pkgs.writeText "use-search-directory.py" ''
+    import os
+    import sqlite3
+    import sys
+
+    sys.path.insert(0, "${deferred-apps}/search")
+    import run
+    import sandbox
+
+    directory = sandbox.directory()
+    assert directory == f"/var/lib/deferred-apps-search/{os.getuid()}", directory
+    # Twice, since the second time replaces the file
+    for number in range(2):
+        run.write_json(os.path.join(directory, "accepted", "app.json"), {"number": number})
+    assert run.read_json(os.path.join(directory, "accepted", "app.json")) == {"number": 1}
+
+    cache = os.path.join(sandbox.environment()["HOME"], ".cache", "nix")
+    os.makedirs(cache, exist_ok=True)
+    for mode in ["truncate", "delete", "wal"]:
+        database = sqlite3.connect(os.path.join(cache, f"{mode}.sqlite"))
+        assert database.execute(f"pragma journal_mode={mode}").fetchone() == (mode,)
+        database.execute("create table cache (key text)")
+        database.execute("insert into cache values ('key')")
+        database.commit()
+        database.close()
+    os.symlink("wal.sqlite", os.path.join(cache, "link"))
+    os.remove(os.path.join(cache, "link"))
+    print(directory)
+  '';
 in
 pkgs.testers.runNixOSTest {
   name = "deferred-apps-selinux";
@@ -69,10 +101,18 @@ pkgs.testers.runNixOSTest {
       "${deferred-apps}/modules/nixos.nix"
       "${deferred-apps}/modules/system-fetch.nix"
       "${deferred-apps}/modules/confined-logins.nix"
+      # The search has this directory only with flatnix
+      ((import "${deferred-apps}/tests/flatnix-stub.nix" { inherit pkgs lib; }).bootableModule "nixos")
     ];
 
-    security.selinux.mode = "enforcing";
-    security.polkit.enable = true;
+    # The machine has a disk of its own, without what only the test script names
+    system.extraDependencies = [ useSearchDirectory ];
+
+    security = {
+      selinux.mode = "enforcing";
+      polkit.enable = true;
+      flatnix.enable = true;
+    };
 
     nix.settings = {
       substituters = lib.mkForce [ "file:///var/cache/demo?trusted=1" ];
@@ -89,6 +129,7 @@ pkgs.testers.runNixOSTest {
         unfree
       ];
       systemFetch.enable = true;
+      search.enable = true;
     };
   };
 
@@ -166,6 +207,25 @@ pkgs.testers.runNixOSTest {
           assert status != 0 and "not on the administrator's list" in out, out
           machine.fail(f"test -e {UNLISTED}")
 
+      with subtest("A directory of the app search from before this policy gets its label"):
+          machine.succeed(
+              "chcon -t var_lib_t /var/lib/deferred-apps-search",
+              "systemd-tmpfiles --create --prefix=/var/lib/deferred-apps-search",
+          )
+          label = machine.succeed("stat -c %C /var/lib/deferred-apps-search")
+          assert ":deferred_apps_search_var_lib_t:" in label, label
+
+      with subtest("The app search can write to its directory, and only there"):
+          for user in ["bob", "carol"]:
+              directory = machine.succeed(
+                  as_user(user, "${pkgs.python3}/bin/python3 ${useSearchDirectory}")
+              ).strip()
+              labels = machine.succeed(f"find {directory} -exec stat -c %C {{}} + | sort -u")
+              assert labels.count("\n") == 1, labels
+              assert ":deferred_apps_search_var_lib_t:" in labels, labels
+              for private in ["/var/lib/deferred-apps-fetch", "/var/lib"]:
+                  machine.fail(as_user(user, f"touch {private}/{user}"))
+
       with subtest("The service runs in its own domain, without a denial"):
           machine.succeed(f"(sleep 8 | {SOCAT} -t 0 - UNIX-CONNECT:{SOCKET}) >/dev/null 2>&1 &")
           pid = machine.wait_until_succeeds("pgrep -u deferred-apps-fetch -o -f system-fetch").strip()
@@ -175,7 +235,7 @@ pkgs.testers.runNixOSTest {
           assert ":deferred_apps_fetch_var_run_t:" in label, label
           denials = machine.succeed(
               "sync; sleep 1; ausearch -i -m AVC,USER_AVC,SELINUX_ERR -ts $(cat /run/mark) 2>/dev/null"
-              " | grep denied | grep -E 'deferred|socat|nix-store|vm-demo|vm-staff|fetch' || true"
+              " | grep denied | grep -E 'deferred|socat|nix-store|vm-demo|vm-staff|fetch|python' || true"
           )
           assert denials.strip() == "", denials
 

@@ -38,13 +38,13 @@ in
           { echo "FAIL: 'imagemagick' should become 'Imagemagick'"; exit 1; }
       '';
 
-  # Test: capitalize with hyphenated string "obs-studio" -> "Obs Studio"
+  # Test: capitalize with hyphenated string "git-crypt" -> "Git Crypt"
   internal-capitalize-hyphenated =
     mkBuildCheck "internal-capitalize-hyphenated"
-      (deferredAppsLib.mkDeferredApp { pname = "obs-studio"; })
+      (deferredAppsLib.mkDeferredApp { pname = "git-crypt"; })
       ''
-        grep -q 'Name=Obs Studio' "$drvPath/share/applications/obs-studio.desktop" || \
-          { echo "FAIL: 'obs-studio' should become 'Obs Studio'"; exit 1; }
+        grep -q 'Name=Git Crypt' "$drvPath/share/applications/git-crypt.desktop" || \
+          { echo "FAIL: 'git-crypt' should become 'Git Crypt'"; exit 1; }
       '';
 
   # Test: Single character package name (edge case for capitalize)

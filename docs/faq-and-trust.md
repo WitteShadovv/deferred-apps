@@ -69,7 +69,7 @@ To look at a script before you change your configuration, build one for the pack
 ```bash
 nix build --impure -o hello-wrapper --expr '
   let
-    f = builtins.getFlake "github:WitteShadovv/deferred-apps/v0.6.2";
+    f = builtins.getFlake "github:WitteShadovv/deferred-apps/v0.7.0";
     s = builtins.currentSystem;
   in f.lib.${s}.mkDeferredApp {
     package = f.inputs.nixpkgs.legacyPackages.${s}.hello;
@@ -155,6 +155,7 @@ To remove everything:
    | Option | Directory |
    |---|---|
    | `systemFetch` | `/var/lib/deferred-apps-fetch` |
+   | `search` with flatnix | `/var/lib/deferred-apps-search` |
    | `keepCompressed` | `/var/lib/deferred-apps-compressed` |
    | `paths` | `/var/lib/deferred-apps-paths` and the empty directories in `/deferred` |
 

@@ -464,6 +464,8 @@ let
     }
     # A launch that waits for the download
     start_waiting() {
+      # The message of an earlier one may still be there
+      : > stderr-waiting
       # Without a lock of the test itself
       "$@" > stdout-waiting 2> stderr-waiting < /dev/null 8>&- &
       waiting=$!

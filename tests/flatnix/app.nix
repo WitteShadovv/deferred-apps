@@ -45,6 +45,7 @@ runCommand "${pname}-1.0"
           echo "SANDBOX no"
         fi
         if [ -e "$HOME/secret.txt" ]; then echo "SECRET visible"; else echo "SECRET hidden"; fi
+        if [ -e /nix/var/nix ] || [ -e /var/lib/deferred-apps-search ] || [ -e /run/user/*/deferred-apps-search ]; then echo "STATE visible"; else echo "STATE hidden"; fi
         answers="$HOME/.local/state/deferred-apps/sandbox"
         if [ -e "$answers" ]; then echo "ANSWERS visible"; else echo "ANSWERS hidden"; fi
         ${coreutils}/bin/mkdir -p "$answers" && echo off > "$answers/${pname}"
