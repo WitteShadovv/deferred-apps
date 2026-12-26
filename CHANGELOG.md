@@ -3,6 +3,14 @@
 What changed for users, newest release first. Changes since the last release
 are in [changelog.d](changelog.d/).
 
+## v0.6.2 - 2026-12-26
+
+### Fixed
+
+- A system with [nixos-selinux](https://github.com/WitteShadovv/nixos-selinux) now builds if an
+  unfree app is in `packages` or `paths`. It stopped with "path ... is not valid".
+- `nixos-rebuild build-vm` works with unfree apps, too.
+
 ## v0.6.1 - 2026-12-26
 
 ### Fixed

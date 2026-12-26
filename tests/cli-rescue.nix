@@ -19,8 +19,14 @@ let
   source = toString ../.;
 
   app = pkgs.runCommand "acme-app-1.0" { meta.mainProgram = "acme"; } "exit 1";
+  unfree = app // {
+    meta = app.meta // {
+      license = lib.licenses.unfree;
+    };
+  };
   drvPath = builtins.unsafeDiscardStringContext app.drvPath;
-  hash = package: builtins.unsafeDiscardStringContext package.drvPath;
+  plain = builtins.unsafeDiscardStringContext;
+  hash = package: plain package.drvPath;
 
   plainNixos =
     config:
@@ -49,6 +55,8 @@ let
       packages,
       place,
       launcher ? null,
+      # The .drv files that the new configuration has to keep
+      recipes ? null,
     }:
     let
       before = rescue { inherit kind; } machine;
@@ -73,6 +81,12 @@ let
       && lib.subtractLists new old == [ drvPath ]
       && lib.length launchers == 1
       && (launcher == null || map hash launchers == [ (hash launcher) ])
+      && (
+        recipes == null
+        ||
+          !(lib.elem drvPath (map plain (recipes machine.config)))
+          && lib.elem drvPath (map plain (recipes after.machine.config))
+      )
       && lib.hasSuffix ".drv" after.build
       && before.build != after.build
     );
@@ -198,6 +212,37 @@ in
     };
     packages = config: config.environment.systemPackages;
     place = "the system";
+  };
+
+  rescue-nixos-recipe = mkRescueCheck "rescue-nixos-recipe" {
+    machine = evalModule {
+      environment.systemPackages = [ app ];
+      programs.deferredApps = {
+        enable = true;
+        keepDrv = true;
+        packages = [ pkgs.hello ];
+      };
+    };
+    packages = config: config.environment.systemPackages;
+    place = "the system";
+    recipes = config: config.system.extraDependencies;
+  };
+
+  # The launcher of the command itself leaves the recipe to the system
+  rescue-nixos-unfree = mkRescueCheck "rescue-nixos-unfree" {
+    machine = plainNixos { environment.systemPackages = [ unfree ]; };
+    packages = config: config.environment.systemPackages;
+    place = "the system";
+    recipes = config: config.system.extraDependencies;
+    launcher =
+      (import ../package.nix {
+        inherit pkgs lib;
+        resolveIcons = false;
+      }).mkDeferredApp
+        {
+          package = unfree;
+          recipeInLauncher = false;
+        };
   };
 
   # With the module, the launcher has the settings of the configuration

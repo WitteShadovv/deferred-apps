@@ -494,7 +494,8 @@ in
     );
 
   # Only with keepDrv does a wrapper refer to the derivation of its package. By
-  # default, that is for unfree packages.
+  # default, that is for unfree packages. This is the way for an old Home Manager
+  # without home.extraDependencies, see keep-recipes.nix for the others.
   app-set-keepDrv =
     let
       keeps = module: builtins.hasContext (lib.head (wrappersOf [ module ])).wrapperScript.text;

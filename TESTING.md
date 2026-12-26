@@ -109,7 +109,7 @@ mkClosureCheck "name" derivation {
 
 - Library: `library.nix`, `package-mode.nix`, `collision.nix`, `error.nix` or `cli-mode.nix`
 - Module options: `module.nix` and `home-manager.nix`
-- Anything that can add store paths to a launcher: a `mkClosureCheck`. Launchers must not contain the icon theme, and `.drv` files only with `keepDrv`.
+- Anything that can add store paths to a launcher: a `mkClosureCheck`. Launchers must not contain the icon theme. The modules keep the `.drv` files of `keepDrv` outside of the launchers, see `keep-recipes.nix`.
 
 A bug fix should come with a test that fails without it. If something is hard to test automatically, describe in the pull request how you checked it.
 

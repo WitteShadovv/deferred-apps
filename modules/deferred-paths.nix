@@ -39,7 +39,12 @@ let
   sleepingDir = "${user}.sleeping";
   stateDir = "/var/lib/${user}";
 
-  inherit (import ../package.nix { inherit pkgs lib; }) isDerivationUnfree hasStorePath keepsRecipe;
+  inherit (import ../package.nix { inherit pkgs lib; })
+    isDerivationUnfree
+    hasStorePath
+    keepsRecipe
+    recipeOf
+    ;
 
   # For the deferred-apps command. A list, because toJSON treats a set with a member
   # called outPath as a package.
@@ -263,6 +268,10 @@ in
       extra-allowed-users = ${user}
     '';
 
+    programs.deferredApps.recipes = map recipeOf (
+      lib.filter (keepsRecipe pathCfg.keepDrv) (lib.attrValues cfg.paths)
+    );
+
     environment.etc = lib.mkMerge (
       [ { "deferred-apps/paths.json".text = description; } ]
       ++ lib.mapAttrsToList (
@@ -272,8 +281,8 @@ in
           "${etcDir}/${name}".source = builtins.unsafeDiscardStringContext package.outPath;
         }
         // lib.optionalAttrs (keepsRecipe pathCfg.keepDrv package) {
-          # The recipe and what it needs, but not the outputs
-          "${recipeDir}/${name}".source = builtins.unsafeDiscardOutputDependency package.drvPath;
+          # Only the path, `recipes` keeps the file
+          "${recipeDir}/${name}".source = builtins.unsafeDiscardStringContext package.drvPath;
         }
       ) cfg.paths
     );
