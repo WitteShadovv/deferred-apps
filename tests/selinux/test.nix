@@ -105,6 +105,9 @@ pkgs.testers.runNixOSTest {
       ((import "${deferred-apps}/tests/flatnix-stub.nix" { inherit pkgs lib; }).bootableModule "nixos")
     ];
 
+    # The machine has a disk of its own, without what only the test script names
+    system.extraDependencies = [ useSearchDirectory ];
+
     security = {
       selinux.mode = "enforcing";
       polkit.enable = true;
