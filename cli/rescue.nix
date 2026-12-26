@@ -98,22 +98,38 @@ let
       ]
     ) false config;
 
+  # The configuration with the package in the list of our module
+  withTarget =
+    place:
+    machine.extendModules {
+      modules = [
+        (lib.setAttrByPath (
+          place.module
+          ++ [
+            "programs"
+            "deferredApps"
+            "packages"
+          ]
+        ) [ target ])
+      ];
+    };
+
+  # The .drv files that the module keeps for keepDrv
+  recipesOption =
+    place:
+    place.module
+    ++ [
+      "programs"
+      "deferredApps"
+      "recipes"
+    ];
+  recipesIn = place: result: lib.attrByPath (recipesOption place) [ ] result.config;
+
   # The launcher that this configuration would make, with all its settings
   launcherFromModule =
     place:
     let
-      extended = machine.extendModules {
-        modules = [
-          (lib.setAttrByPath (
-            place.module
-            ++ [
-              "programs"
-              "deferredApps"
-              "packages"
-            ]
-          ) [ target ])
-        ];
-      };
+      extended = withTarget place;
       installed =
         if kind == "nixos" && place.module == [ ] then
           extended.config.environment.systemPackages
@@ -155,9 +171,18 @@ let
       lib.mkOverride 5 (lib.filter (package: !isTarget package) (packagesIn place) ++ launchers)
     );
 
+  # The launcher only names the recipe, so the configuration has to keep it
+  recipesFor =
+    place:
+    let
+      added = lib.subtractLists (recipesIn place machine) (recipesIn place (withTarget place));
+    in
+    lib.optional (hasModule place && added != [ ]) (lib.setAttrByPath (recipesOption place) added);
+
   replaced = machine.extendModules {
     modules =
       map replaceIn affected
+      ++ lib.concatMap recipesFor affected
       ++ lib.optional (kind == "nixos") {
         environment.pathsToLink = [
           "/share/applications"
