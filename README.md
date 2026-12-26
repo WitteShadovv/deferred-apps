@@ -92,8 +92,8 @@ Use `deferred-apps.homeManagerModules.default`. The options are the same. See [H
 
 let
   deferred-apps = import (fetchTarball {
-    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.6.2/deferred-apps-v0.6.2.tar.gz";
-    sha256 = "1gsc9hsrnfp8cszwn4jrc4y3mkvcr2gvj7qmvinygyq83g22g8h1";
+    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.7.0/deferred-apps-v0.7.0.tar.gz";
+    sha256 = "0cbp8qqxjvd59gwm0di2bnia840w0spmvv1ay7kr9byq6z4fi5jz";
   });
 in {
   imports = [ deferred-apps.nixosModules.default ];
@@ -117,8 +117,8 @@ in {
 
 let
   deferred-apps = import (fetchTarball {
-    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.6.2/deferred-apps-v0.6.2.tar.gz";
-    sha256 = "1gsc9hsrnfp8cszwn4jrc4y3mkvcr2gvj7qmvinygyq83g22g8h1";
+    url = "https://github.com/WitteShadovv/deferred-apps/releases/download/v0.7.0/deferred-apps-v0.7.0.tar.gz";
+    sha256 = "0cbp8qqxjvd59gwm0di2bnia840w0spmvv1ay7kr9byq6z4fi5jz";
   });
 in {
   imports = [ deferred-apps.homeManagerModules.default ];
