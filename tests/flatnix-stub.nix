@@ -56,10 +56,13 @@ rec {
   module = moduleWith { };
   # Before flatnix had `flatnix run`
   oldModule = moduleWith { hasRun = false; };
+  # For a machine that really starts: nobody can build the wrappers from here
+  bootableModule = moduleWith { wraps = false; };
 
   moduleWith =
     {
       hasRun ? true,
+      wraps ? true,
     }:
     target:
     { config, ... }:
@@ -74,7 +77,7 @@ rec {
           p
         else
           wrap { } p;
-      apply = map (if cfg.enable then wrapPackage else lib.id);
+      apply = map (if cfg.enable && wraps then wrapPackage else lib.id);
     in
     {
       options = {

@@ -102,7 +102,7 @@ pkgs.testers.runNixOSTest {
       "${deferred-apps}/modules/system-fetch.nix"
       "${deferred-apps}/modules/confined-logins.nix"
       # The search has this directory only with flatnix
-      ((import "${deferred-apps}/tests/flatnix-stub.nix" { inherit pkgs lib; }).module "nixos")
+      ((import "${deferred-apps}/tests/flatnix-stub.nix" { inherit pkgs lib; }).bootableModule "nixos")
     ];
 
     security = {
