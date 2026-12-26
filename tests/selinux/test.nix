@@ -34,6 +34,18 @@ let
   demo = mkDemo "vm-demo";
   staff = mkDemo "vm-staff";
   unlisted = mkDemo "vm-unlisted";
+  # nixos-selinux exports the closure of /etc and the profile. This fails if one of
+  # them refers to the .drv file of an app that nobody has built.
+  unfree =
+    let
+      app = mkDemo "vm-unfree";
+    in
+    app
+    // {
+      meta = app.meta // {
+        license = lib.licenses.unfree;
+      };
+    };
 
   cache = pkgs.mkBinaryCache {
     rootPaths = [
@@ -74,6 +86,7 @@ pkgs.testers.runNixOSTest {
       cliPackages = [
         demo
         staff
+        unfree
       ];
       systemFetch.enable = true;
     };

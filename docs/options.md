@@ -201,7 +201,7 @@ Unfree packages and packages you changed are in no public binary cache. They are
 programs.deferredApps.extraApps.my-blender.keepDrv = true;
 ```
 
-The recipes take about 20 MiB and are part of your system. If you have a cache with your unfree packages, you can set `keepDrv = false`.
+The recipes take about 20 MiB and are part of your system. If you have a cache with your unfree packages, you can set `keepDrv = false`. You also need this to build an [ISO or disk image](limits.md#iso-files-and-disk-images-need-keepdrv--false).
 
 The files of the vendor are still downloaded at the first launch.
 

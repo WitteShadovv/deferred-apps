@@ -147,7 +147,7 @@ in
   # Without the NixOS module, only the generation can keep them
   keep-recipes-home-alone =
     let
-      config =
+      inherit
         (lib.nixosSystem {
           modules = [
             withUser
@@ -157,7 +157,9 @@ in
               system.stateVersion = "25.11";
             }
           ];
-        }).config;
+        })
+        config
+        ;
     in
     mkCheck "keep-recipes-home-alone" (
       same config.home-manager.users.alice.home.extraDependencies [ (recipeOf one) ]
@@ -207,9 +209,9 @@ in
   keep-recipes-export =
     let
       closure = pkgs.closureInfo {
-        rootPaths = lib.filter (package: lib.hasPrefix "deferred-" (package.name or "")) (
-          system.environment.systemPackages
-        );
+        rootPaths = lib.filter (
+          package: lib.hasPrefix "deferred-" (package.name or "")
+        ) system.environment.systemPackages;
       };
     in
     pkgs.runCommand "check-keep-recipes-export" { } ''
