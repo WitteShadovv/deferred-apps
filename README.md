@@ -43,7 +43,7 @@ Add the input and the module to your flake:
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     deferred-apps = {
-      url = "github:WitteShadovv/deferred-apps/v0.6.2";
+      url = "github:WitteShadovv/deferred-apps/v0.7.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
