@@ -204,6 +204,14 @@ pkgs.testers.runNixOSTest {
           assert status != 0 and "not on the administrator's list" in out, out
           machine.fail(f"test -e {UNLISTED}")
 
+      with subtest("A directory of the app search from before this policy gets its label"):
+          machine.succeed(
+              "chcon -t var_lib_t /var/lib/deferred-apps-search",
+              "systemd-tmpfiles --create --prefix=/var/lib/deferred-apps-search",
+          )
+          label = machine.succeed("stat -c %C /var/lib/deferred-apps-search")
+          assert ":deferred_apps_search_var_lib_t:" in label, label
+
       with subtest("The app search can write to its directory, and only there"):
           for user in ["bob", "carol"]:
               directory = machine.succeed(
