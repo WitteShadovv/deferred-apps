@@ -491,9 +491,17 @@ let
           description.value
         ];
       isSame = package: attr: lib.intersectLists (about (findPackage attr)) (about package) != [ ];
+      programOf = package: (builtins.tryEval (package.meta.mainProgram or null)).value;
+      # Transmission has a package for GTK and one for Qt, which start different programs
+      choose =
+        package: attrs:
+        let
+          same = lib.filter (isSame package) attrs;
+          fits = attr: programOf (findPackage attr) == programOf package;
+        in
+        if lib.length same == 1 then lib.head same else lib.findFirst fits null same;
     in
-    package: pname:
-    if shared ? ${pname} then lib.findFirst (isSame package) null shared.${pname} else pname;
+    package: pname: if shared ? ${pname} then choose package shared.${pname} else pname;
 
   # The ID of an app, such as org.gnome.Calculator, or null. Desktops find the entry of a
   # window by it. Written by scripts/update-app-ids.py.

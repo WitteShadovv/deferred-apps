@@ -406,6 +406,9 @@ in
         package = pkgs.netgen-vlsi;
       })
       && has (textOf { package = pkgs.kdePackages.ark; }) "GenericName=Archiving Tool"
+      # Two packages of one app, with a program and an entry each
+      && has (textOf { package = pkgs.transmission_4-gtk; }) "Name=Transmission"
+      && has (textOf { package = pkgs.transmission_4-qt; }) "Name=Transmission (Qt)"
       # The entry of the package only opens the web page of one that runs
       && !lib.hasInfix " browser" (textOf {
         package = pkgs.syncthing;
