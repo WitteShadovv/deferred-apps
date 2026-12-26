@@ -152,7 +152,7 @@
             1. In `inputs`:
 
                     deferred-apps = {
-                      url = "github:WitteShadovv/deferred-apps/v0.6.0";
+                      url = "github:WitteShadovv/deferred-apps/v0.6.1";
                       inputs.nixpkgs.follows = "nixpkgs";
                     };
 

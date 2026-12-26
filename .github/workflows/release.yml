@@ -1,5 +1,5 @@
-# Publishes a release for a version tag on main. See "Releases" in
-# CONTRIBUTING.md; the tag must come after a merged "Prepare release".
+# Publishes a release for a version tag. See "Releases" in CONTRIBUTING.md. The tag
+# must come after a merged "Prepare release", and main gets the commit afterwards.
 
 name: Release
 
@@ -25,8 +25,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      - name: The tag is on main
-        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      # The second one is for a repeated run, when main has the release already
+      - name: The tag is the next commit for main
+        run: |
+          git merge-base --is-ancestor origin/main "$GITHUB_SHA" ||
+            git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - name: README.md and CHANGELOG.md belong to this release
         run: ./scripts/prepare-release.sh --version "$GITHUB_REF_NAME" --check
 

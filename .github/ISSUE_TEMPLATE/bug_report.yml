@@ -61,7 +61,7 @@ body:
     attributes:
       label: Version of Deferred Apps
       description: The release or commit you use. With flakes, `nix flake metadata` lists the commit of each input.
-      placeholder: v0.6.0, or a commit
+      placeholder: v0.6.1, or a commit
     validations:
       required: true
   - type: textarea
