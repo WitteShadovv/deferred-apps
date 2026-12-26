@@ -40,6 +40,31 @@ let
   # Older versions of flatnix have no `flatnix run`
   hasRun = hasFlatnix && options.security.flatnix ? imperativeRun;
 
+  # nixos-selinux: a confined login may not write to /var/lib, so the directory of
+  # the search gets a type of its own. Only NixOS has these options.
+  hasSelinuxPolicy =
+    options ? security.selinux.policy.extraRules && options ? security.selinux.policy.extraFileContexts;
+  selinuxPolicy = {
+    extraRules = ''
+
+      # deferred-apps: what the app search remembers. Nix keeps databases there,
+      # which it maps into memory.
+      type deferred_apps_search_var_lib_t;
+      files_type(deferred_apps_search_var_lib_t)
+      gen_require(`
+      	type user_t, staff_t;
+      ')
+      files_search_var_lib({ user_t staff_t })
+      manage_dirs_pattern({ user_t staff_t }, deferred_apps_search_var_lib_t, deferred_apps_search_var_lib_t)
+      manage_files_pattern({ user_t staff_t }, deferred_apps_search_var_lib_t, deferred_apps_search_var_lib_t)
+      manage_lnk_files_pattern({ user_t staff_t }, deferred_apps_search_var_lib_t, deferred_apps_search_var_lib_t)
+      allow { user_t staff_t } deferred_apps_search_var_lib_t:file map;
+    '';
+    extraFileContexts = ''
+      /var/lib/deferred-apps-search(/.*)?	gen_context(system_u:object_r:deferred_apps_search_var_lib_t,s0)
+    '';
+  };
+
   inherit (import ../package.nix { inherit pkgs lib; })
     getPnameFromPackage
     getMainProgramFromPackage
@@ -358,16 +383,23 @@ in
   # finishLauncher
   config = lib.optionalAttrs hasFlatnix (
     lib.mkIf cfg.enable {
-      security.flatnix = {
-        exclude = lib.mkMerge [
-          (lib.mkIf recipeMode managedNames)
-          # It has to run Nix. The package says so itself, but then flatnix warns.
-          (lib.mkIf cfg.search.enable [ "deferred-apps-search" ])
-        ];
+      security = {
+        flatnix = {
+          exclude = lib.mkMerge [
+            (lib.mkIf recipeMode managedNames)
+            # It has to run Nix. The package says so itself, but then flatnix warns.
+            (lib.mkIf cfg.search.enable [ "deferred-apps-search" ])
+          ];
+        }
+        // lib.optionalAttrs hasRun {
+          # A default, so that the user can still say no
+          imperativeRun.enable = lib.mkIf cfg.search.enable (lib.mkDefault true);
+        };
       }
-      // lib.optionalAttrs hasRun {
-        # A default, so that the user can still say no
-        imperativeRun.enable = lib.mkIf cfg.search.enable (lib.mkDefault true);
+      // lib.optionalAttrs hasSelinuxPolicy {
+        selinux.policy = lib.mkIf (
+          config.security.selinux.enable && flatnixOn && cfg.search.enable
+        ) selinuxPolicy;
       };
 
       # Where the search remembers the wrappers. Every user gets an own directory in it,

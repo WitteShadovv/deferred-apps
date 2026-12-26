@@ -63,6 +63,8 @@ Confined logins may not connect to the socket of an unconfined service. With `sy
 
 Downloaded apps keep the label `nix_store_t`. Confined users may execute it unless the boolean `user_exec_content` or `staff_exec_content` is off. Install the apps normally on such a host.
 
+The [app search](../search/README.md) with flatnix writes to `/var/lib/deferred-apps-search`. The module gives this directory the type `deferred_apps_search_var_lib_t` and lets `user_t` and `staff_t` write there. The search also needs the Nix daemon, so set `security.selinux.nixForConfinedLogins = true` for these logins.
+
 If you use Home Manager as a part of NixOS, import the NixOS module of Deferred Apps as well. You do not have to enable it. Without it, the rebuild fails if Home Manager has an unfree app in `packages`.
 
 ## Tests

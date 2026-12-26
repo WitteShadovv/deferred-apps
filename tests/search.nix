@@ -279,6 +279,31 @@ in
             target = "nixos";
             inherit enable;
           }).systemd.tmpfiles.rules;
+      # On nixos-selinux, confined logins need a rule to write there
+      policy =
+        args:
+        (evaluate (
+          {
+            target = "nixos";
+            extra =
+              { lib, ... }:
+              let
+                mk = default: lib.mkOption { inherit default; };
+              in
+              {
+                options.security.selinux = {
+                  enable = mk (args.selinux or true);
+                  policy.extraRules = mk "";
+                  policy.extraFileContexts = mk "";
+                };
+              };
+          }
+          // removeAttrs args [ "selinux" ]
+        )).security.selinux.policy;
+      noPolicy = {
+        extraRules = "";
+        extraFileContexts = "";
+      };
       refused.security.flatnix.imperativeRun.enable = false;
       # Home Manager inside NixOS uses the command of NixOS
       inside = enable: {
@@ -320,6 +345,12 @@ in
         ]
       && directory true
       && !directory false
+      && lib.hasInfix "type deferred_apps_search_var_lib_t;" (policy { }).extraRules
+      && lib.hasInfix "/var/lib/deferred-apps-search(/.*)?" (policy { }).extraFileContexts
+      # No rule without the directory
+      && policy { selinux = false; } == noPolicy
+      && policy { enable = false; } == noPolicy
+      && policy { search = false; } == noPolicy
       && command { target = "nixos"; } == null
       && lib.hasSuffix "-deferred-apps-flatnix/bin/flatnix" (command {
         target = home;

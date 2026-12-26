@@ -198,6 +198,8 @@ The first start takes longer, because flatnix builds the sandbox. Later starts c
 
 The search remembers the sandboxes in `/var/lib/deferred-apps-search`, where no app can write. Only the NixOS module makes this directory. Without it, the first start of an app after each login builds the sandbox again. That needs a network if your nixpkgs is not pinned.
 
+If your root file system is empty after each boot (impermanence), keep `/var/lib/deferred-apps-search`. Otherwise the first start of each app after a reboot builds the sandbox again. If you do not keep `~/.local/state/deferred-apps` either, the question comes again, too.
+
 Some apps, such as Heroic and Zoom, need about 20 MB of build tools for that the first time. The question says so.
 
 Your home directory cannot change what starts, because an app could write to it. So the search ignores your `nix.conf` and `registry.json` in `~/.config/nix`. It also ignores `$NIX_CONFIG` and the programs in your `PATH`.
