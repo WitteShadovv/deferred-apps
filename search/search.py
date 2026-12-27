@@ -359,7 +359,9 @@ def result(attribute, ready=frozenset()):
 def ready_attributes():
     """The accepted apps that are still on disk. Search works without them, too."""
     # Loading run.py takes longer than the search: skip it before the first app
-    state = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    state = os.environ.get("XDG_STATE_HOME") or ""
+    if not state.startswith("/"):  # like base_directory in run.py
+        state = os.path.expanduser("~/.local/state")
     places = [os.path.join(state, "deferred-apps", "get")]
     if sandbox.is_used():
         places = sandbox.directories()

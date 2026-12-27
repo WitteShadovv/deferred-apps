@@ -24,6 +24,8 @@ sys.path.insert(0, os.path.dirname(HERE))
 import run
 import sandbox
 
+import search
+
 
 def entry(name, **more):
     texts = {"name": name, "generic": "", "description": ""}
@@ -846,6 +848,9 @@ class Expiry(Case):
             self.assertEqual(run.ready_attributes(), set())
             self.accept()
             self.assertEqual(run.ready_attributes(), {"viewer"})
+            # A relative path counts as not set, too
+            with mock.patch.dict(os.environ, {"XDG_STATE_HOME": "relative"}):
+                self.assertEqual(search.ready_attributes(), {"viewer"})
             os.rename(self.outpath, self.ready_made)
             self.assertEqual(run.ready_attributes(), set())
             os.rename(self.ready_made, self.outpath)
