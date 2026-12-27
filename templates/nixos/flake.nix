@@ -4,7 +4,7 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     deferred-apps = {
-      url = "github:WitteShadovv/deferred-apps/v0.7.1";
+      url = "github:WitteShadovv/deferred-apps/v0.8.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
