@@ -67,7 +67,7 @@ let
   nestedTests = import ./nested.nix { inherit pkgs helpers; };
   errorTests = import ./error.nix { inherit pkgs self; };
   cliModeTests = import ./cli-mode.nix { inherit helpers pkgs; };
-  wrapperTests = import ./wrapper.nix { inherit pkgs lib helpers; };
+  wrapperTests = import ./wrapper { inherit pkgs lib helpers; };
   wrapperOutputTests = import ./wrapper-output.nix { inherit pkgs lib helpers; };
   appSetTests = import ./app-set.nix {
     inherit
@@ -131,7 +131,7 @@ let
               inherit nix;
             };
           };
-          tests = import ./wrapper.nix (args // { inherit lib; }) // import ./cli.nix args;
+          tests = import ./wrapper (args // { inherit lib; }) // import ./cli.nix args;
         in
         lib.mapAttrs' (name: lib.nameValuePair "${name}-${variant}") {
           inherit (tests) wrapper-real-nix wrapper-real-nix-broken-cache cli-real-nix;

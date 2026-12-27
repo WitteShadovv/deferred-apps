@@ -41,7 +41,7 @@ These are in `tests/`:
 | `nested.nix` | attribute paths like `python313Packages.numpy` |
 | `error.nix` | the texts of errors |
 | `cli-mode.nix` | launchers with `cliOnly` |
-| `wrapper.nix` | launcher scripts with fake `nix` commands and with a real Nix, and shellcheck |
+| `wrapper/` | launcher scripts with fake `nix` commands and with a real Nix, and shellcheck. Each file has one subject |
 | `wrapper-output.nix` | manifest, desktop entry, icon and commands of a launcher |
 | `app-set.nix` | how the modules combine the app lists, `extraApps` and global settings |
 | `cli.nix` | the `deferred-apps` command |
@@ -120,8 +120,11 @@ mkClosureCheck "name" derivation {
 }
 ```
 
+The tests in `tests/wrapper/` share `harness.nix`. It has the fake `nix` commands and helpers such as `mkRuntimeCheck`, which runs a launcher against them. Its first comment explains the `FAKE_` variables. List a new file in `tests/wrapper/default.nix`.
+
 ## Which tests to change
 
+- Launcher scripts: the file of the subject in `wrapper/`
 - Library: `library.nix`, `package-mode.nix`, `collision.nix`, `error.nix` or `cli-mode.nix`
 - Module options: `module.nix` and `home-manager.nix`
 - Anything that can add store paths to a launcher: a `mkClosureCheck`. Launchers must not contain the icon theme. The modules keep the `.drv` files of `keepDrv` outside of the launchers, see `keep-recipes.nix`.

@@ -1047,7 +1047,7 @@ in
   '';
 
   # Launchers in flatnix's recipe mode need several outputs
-  # Real launchers are in wrapper.nix. This is about what else can be in the files.
+  # Real launchers are in wrapper/clicks.nix. This is about what else can be in the files.
   cli-stop = mkCliCheck "cli-stop" { packages = [ pkgs.util-linux ]; } ''
     export XDG_RUNTIME_DIR="$PWD/session"
     base="$XDG_RUNTIME_DIR/deferred-apps/alpha"

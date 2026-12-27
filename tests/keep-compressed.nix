@@ -1,6 +1,6 @@
 # keepCompressed: evaluation, and the service script with a real Nix, on binary caches
-# in directories. ./wrapper.nix tests the launchers, ./vm/keep-compressed.nix all of it
-# together.
+# in directories. ./wrapper/archives.nix tests the launchers, ./vm/keep-compressed.nix all
+# of it together.
 {
   pkgs,
   lib,
