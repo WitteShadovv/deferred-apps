@@ -215,6 +215,7 @@ let
 
     cat > fakes/nix <<'FAKE'
     echo "nix $*" >> "$CALLS"
+    [ -z "''${NIXPKGS_ALLOW_UNFREE:-}" ] || echo "unfree apps are allowed" >> "$CALLS"
     if [ "''${FAKE_NO_EVAL:-}" = 1 ] && [[ $* != *--offline* ]]; then
       echo "error: unable to download 'x': Could not resolve hostname (6)" >&2
       exit 1
@@ -3434,6 +3435,22 @@ in
     launch "a b"
     launched "a b"
   '';
+
+  # Nix only sees NIXPKGS_ALLOW_UNFREE with --impure. The lookup and the download need both.
+  wrapper-unfree-pname =
+    mkRuntimeCheck "wrapper-unfree-pname"
+      (deferredAppsLib.mkDeferredApp {
+        pname = "unrar";
+        exe = "hello";
+        allowUnfree = true;
+      })
+      ''
+        launch
+        launched ""
+        [ "$(count "nix build ")" = 2 ] || fail "should look the app up and download it"
+        [ "$(count "nix build --impure ")" = 2 ] || fail "should be impure"
+        [ "$(count "unfree apps are allowed")" = 2 ] || fail "should allow unfree apps"
+      '';
 
   # ===========================================================================
   # CAUSES OF FAILURES
