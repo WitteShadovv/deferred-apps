@@ -129,7 +129,7 @@ class Service:
         """Start a command that outlives this process."""
         environment = {
             name: value
-            for name, value in os.environ.items()
+            for name, value in run.user_environment().items()
             if not name.startswith("DBUS_STARTER_")
         }
         # The app must not get a token that was meant for the service

@@ -1424,6 +1424,18 @@ def file_words(outpath, program):
 # ----------------------------------------------------------------------------
 
 
+def user_environment():
+    """The environment as it was given to this process.
+
+    Python adds LC_CTYPE=C.UTF-8 if there is no language, or one that it does not find.
+    """
+    environment = dict(os.environ)
+    with contextlib.suppress(OSError), open("/proc/self/environ", "rb") as file:
+        if b"\0LC_CTYPE=" not in b"\0" + file.read():
+            environment.pop("LC_CTYPE", None)
+    return environment
+
+
 def is_program_name(name):
     return (
         isinstance(name, str)
@@ -1475,7 +1487,7 @@ def hand_over(commands, report, lock=None):
     With several commands, the others start next to it.
     """
     command, *others = commands
-    environment = dict(os.environ)
+    environment = user_environment()
     if sandbox.is_used():
         # The launcher of flatnix can ask Nix something outside of the sandbox
         environment["NIX_USER_CONF_FILES"] = os.devnull

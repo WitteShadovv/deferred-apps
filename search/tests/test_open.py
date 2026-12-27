@@ -844,7 +844,6 @@ class WithRunTest(test_run.Case):
             "XDG_RUNTIME_DIR": self.base,
             "DISPLAY": os.environ.get("DISPLAY", ""),
             "GTK_THEME": "Adwaita:dark",  # the window ignores it, the app may not
-            "LC_ALL": "C.UTF-8",  # Python sets LC_CTYPE without it
         }
 
     def open(self):
