@@ -206,7 +206,10 @@ Unfree packages and packages you changed are in no public binary cache. They are
 `keepDrv` keeps the recipes. By default it does this for unfree packages. Set it yourself for a free package that you changed:
 
 ```nix
-programs.deferredApps.extraApps.my-blender.keepDrv = true;
+programs.deferredApps.extraApps.my-blender = {
+  package = pkgs.blender.override { jackaudioSupport = true; };
+  keepDrv = true;
+};
 ```
 
 The recipes take about 20 MiB and are part of your system. If you have a cache with your unfree packages, you can set `keepDrv = false`. You also need this to build an [ISO or disk image](limits.md#iso-files-and-disk-images-need-keepdrv--false).

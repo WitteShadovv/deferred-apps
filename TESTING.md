@@ -52,7 +52,7 @@ These are in `tests/`:
 | `deferred-paths.nix` | folders that download themselves |
 | `keep-compressed.nix` | compressed copies |
 | `search.nix` | the app search with its own tests in `search/tests/`, and its option. Its window opens on a virtual display |
-| `templates.nix` | templates and examples |
+| `templates.nix` | templates, examples and snippets of `docs/options.md` |
 | `flatnix-recipe.nix` | flatnix integration, with a stub of flatnix |
 
 The checks named `*-real-nix*` also run with the newest Nix (`<name>-latest`) and with Lix (`<name>-lix`).
