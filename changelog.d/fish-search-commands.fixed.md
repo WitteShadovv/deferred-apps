@@ -1,0 +1,1 @@
+- fish no longer completes `deferred-apps search`, `run` and `open` with the names of other commands.

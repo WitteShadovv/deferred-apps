@@ -1,4 +1,5 @@
-set -l commands status list size savings fetch stop sandbox clean rescue doctor
+# search, run and open belong to the app search, which is not always there
+set -l commands status list size savings fetch stop sandbox clean rescue doctor search run open
 complete -c deferred-apps -f
 complete -c deferred-apps -s h -l help -d "Show help"
 complete -c deferred-apps -n "not __fish_seen_subcommand_from $commands" -a "status list" -d "Show which apps are downloaded"

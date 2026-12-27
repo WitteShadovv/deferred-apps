@@ -286,6 +286,16 @@ in
         shellcheck "$completion"
         zsh -n ${cli}/share/zsh/site-functions/_deferred-apps
         fish --no-execute ${cli}/share/fish/vendor_completions.d/deferred-apps.fish
+        # The commands of the app search do not take another command
+        for words in "" "search " "run " "open "; do
+          fish --no-config -c 'source $argv[1]; complete --do-complete "deferred-apps $argv[2]"' \
+            ${cli}/share/fish/vendor_completions.d/deferred-apps.fish "$words" > offered
+          if [ -z "$words" ]; then
+            grep -q "^fetch" offered || fail "fish offers no commands"
+          else
+            [ ! -s offered ] || fail "fish offers this after $words: $(cat offered)"
+          fi
+        done
 
         complete() { :; } # the bash of the build sandbox does not have it
         compgen() { printf '%s\n' $2 | grep -- "^$4"; }
