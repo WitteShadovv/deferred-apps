@@ -754,7 +754,7 @@ def explain(messages, what):
     if DAEMON_RE.search(messages):
         if re.search(r"ermission denied|not allowed to connect", messages):
             return Failure("failed", "The Nix daemon refused this user.", messages)
-        return Failure("failed", "The Nix daemon is not running.", messages)
+        return Failure("daemon", "The Nix daemon is not running.", messages)
     if DISK_RE.search(messages):
         return Failure("disk", "The disk is full.", messages)
     if re.search(
@@ -1579,6 +1579,10 @@ def prepare(nixpkgs, attribute, box):
     return found, examine(found, box)
 
 
+# The new version may work another time. Others, such as "insecure", are about the app.
+TEMPORARY_ERRORS = ("daemon", "disk", "interrupted", "offline", "uncached")
+
+
 def start_again(app, box, report, files):
     """Start an accepted app. Returns if its wrapper has to be built again."""
     try:
@@ -1609,10 +1613,12 @@ def run(attribute, accept, report, began=None, files=()):
     report("lookup")
     try:
         found, missing = prepare(nixpkgs, attribute, box)
+        if missing is not None and before is not None:
+            check_space(found, missing)
     except Failure as failure:
         # The version from before nixpkgs changed is better than nothing
         if (
-            failure.code in ("offline", "interrupted", "uncached")
+            failure.code in TEMPORARY_ERRORS
             and before is not None
             and is_here(before, box)
         ):

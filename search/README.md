@@ -124,7 +124,7 @@ Enter does not accept a download by itself. Press Tab and then Enter, or click.
 
 "Cancel" stops a download and goes back to the question. Closing the window stops it as well. After an error you can try again or read the messages of Nix under "Details". Escape goes back, but does not end a download.
 
-An app that you have accepted starts at once while it is on disk, without the window. You are asked again if your nixpkgs has another version, or if garbage collection removed the app. Without a network the version that you have accepted starts.
+An app that you have accepted starts at once while it is on disk, without the window. You are asked again if your nixpkgs has another version, or if garbage collection removed the app. The version that you have accepted starts if a new one cannot be downloaded now, because there is no network, the disk is full or the Nix daemon does not run. With flatnix this needs the daemon.
 
 `run --yes` accepts whatever your nixpkgs has for the app. `run --accept PATH` accepts only this store path.
 
