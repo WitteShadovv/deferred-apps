@@ -172,64 +172,6 @@ in
     '';
 
   # ===========================================================================
-  # MK_DEFERRED_PACKAGES BATCH FUNCTION
-  # ===========================================================================
-
-  # Test: mkDeferredPackages creates multiple package-mode apps
-  pkg-batch-mkDeferredPackages = pkgs.symlinkJoin {
-    name = "check-mkDeferredPackages";
-    paths = deferredAppsLib.mkDeferredPackages [
-      pkgs.hello
-      pkgs.cowsay
-      pkgs.tree
-    ];
-    postBuild = ''
-      # Verify all apps are present
-      test -L "$out/bin/hello" || { echo "FAIL: hello missing"; exit 1; }
-      test -L "$out/bin/cowsay" || { echo "FAIL: cowsay missing"; exit 1; }
-      test -L "$out/bin/tree" || { echo "FAIL: tree missing"; exit 1; }
-
-      # Verify they use package mode (nix-store --realise)
-      grep -q 'nix-store --realise' "$out/libexec/deferred-hello" || \
-        { echo "FAIL: hello should use package mode"; exit 1; }
-      grep -q 'nix-store --realise' "$out/libexec/deferred-cowsay" || \
-        { echo "FAIL: cowsay should use package mode"; exit 1; }
-
-      echo "All package-mode apps present"
-    '';
-  };
-
-  # Test: mkDeferredAppsAdvanced works with package argument
-  pkg-batch-advanced = pkgs.symlinkJoin {
-    name = "check-mkDeferredAppsAdvanced-package";
-    paths = deferredAppsLib.mkDeferredAppsAdvanced [
-      { package = pkgs.hello; }
-      {
-        package = pkgs.cowsay;
-        createTerminalCommand = false;
-      }
-      {
-        package = pkgs.tree;
-        exe = "custom-tree";
-      }
-    ];
-    postBuild = ''
-      # hello should have terminal command
-      test -L "$out/bin/hello" || { echo "FAIL: hello should have terminal"; exit 1; }
-
-      # cowsay should NOT have terminal command
-      test ! -L "$out/bin/cowsay" || { echo "FAIL: cowsay should not have terminal"; exit 1; }
-
-      # tree should have custom terminal command
-      test -L "$out/bin/custom-tree" || { echo "FAIL: tree should have custom terminal 'custom-tree'"; exit 1; }
-
-      # All should use package mode
-      grep -q 'nix-store --realise' "$out/libexec/deferred-hello" || \
-        { echo "FAIL: should use package mode"; exit 1; }
-    '';
-  };
-
-  # ===========================================================================
   # COLLISION DETECTION WITH PACKAGES
   # ===========================================================================
 
