@@ -825,6 +825,12 @@ class Errors(Case):
             events = self.assert_error("not-in-index", name)
             self.assertIn("Did you mean: deferred-apps open v", events[-1]["details"])
 
+    def test_no_suggestion_without_letters(self):
+        for name in ("", "???", "🎬"):
+            with self.subTest(name=name):
+                events = self.assert_error("not-in-index", "--", name)
+                self.assertEqual(events[-1]["details"], "")
+
     def test_damaged_index(self):
         apps = {"viewer": {"generic": "No name"}}
         for index in ([], {}, {"apps": []}, {"apps": apps}, {"apps": {"viewer": 1}}):

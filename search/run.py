@@ -431,7 +431,8 @@ def load_index():
 
 def suggestion(text, index):
     """What to type instead, for people who know only the name of the app."""
-    best = search.rank(text, index)[:1]
+    # Without any letters, such as "???", the search has all apps
+    best = search.rank(text, index)[:1] if search.split(text) else []
     return f"Did you mean: deferred-apps open {best[0]}" if best else ""
 
 
