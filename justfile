@@ -2,6 +2,7 @@
 # development shell (`nix develop`). CI runs the same scripts and recipes.
 
 system := `nix eval --impure --raw --expr builtins.currentSystem`
+example := 'github:WitteShadovv/deferred-apps/v[0-9][0-9A-Za-z.-]*'
 
 [private]
 default:
@@ -51,7 +52,7 @@ lint-changelog:
 # All flake examples pin the same release. A script updates the tarball ones in README.md.
 [private]
 lint-versions:
-    git grep -hoE 'github:WitteShadovv/deferred-apps/v[0-9][0-9A-Za-z.-]*' | sort | uniq -c | awk '{ print } END { exit NR != 1 }'
+    git grep -hoE '{{ example }}' | sort | uniq -c | awk '{ print } END { exit NR != 1 }'
 
 # Build one check, for example `just test lib-basic`
 test name:
@@ -64,6 +65,12 @@ vm name="first-launch":
 # All checks against the pinned stable NixOS release
 check-stable:
     ./scripts/check-stable.sh
+
+# Name a version in all flake examples, for example `just examples-version v0.4.0`
+examples-version version: && lint-versions
+    tag=$(./scripts/release-metadata.sh --version {{ quote(version) }} --field tag) \
+      && git grep -lE '{{ example }}' \
+      | xargs sed -i -E "s|{{ example }}|github:WitteShadovv/deferred-apps/$tag|g"
 
 # Rehearse a release in a throwaway repository
 release-smoke:

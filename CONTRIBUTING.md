@@ -56,7 +56,7 @@ GitHub reads `dependabot.yml` and the schedules from `main`. It disables schedul
 
 ## Releases
 
-1. Edit the [versions that no script updates](#version-edits-by-hand). Run `./scripts/update-app-ids.py`, which adds the IDs of new apps to `lib/app-ids.json`. Run `./scripts/update-desktop-entries.py`, which updates the menu entries in `lib/desktop-entries.json` and downloads several GB for that. Run `./scripts/update-shared-names.py` after these two, which updates the names that several packages share. Run `./scripts/update-search-ids.py`, which updates the Flathub IDs in `search/index.json`. Merge all of it into `development`.
+1. Name the new version [in the examples](#version-in-the-examples) with `just examples-version v0.4.0`. Run `./scripts/update-app-ids.py`, which adds the IDs of new apps to `lib/app-ids.json`. Run `./scripts/update-desktop-entries.py`, which updates the menu entries in `lib/desktop-entries.json` and downloads several GB for that. Run `./scripts/update-shared-names.py` after these two, which updates the names that several packages share. Run `./scripts/update-search-ids.py`, which updates the Flathub IDs in `search/index.json`. Merge all of it into `development`.
 2. Run the `Prepare release` workflow with the version, for example `0.4.0`. It opens a pull request against `development`. This updates the tarball version and hash in `README.md` and moves the changelog fragments into `CHANGELOG.md`.
 3. Approve its CI run, review it and merge it. Merge `development` into your local `main` with `git merge --no-ff development`. Do not push `main` yet.
 4. Tag that commit and push only the tag: `git tag v0.4.0 && git push origin v0.4.0`. The `Release` workflow runs all of CI, checks the hash and the changelog and publishes the release.
@@ -69,18 +69,11 @@ The hash covers every file except `README.md`, `CHANGELOG.md` and `changelog.d/`
 
 A release candidate works the same way with a version such as `0.4.0-rc.1` and is published as a prerelease. Preparing `0.4.0` later merges the changelog sections of its candidates into one.
 
-### Version edits by hand
+### Version in the examples
 
-`git grep -nF v0.3.0`, with the version of the last release, finds these places. All except `README.md` count for the hash, so edit them before you prepare the release.
+`just examples-version v0.4.0` changes the flake examples in the docs, the templates and `scripts/check-templates.sh`. Most of these files count for the hash, so run it before you prepare the release. Preparing the release updates the `fetchTarball` examples in `README.md`.
 
-- `README.md`: the flake examples. The script only updates the `fetchTarball` ones.
-- `docs/`: the flakes in `home-manager.md` and the command in `faq-and-trust.md`. Change the version in `measurements.md` only if you measure again.
-- `templates/`: `README.md` and each `flake.nix`
-- `flake.nix`: the welcome text of the `add` template
-- `scripts/check-templates.sh`: the version it writes into a test flake
-- `.github/ISSUE_TEMPLATE/`: the placeholders
-
-Also look for notes that say "not released yet". Preparing the release fails if one names the new version. In `docs/images/` edit the light pictures and run `make-dark.sh`. `deferred-apps.nix` must stay the same file in all templates.
+Change the version in `docs/measurements.md` only if you measure again. Look for notes that say "not released yet". Preparing the release fails if one names the new version. In `docs/images/` edit the light pictures and run `make-dark.sh`. `deferred-apps.nix` must stay the same file in all templates.
 
 `just lint` fails if the flake examples pin different versions. To test the templates before the release:
 
