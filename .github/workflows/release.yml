@@ -31,7 +31,7 @@ jobs:
           git merge-base --is-ancestor origin/main "$GITHUB_SHA" ||
             git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - name: README.md and CHANGELOG.md belong to this release
-        run: ./scripts/prepare-release.sh --version "$GITHUB_REF_NAME" --check
+        run: ./scripts/release.py check "$GITHUB_REF_NAME"
 
   release:
     name: Publish
@@ -48,7 +48,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tarball=$(./scripts/create-release-source-tarball.sh --version "$GITHUB_REF_NAME")
+          tarball=$(./scripts/release.py tarball "$GITHUB_REF_NAME")
           ./scripts/changelog.py notes "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
           cat >> "$RUNNER_TEMP/notes.md" << EOF
 

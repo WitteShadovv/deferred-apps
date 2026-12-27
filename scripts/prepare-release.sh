@@ -1,88 +1,17 @@
 #!/usr/bin/env bash
 
+# The old name of `release.py prepare` and `release.py check`. GitHub runs
+# prepare-release.yml from main with the scripts of development. Remove this file
+# when prepare-release.yml on main calls release.py.
+
 set -euo pipefail
 
-script_dir=$(dirname "$(readlink -f "$0")")
-# shellcheck source=./release-metadata.sh
-source "$script_dir/release-metadata.sh"
-
-usage() {
-  printf 'Usage: %s --version <version> [--check]\n' "$0" >&2
-}
-
-version=''
-check_only='0'
-
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --version)
-      [[ $# -ge 2 ]] || {
-        usage
-        exit 1
-      }
-      version="$2"
-      shift 2
-      ;;
-    --check)
-      check_only='1'
-      shift
-      ;;
-    -h | --help)
-      usage
-      exit 0
-      ;;
-    *)
-      usage
-      exit 1
-      ;;
-  esac
-done
-
-[[ -n "$version" ]] || {
-  usage
-  exit 1
-}
-
-repo_root=$(git rev-parse --show-toplevel)
-scripts_dir="$repo_root/scripts"
-tag=$(normalize_release_tag "$version")
-
-if [[ "$check_only" != '1' ]] && git rev-parse --quiet --verify "refs/tags/$tag" > /dev/null; then
-  printf '%s is released already: the tag exists\n' "$tag" >&2
-  exit 1
-fi
-
-# The hash is that of the commit, without the files that do not count for it
-if [[ "$check_only" != '1' ]]; then
-  changes=$(git -C "$repo_root" status --porcelain -- \
-    . ':(exclude)README.md' ':(exclude)CHANGELOG.md' ':(exclude)changelog.d')
-  if [[ -n "$changes" ]]; then
-    printf 'Commit these changes first, or the hash does not cover them:\n%s\n' "$changes" >&2
+case "$#:${1-}:${3-}" in
+  2:--version:) command=prepare ;;
+  3:--version:--check) command=check ;;
+  *)
+    printf 'Usage: %s --version <version> [--check]\n' "$0" >&2
     exit 1
-  fi
-fi
-
-# The documentation is edited by hand, see CONTRIBUTING.md. A candidate is not the release.
-if [[ "$tag" != *-* ]] &&
-  git grep -nE "${tag//./\\.}[^.]{0,40}not released yet" HEAD -- >&2; then
-  printf 'These places say that %s is not released yet. Edit them first.\n' "$tag" >&2
-  exit 1
-fi
-
-tarball_path=$("$scripts_dir/create-release-source-tarball.sh" --version "$version")
-update_args=(--version "$version" --tarball "$tarball_path")
-
-if [[ "$check_only" != '1' ]]; then
-  # First, because it changes nothing if there is nothing to release
-  "$scripts_dir/changelog.py" release "$tag"
-  "$scripts_dir/update-readme-release-snippets.py" "${update_args[@]}"
-fi
-"$scripts_dir/update-readme-release-snippets.py" "${update_args[@]}" --check
-"$scripts_dir/changelog.py" released "$tag"
-
-hash=$("$scripts_dir/compute-release-nix-hash.sh" --tarball "$tarball_path")
-mode='Prepared'
-if [[ "$check_only" == '1' ]]; then
-  mode='Verified'
-fi
-printf '%s release %s\nTarball: %s\nNix sha256: %s\n' "$mode" "$tag" "$tarball_path" "$hash"
+    ;;
+esac
+exec "$(dirname "$0")/release.py" "$command" "$2"

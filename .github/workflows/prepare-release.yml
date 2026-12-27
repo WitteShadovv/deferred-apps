@@ -43,9 +43,9 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          tag=$(./scripts/release-metadata.sh --version "$VERSION" --field tag)
+          tag=$(./scripts/release.py tag "$VERSION")
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          ./scripts/prepare-release.sh --version "$tag"
+          ./scripts/release.py prepare "$tag"
 
       - name: Open the pull request
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4

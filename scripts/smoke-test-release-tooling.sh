@@ -36,11 +36,11 @@ git add --all
 git commit --quiet --message 'snapshot'
 
 prepare_and_check() {
-  ./scripts/prepare-release.sh --version "$1"
+  ./scripts/release.py prepare "$1"
   git add --all
   git commit --quiet --message "prepare $1"
   # What release.yml runs on the tag
-  ./scripts/prepare-release.sh --version "$1" --check \
+  ./scripts/release.py check "$1" \
     || fail "the committed README does not match $1"
 }
 
@@ -53,7 +53,7 @@ expect_note() {
 # release and on its tag, there are no fragments to begin with.
 git rm --quiet --ignore-unmatch -- 'changelog.d/*.md' ':(exclude)changelog.d/README.md'
 git commit --quiet --allow-empty --message 'no fragments'
-if ./scripts/prepare-release.sh --version "$version" > /dev/null 2>&1; then
+if ./scripts/release.py prepare "$version" > /dev/null 2>&1; then
   fail 'a release without changes was prepared'
 fi
 [[ -z $(git status --porcelain) ]] || fail 'a failed preparation changed files'
@@ -63,13 +63,13 @@ git add --all
 git commit --quiet --message 'first change'
 
 # Only release versions are accepted, with or without the v
-[[ $(./scripts/release-metadata.sh --version "${version#v}" --field tag) == "$version" ]] \
+[[ $(./scripts/release.py tag "${version#v}") == "$version" ]] \
   || fail "the tag of ${version#v} is not $version"
 for wrong in '' v 0.0 0.0.0.0 vv0.0.0 v0.0.0- v0.0.0_1 'v0.0.0 ' $'v0.0.0\n' latest --check; do
-  if ./scripts/release-metadata.sh --version "$wrong" --field tag > /dev/null 2>&1; then
+  if ./scripts/release.py tag "$wrong" > /dev/null 2>&1; then
     fail "this has a tag, but is not a version: '$wrong'"
   fi
-  if ./scripts/prepare-release.sh --version "$wrong" > /dev/null 2>&1; then
+  if ./scripts/release.py prepare "$wrong" > /dev/null 2>&1; then
     fail "this was prepared, but is not a version: '$wrong'"
   fi
 done
@@ -77,13 +77,24 @@ done
 
 prepare_and_check "$candidate"
 expect_note "$candidate" '- Smoke test: in the candidate.'
+
+# The old names, as long as prepare-release.yml on main calls them. Preparing
+# again changes nothing.
+[[ $(./scripts/release-metadata.sh --version "$candidate" --field tag) == "$candidate" ]] \
+  || fail 'release-metadata.sh does not print the tag'
+./scripts/prepare-release.sh --version "$candidate"
+./scripts/prepare-release.sh --version "$candidate" --check
+[[ -z $(git status --porcelain) ]] || fail 'preparing again changed files'
+if ./scripts/prepare-release.sh --version 0.0 --check > /dev/null 2>&1; then
+  fail 'prepare-release.sh accepted a wrong version'
+fi
 git tag "$candidate"
 
 # The documentation must not call the final release unreleased
 printf '%s is not released yet.\n' "$version" > docs/smoke-test.md
 git add --all
 git commit --quiet --message 'old documentation'
-if ./scripts/prepare-release.sh --version "$version" > /dev/null 2>&1; then
+if ./scripts/release.py prepare "$version" > /dev/null 2>&1; then
   fail 'a release was prepared that the documentation calls unreleased'
 fi
 [[ -z $(git status --porcelain) ]] || fail 'a refused preparation changed files'
@@ -92,7 +103,7 @@ git commit --quiet --message 'new documentation'
 
 # The hash is that of the commit. The changelog and the README do not count.
 printf '# not committed\n' >> package.nix
-if ./scripts/prepare-release.sh --version "$version" > /dev/null 2>&1; then
+if ./scripts/release.py prepare "$version" > /dev/null 2>&1; then
   fail 'a release was prepared with changes that its hash does not cover'
 fi
 [[ $(git status --porcelain) == ' M package.nix' ]] || fail 'a refused preparation changed files'
@@ -127,7 +138,7 @@ mkdir "$tmpdir/bin"
 printf '#!/bin/sh\nexit 1\n' > "$tmpdir/bin/nix"
 chmod +x "$tmpdir/bin/nix"
 mv "dist/deferred-apps-$version.tar.gz" "$tmpdir/checked.tar.gz"
-tarball=$(PATH="$tmpdir/bin:$PATH" ./scripts/create-release-source-tarball.sh --version "$version")
+tarball=$(PATH="$tmpdir/bin:$PATH" ./scripts/release.py tarball "$version")
 [[ $tarball == "$clone/dist/deferred-apps-$version.tar.gz" ]] \
   || fail "the tarball has another path: $tarball"
 cmp "$tarball" "$tmpdir/checked.tar.gz" || fail 'the published tarball is not the checked one'
@@ -144,13 +155,13 @@ nix-instantiate --eval --expr "
 # A change after the preparation must not be released under the old hash
 printf '# changed\n' >> package.nix
 git commit --quiet --all --message 'late change'
-if ./scripts/prepare-release.sh --version "$version" --check > /dev/null 2>&1; then
+if ./scripts/release.py check "$version" > /dev/null 2>&1; then
   fail 'a change after the preparation was not noticed'
 fi
 
 # A published version must not be prepared again
 git tag "$version"
-if ./scripts/prepare-release.sh --version "$version" > /dev/null 2>&1; then
+if ./scripts/release.py prepare "$version" > /dev/null 2>&1; then
   fail 'a version that has a tag was prepared again'
 fi
 [[ -z $(git status --porcelain) ]] || fail 'a refused preparation changed files'

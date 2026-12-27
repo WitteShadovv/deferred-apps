@@ -68,7 +68,7 @@ check-stable:
 
 # Name a version in all flake examples, for example `just examples-version v0.4.0`
 examples-version version: && lint-versions
-    tag=$(./scripts/release-metadata.sh --version {{ quote(version) }} --field tag) \
+    tag=$(./scripts/release.py tag {{ quote(version) }}) \
       && git grep -lE '{{ example }}' \
       | xargs sed -i -E "s|{{ example }}|github:WitteShadovv/deferred-apps/$tag|g"
 
