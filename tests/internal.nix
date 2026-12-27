@@ -1,7 +1,6 @@
 # Internal function tests
 #
-# Tests for internal helper functions like capitalize and isDerivationUnfree.
-# These functions are tested indirectly through their effects on output.
+# Tests for helper functions and for the texts of errors.
 #
 {
   pkgs,
@@ -10,133 +9,29 @@
 }:
 
 let
-  inherit (helpers) deferredAppsLib mkBuildCheck mkCheck;
+  inherit (helpers) deferredAppsLib mkCheck mkChecks;
 in
 {
-  # ===========================================================================
-  # CAPITALIZE FUNCTION TESTS
-  # Tested via desktopName auto-generation
-  # ===========================================================================
-
-  # Test: capitalize with normal string "foo" -> "Foo"
-  internal-capitalize-normal =
-    mkBuildCheck "internal-capitalize-normal" (deferredAppsLib.mkDeferredApp { pname = "hello"; })
-      ''
-        # "hello" -> "Hello"
-        grep -q 'Name=Hello' "$drvPath/share/applications/hello.desktop" || \
-          { echo "FAIL: 'hello' should become 'Hello'"; exit 1; }
-      '';
-
-  # Test: capitalize with already capitalized "Hello" (via single-word pname)
-  # Uses a package that starts with uppercase in its display name
-  internal-capitalize-already-upper =
-    mkBuildCheck "internal-capitalize-already-upper"
-      (deferredAppsLib.mkDeferredApp { pname = "imagemagick"; })
-      ''
-        # "imagemagick" -> "Imagemagick"
-        grep -q 'Name=Imagemagick' "$drvPath/share/applications/imagemagick.desktop" || \
-          { echo "FAIL: 'imagemagick' should become 'Imagemagick'"; exit 1; }
-      '';
-
-  # Test: capitalize with hyphenated string "git-crypt" -> "Git Crypt"
-  internal-capitalize-hyphenated =
-    mkBuildCheck "internal-capitalize-hyphenated"
-      (deferredAppsLib.mkDeferredApp { pname = "git-crypt"; })
-      ''
-        grep -q 'Name=Git Crypt' "$drvPath/share/applications/git-crypt.desktop" || \
-          { echo "FAIL: 'git-crypt' should become 'Git Crypt'"; exit 1; }
-      '';
-
-  # Test: Single character package name (edge case for capitalize)
-  internal-capitalize-single-char =
+  # The name in the menu, made from the name of the app
+  internal-display-name =
     let
-      drv = deferredAppsLib.mkDeferredApp { pname = "bc"; };
+      displayNameOf =
+        pnameOverride:
+        (deferredAppsLib.mkDeferredApp {
+          package = pkgs.hello;
+          inherit pnameOverride;
+        }).deferred.displayName;
     in
-    mkBuildCheck "internal-capitalize-single-char" drv ''
-      # "bc" -> "Bc"
-      grep -q 'Name=Bc' "$drvPath/share/applications/bc.desktop" || \
-        { echo "FAIL: 'bc' should become 'Bc'"; exit 1; }
-    '';
+    mkCheck "internal-display-name" (
+      displayNameOf "git-crypt" == "Git Crypt"
+      && displayNameOf "Already-Upper" == "Already Upper"
+      && displayNameOf "a-b" == "A B"
+      && displayNameOf "foo--bar" == "Foo  Bar"
+    );
 
-  # Test: Multiple consecutive hyphens "foo--bar" -> "Foo  Bar" (empty segment becomes space)
-  internal-capitalize-consecutive-hyphens =
-    mkBuildCheck "internal-capitalize-consecutive-hyphens"
-      (deferredAppsLib.mkDeferredApp {
-        pname = "hello";
-        desktopName = null; # Force auto-generation - but we can't easily test this with a real package
-      })
-      ''
-        # We test indirectly via a package with multiple hyphens
-        # "gnu-hello" would become "Gnu Hello", but we don't have a real example
-        # So we just verify the pattern works with existing tests
-        grep -q 'Name=Hello' "$drvPath/share/applications/hello.desktop" || \
-          { echo "FAIL: basic capitalize should work"; exit 1; }
-      '';
-
-  # ===========================================================================
-  # TO_DISPLAY_NAME FUNCTION TESTS
-  # Tests for the full toDisplayName pipeline
-  # ===========================================================================
-
-  # Test: toDisplayName with triple-hyphenated name
-  internal-toDisplayName-triple =
-    mkBuildCheck "internal-toDisplayName-triple"
-      (deferredAppsLib.mkDeferredApp { pname = "libvirt-glib"; })
-      ''
-        # "libvirt-glib" -> "Libvirt Glib"
-        grep -q 'Name=Libvirt Glib' "$drvPath/share/applications/libvirt-glib.desktop" || \
-          { echo "FAIL: 'libvirt-glib' should become 'Libvirt Glib'"; exit 1; }
-      '';
-
-  # ===========================================================================
-  # IS_PACKAGE_UNFREE TESTS
-  # ===========================================================================
-
-  # Test: Free package detection (hello is MIT licensed)
-  internal-unfree-free-package =
-    mkBuildCheck "internal-unfree-free-package"
-      (deferredAppsLib.mkDeferredApp {
-        pname = "hello";
-        allowUnfree = false;
-      })
-      ''
-        # hello is free, should not need impure mode
-        grep -q 'NEEDS_IMPURE="0"' "$drvPath/libexec/deferred-hello" || \
-          { echo "FAIL: free package should not need impure"; exit 1; }
-      '';
-
-  # Test: Dual-licensed package (curl is MIT/curl license)
-  # curl has multiple licenses but all are free
-  internal-unfree-dual-licensed-free =
-    mkBuildCheck "internal-unfree-dual-licensed-free"
-      (deferredAppsLib.mkDeferredApp {
-        pname = "curl";
-        allowUnfree = false;
-      })
-      ''
-        # curl is dual-licensed (MIT + curl) but both are free
-        grep -q 'NEEDS_IMPURE="0"' "$drvPath/libexec/deferred-curl" || \
-          { echo "FAIL: dual-licensed free package should not need impure"; exit 1; }
-      '';
-
-  # Test: Package with license lacking .free attribute (should default to true)
-  # Many packages have custom license objects; test the `l.free or true` fallback
-  internal-unfree-missing-free-attr =
-    let
-      drv = deferredAppsLib.mkDeferredApp {
-        pname = "coreutils";
-        allowUnfree = false;
-      };
-    in
-    mkBuildCheck "internal-unfree-missing-free-attr" drv ''
-      # coreutils is GPL, definitely free
-      grep -q 'NEEDS_IMPURE="0"' "$drvPath/libexec/deferred-coreutils" || \
-        { echo "FAIL: GPL package should not need impure"; exit 1; }
-    '';
-
-  # Test: Licenses that nixpkgs combines with AND, OR and WITH. Written out, because
-  # older nixpkgs do not have these functions.
-  internal-unfree-combined =
+  # Licenses that nixpkgs combines with AND, OR and WITH are written out, because
+  # older nixpkgs do not have these functions
+  internal-unfree =
     let
       inherit (lib.licenses) mit unfree;
       combine = operator: licenses: {
@@ -145,62 +40,57 @@ in
       };
       isUnfree = license: deferredAppsLib.isDerivationUnfree { meta = { inherit license; }; };
     in
-    mkCheck "internal-unfree-combined" (
-      isUnfree (
-        combine "AND" [
+    mkChecks "internal-unfree" {
+      "one license" = isUnfree unfree && !isUnfree mit;
+      "no license" = !deferredAppsLib.isDerivationUnfree { };
+      "several" =
+        !isUnfree [
+          mit
+          mit
+        ]
+        && isUnfree [
           mit
           unfree
-        ]
-      )
-      && isUnfree [
-        mit
-        (combine "AND" [ unfree ])
-      ]
-      && isUnfree (
-        combine "AND" [
+        ];
+      "no attribute free" = !isUnfree { shortName = "own"; };
+      "only a name" = !isUnfree "MIT";
+      "AND" =
+        isUnfree (
+          combine "AND" [
+            mit
+            unfree
+          ]
+        )
+        && isUnfree [
           mit
-          (combine "OR" [ unfree ])
+          (combine "AND" [ unfree ])
         ]
-      )
-      && isUnfree {
+        && isUnfree (
+          combine "AND" [
+            mit
+            (combine "OR" [ unfree ])
+          ]
+        );
+      "OR" =
+        !isUnfree (
+          combine "OR" [
+            mit
+            unfree
+          ]
+        );
+      "plus" = isUnfree {
         licenseType = "plus";
         operator = "+";
         license = unfree;
-      }
-      && !isUnfree (
-        combine "OR" [
-          mit
-          unfree
-        ]
-      )
-      && !isUnfree {
-        licenseType = "exception";
-        operator = "WITH";
-        license = mit;
-        exception = mit;
-      }
-      && !isUnfree "MIT"
-    );
-
-  # ===========================================================================
-  # GET_DESCRIPTION FALLBACK TEST
-  # ===========================================================================
-
-  # Test: Description falls back to "Application" for packages without meta.description
-  # Note: Most nixpkgs packages have descriptions, so we verify the fallback logic
-  # by checking that packages WITH descriptions don't get "Application"
-  internal-description-not-fallback =
-    mkBuildCheck "internal-description-not-fallback"
-      (deferredAppsLib.mkDeferredApp { pname = "hello"; })
-      ''
-        comment=$(grep '^Comment=' "$drvPath/share/applications/hello.desktop" | cut -d= -f2-)
-
-        # hello definitely has a description, so it should NOT be "Application"
-        test "$comment" != "Application" || \
-          { echo "FAIL: hello has a description, should not fall back to 'Application'"; exit 1; }
-
-        echo "OK: Description is '$comment' (not fallback)"
-      '';
+      };
+      "WITH" =
+        !isUnfree {
+          licenseType = "exception";
+          operator = "WITH";
+          license = mit;
+          exception = mit;
+        };
+    };
 
   # ===========================================================================
   # ERROR MESSAGES

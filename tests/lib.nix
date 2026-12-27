@@ -138,6 +138,15 @@ let
       touch $out
     '';
 
+  # Several conditions in one check, each with a name for the error
+  mkChecks =
+    name: conditions:
+    let
+      failed = lib.attrNames (lib.filterAttrs (_: holds: !holds) conditions);
+    in
+    assert lib.assertMsg (failed == [ ]) "${name}: ${lib.concatStringsSep ", " failed}";
+    mkCheck name true;
+
   # Helper to verify a derivation builds and has expected structure
   mkBuildCheck =
     name: drv: checks:
@@ -152,6 +161,66 @@ let
         echo "All checks passed!"
         touch $out
       '';
+
+  # Build launchers and look at what is in them. Each one is a set of:
+  #   args: the arguments of mkDeferredApp
+  #   commands: everything in bin, in the order of ls
+  #   script: variables that the script must set, NAME="value"
+  #   entry: lines of the desktop entry, with OUT for the path of the launcher
+  mkLauncherCheck =
+    name: cases:
+    pkgs.runCommand "check-${name}" { } ''
+      fail() { echo "FAIL: $1"; exit 1; }
+      has() { grep -qxF -- "$2" "$1" || { cat "$1"; fail "no line: $2"; }; }
+      ${lib.concatMapStrings (
+        {
+          args,
+          commands,
+          script ? [ ],
+          entry ? [ ],
+        }:
+        let
+          launcher = deferredAppsLib.mkDeferredApp args;
+          inherit (launcher) deferred;
+          lines = file: lib.concatMapStrings (line: "has ${file} ${lib.escapeShellArg line}\n");
+        in
+        ''
+          launcher=${launcher}
+          echo "Launcher: $launcher"
+          script="$launcher/libexec/deferred-${deferred.name}"
+          [ -x "$script" ] || fail "no script"
+          ${lines "\"$script\"" (map (line: "_deferred_${line}") script)}
+          ${
+            if commands == [ ] then
+              ''
+                [ ! -e "$launcher/bin" ] || fail "has a command"
+              ''
+            else
+              ''
+                [ "$(ls "$launcher/bin" | tr '\n' ' ')" = "${toString commands} " ] || fail "commands: $(ls "$launcher/bin")"
+                for command in "$launcher"/bin/*; do
+                  [ "$(readlink "$command")" = "$script" ] || fail "$command is another program"
+                done
+              ''
+          }
+          ${
+            if deferred.cliOnly then
+              ''
+                [ ! -e "$launcher/share/applications" ] || fail "has a desktop entry"
+                [ ! -e "$launcher/share/icons" ] || fail "has an icon"
+              ''
+            else
+              ''
+                sed "s|$launcher|OUT|g" "$launcher/share/applications/${deferred.desktopId}" > entry
+                ${lines "entry" entry}
+                icon=$(sed -n 's|^Icon=OUT/||p' entry)
+                [ -z "$icon" ] || [ -f "$launcher/$icon" ] || fail "no icon file"
+              ''
+          }
+        ''
+      ) cases}
+      touch $out
+    '';
 
   # Helper to test that an expression fails when evaluated
   # This forces drvPath evaluation which triggers most validation errors
@@ -290,7 +359,9 @@ in
     forceEvalHomePackages
     # Generic helpers
     mkCheck
+    mkChecks
     mkBuildCheck
+    mkLauncherCheck
     testShouldFail
     testListShouldFail
     mkCheckValidator
