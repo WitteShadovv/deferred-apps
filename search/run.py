@@ -628,6 +628,9 @@ NETWORK_RE = re.compile(
 INTERRUPTED_RE = re.compile(
     r"unable to download '|\(curl error: |Connection reset by peer"
 )
+# What a cache says when it is down. A cache without access rights answers 401 or 403,
+# and trying again does not help then.
+CACHE_DOWN_RE = re.compile(r"unable to download '[^']*': (?!HTTP error 4(?!08|29))")
 INTERRUPTED = "interrupted", "The download was interrupted. Please try again."
 DISK_RE = re.compile(r"No space left on device|Disk quota exceeded|disk is full")
 DAEMON_RE = re.compile(
@@ -974,8 +977,11 @@ def examine(found, box):
     size = SIZE_RE.search(output)
     builds = re.search(r"(?:these (\d+)|this) derivations? will be built", output)
     # Nix only warns about caches that do not answer, and goes on without them
-    if NETWORK_RE.search(split_warnings(output)[1]) and not size:
+    warnings = split_warnings(output)[1]
+    if NETWORK_RE.search(warnings) and not size:
         raise Failure("offline", "There is no connection to the server.", output)
+    if CACHE_DOWN_RE.search(warnings) and not size:
+        raise Failure(*INTERRUPTED, output)
     # Nix says this and still reports success
     if "know how to build these paths" in output or (builds and not found["unfree"]):
         # Without space for its cache, Nix does not find what the binary caches have

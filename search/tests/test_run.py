@@ -911,6 +911,26 @@ class Errors(Case):
         events = self.assert_error("offline")
         self.assertEqual([e["event"] for e in events], ["lookup", "error"])
 
+    def test_cache_that_is_down_before_the_plan(self):
+        """The app is in the cache, so nobody should hear that it is not."""
+        warning = "warning: unable to download 'https://x/nix-cache-info': {}"
+        down = "Failure when receiving data from the peer (56) Connection reset by peer"
+        for reason, code in (
+            ("HTTP error 503", "interrupted"),
+            ("HTTP error 429", "interrupted"),
+            (down, "interrupted"),
+            ("HTTP error 403", "uncached"),
+            ("HTTP error 503; retrying in 1446 ms (attempt 1/5)", "uncached"),
+        ):
+            with self.subTest(reason=reason):
+                self.answer("dry", warning.format(reason), REFUSED, status=0)
+                self.assert_error(code)
+        # Nix would build all of them, such as compilers
+        builds = "these 900 derivations will be built:"
+        self.app("vendor", unfree=True)
+        self.answer("dry", warning.format("HTTP error 503"), builds, status=0)
+        self.assert_error("interrupted", "vendor.app", "--yes")
+
     def test_offline_unfree(self):
         self.app("vendor", unfree=True)
         self.answer("dry", OFFLINE, "these 900 derivations will be built:", status=0)
