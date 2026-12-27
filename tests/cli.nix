@@ -683,6 +683,26 @@ in
       expect 1
       grep -qx "deferred-apps: No space left on device" stderr || fail "full disk: $(cat stderr)"
     fi
+    # A full quota. The build sandbox has none, so an output that fails once stands in.
+    cat > quota.py <<'PY'
+    import errno, io, os, runpy, sys
+    class Output(io.StringIO):
+        failed = False
+        def fileno(self):
+            return 1
+        def flush(self):
+            if not self.failed:
+                self.failed = True
+                raise OSError(errno.EDQUOT, os.strerror(errno.EDQUOT))
+    sys.stdout = Output()
+    sys.argv.pop(0)
+    runpy.run_path(sys.argv[0], run_name="__main__")
+    PY
+    read -r interpreter _ < ${cli}/bin/deferred-apps
+    status=0
+    "''${interpreter#\#!}" -I quota.py ${cli}/bin/deferred-apps status > stdout 2> stderr || status=$?
+    expect 1
+    grep -qx "deferred-apps: Disk quota exceeded" stderr || fail "full quota: $(cat stderr)"
     FAKE_NO_DAEMON=1 unread doctor
     expect 1
     unread fetch alpha

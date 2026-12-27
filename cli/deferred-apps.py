@@ -3241,7 +3241,7 @@ if __name__ == "__main__":
             # Others end here before they have done their work
             code = EXIT_OK if sys.argv[1] in READ_ONLY else EXIT_FAILED
     except OSError as error:
-        if error.errno != errno.ENOSPC:
+        if error.errno not in (errno.ENOSPC, errno.EDQUOT):
             raise
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         warn(error.strerror)
