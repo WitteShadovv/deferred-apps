@@ -61,6 +61,20 @@ fi
 printf -- '- Smoke test: in the candidate.\n' > changelog.d/smoke-test.added.md
 git add --all
 git commit --quiet --message 'first change'
+
+# Only release versions are accepted, with or without the v
+[[ $(./scripts/release-metadata.sh --version "${version#v}" --field tag) == "$version" ]] \
+  || fail "the tag of ${version#v} is not $version"
+for wrong in '' v 0.0 0.0.0.0 vv0.0.0 v0.0.0- v0.0.0_1 'v0.0.0 ' $'v0.0.0\n' latest --check; do
+  if ./scripts/release-metadata.sh --version "$wrong" --field tag > /dev/null 2>&1; then
+    fail "this has a tag, but is not a version: '$wrong'"
+  fi
+  if ./scripts/prepare-release.sh --version "$wrong" > /dev/null 2>&1; then
+    fail "this was prepared, but is not a version: '$wrong'"
+  fi
+done
+[[ -z $(git status --porcelain) ]] || fail 'a refused version changed files'
+
 prepare_and_check "$candidate"
 expect_note "$candidate" '- Smoke test: in the candidate.'
 git tag "$candidate"
@@ -107,6 +121,16 @@ expect_note "$version" '- Smoke test: by hand.'
 if grep -qF "## $version - 2000-01-01" CHANGELOG.md; then
   fail 'preparing again kept the date of the first preparation'
 fi
+
+# What release.yml publishes. That job has no Nix.
+mkdir "$tmpdir/bin"
+printf '#!/bin/sh\nexit 1\n' > "$tmpdir/bin/nix"
+chmod +x "$tmpdir/bin/nix"
+mv "dist/deferred-apps-$version.tar.gz" "$tmpdir/checked.tar.gz"
+tarball=$(PATH="$tmpdir/bin:$PATH" ./scripts/create-release-source-tarball.sh --version "$version")
+[[ $tarball == "$clone/dist/deferred-apps-$version.tar.gz" ]] \
+  || fail "the tarball has another path: $tarball"
+cmp "$tarball" "$tmpdir/checked.tar.gz" || fail 'the published tarball is not the checked one'
 
 # What a user runs
 sha256=$(sed -n 's/^ *sha256 = "\(.*\)";$/\1/p' README.md | sort -u)
