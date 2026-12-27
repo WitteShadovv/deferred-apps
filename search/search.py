@@ -126,8 +126,12 @@ def stem(word):
     return word
 
 
-def matches(word, vocabulary):
-    """Which words of the index match a word of the query, and how well."""
+def matches(word, vocabulary, purposes):
+    """Which words of the index match a word of the query, and how well.
+
+    `purposes` are the words that say what apps are for. A query can begin with one, as in
+    "musikprogramm". A short part of a name says nothing: WireGuard is not Wire.
+    """
     found = {}
     base = stem(word)
     for other in vocabulary:
@@ -136,7 +140,7 @@ def matches(word, vocabulary):
         elif other.startswith(word):
             found[other] = PREFIX
         elif (
-            len(other) >= 4
+            len(other) >= (4 if other in purposes else 7)
             and word.startswith(other)
             or len(base) >= 4
             and other.startswith(base)
@@ -174,7 +178,12 @@ def prepared(index):
     if _prepared is None or _prepared[0] is not index:
         fields = {attribute: prepare(entry) for attribute, entry in index.items()}
         parts = [part for words in fields.values() for part in words.values()]
-        _prepared = index, fields, {word for part in parts for word in part}
+        purposes = {
+            word
+            for words in fields.values()
+            for word in words["generic"] + words["keywords"]
+        }
+        _prepared = index, fields, {word for part in parts for word in part}, purposes
     return _prepared[1:]
 
 
@@ -213,8 +222,8 @@ def rank(words, index, ready=frozenset()):
         # Nothing to search for: what can start at once, then by name
         return sorted(index, key=lambda a: (a not in ready, fold(index[a]["name"]), a))
 
-    fields, vocabulary = prepared(index)
-    found = {word: matches(word, vocabulary) for word in query}
+    fields, vocabulary, purposes = prepared(index)
+    found = {word: matches(word, vocabulary, purposes) for word in query}
     # A word that no app has does not change what the others mean: "zen browser"
     asked, query = len(query), [word for word in query if found[word]] or query
 

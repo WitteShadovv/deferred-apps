@@ -202,6 +202,13 @@ class Ranking(unittest.TestCase):
         # but one known word of three is not enough
         self.assertEqual(first("qqqq zzzz browser"), [])
 
+    def test_start_of_a_word(self):
+        self.assertIn("strawberry", first("musikprogramm", limit=100))
+        self.assertEqual(first("spotifyapp"), ["spotify"])
+        # A part of the name of Wire, or of a description, says nothing
+        self.assertEqual(first("wireguard"), [])
+        self.assertEqual(first("powershell"), [])
+
     def test_prefix_typo_accent_case(self):
         self.assertEqual(first("spot")[0], "spotify")
         self.assertEqual(first("spotfiy")[0], "spotify")
