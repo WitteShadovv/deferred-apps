@@ -273,7 +273,8 @@ class Session:
     def run(self):
         """Show the window until it is closed. Returns the exit status."""
         before = {
-            number: signal.signal(number, self.on_signal) for number in run.STOP_SIGNALS
+            number: signal.signal(number, self.on_signal)
+            for number in run.stop_signals()
         }
         self.window.appear()
         try:

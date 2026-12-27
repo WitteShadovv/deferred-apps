@@ -441,6 +441,17 @@ class OpenTest(Case):
         self.assertEqual(self.windows()[-1], "progress")
         self.assertTrue(self.exists("stopped"))
 
+    def test_nohup(self):
+        """The window does not close with the terminal."""
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        self.program("run", PLAN, {"exit": 10})
+        self.program("run-yes", PLAN, 3, {"event": "starting"})
+        timer = threading.Timer(1.5, os.kill, (os.getpid(), signal.SIGHUP))
+        timer.start()
+        self.assertEqual(self.start(), 0)
+        timer.join()
+        self.assertFalse(self.exists("stopped"))
+
     def test_sigterm_leaves_a_started_app_alone(self):
         opener.EARLY_EXIT = 10
         self.program("run", {"event": "starting"}, 2)

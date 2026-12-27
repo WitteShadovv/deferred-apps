@@ -564,6 +564,19 @@ class Start(Case):
             for number in ours:
                 self.assertFalse(int(line.split()[1], 16) >> (number - 1) & 1, line)
 
+    def test_nohup(self):
+        """The app outlives the terminal, and so does a download."""
+        before = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        self.addCleanup(signal.signal, signal.SIGHUP, before)
+        self.scenario["download"]["sleep"] = 1
+        process = self.start("viewer", "--yes")
+        self.wait_until(lambda: "download" in self.steps())
+        process.send_signal(signal.SIGHUP)
+        self.assertEqual(process.wait(WAIT), 0)
+        self.assertEqual(self.read("started"), "viewer 1\n")
+        ignored = int(self.read("signals").splitlines()[1].split()[1], 16)
+        self.assertTrue(ignored >> (signal.SIGHUP - 1) & 1)
+
     def test_nix_gets_a_clean_environment(self):
         self.run_app("viewer")
         environment = json.loads(self.read("environment-lookup"))

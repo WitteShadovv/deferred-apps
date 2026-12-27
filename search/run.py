@@ -154,6 +154,12 @@ _stop_pipe = None  # gets the number of the signal, None when used as a library
 _events_pipe = None  # where the events go, None without --events
 
 
+def stop_signals():
+    """Without SIGHUP under `nohup`, which ignores it for the app as well."""
+    ignored = signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+    return [n for n in STOP_SIGNALS if not (ignored and n == signal.SIGHUP)]
+
+
 def catch_stop_signals():
     """From now on, signals only end the work where check_stop or wait_for runs.
 
@@ -164,7 +170,7 @@ def catch_stop_signals():
     if _stop_pipe is None:
         _stop_pipe, writer = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
         signal.set_wakeup_fd(writer, warn_on_full_buffer=False)
-    for number in STOP_SIGNALS:
+    for number in stop_signals():
         signal.signal(number, lambda *_: None)
 
 
@@ -1468,36 +1474,37 @@ def hand_over(commands, report, lock=None):
         # The launcher of flatnix can ask Nix something outside of the sandbox
         environment["NIX_USER_CONF_FILES"] = os.devnull
     # A request that arrives from here on waits, until it is clear what it means
-    signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+    signals = stop_signals()
+    signal.pthread_sigmask(signal.SIG_BLOCK, signals)
     try:
         if lock is not None:
             lock.note_start()
         # The last check. Nothing slow, such as a file, may come before the report.
         check_stop()
-        if pending := signal.sigpending() & set(STOP_SIGNALS):
+        if pending := signal.sigpending() & set(signals):
             raise Cancelled(min(pending))
         report("starting")
     except BaseException:
         if lock is not None:
             lock.forget_start()  # so that whoever waits does not count on it
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
         raise
     if isinstance(report, Events):
         # The reader knows now that the app starts, so requests have no effect any
         # more. Unblock only after that, and before SIG_DFL: Linux keeps a blocked
         # signal waiting even if it is ignored.
-        for number in STOP_SIGNALS:
+        for number in signals:
             signal.signal(number, signal.SIG_IGN)
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
         # Someone may press Cancel before "starting" has been read, and would
         # otherwise hit the app
         time.sleep(CANCEL_GRACE)
     report.detach_app()
     # The app inherits what is ignored or blocked. Python itself ignores the last two.
-    for number in (*STOP_SIGNALS, signal.SIGPIPE, signal.SIGXFSZ):
+    for number in (*signals, signal.SIGPIPE, signal.SIGXFSZ):
         signal.signal(number, signal.SIG_DFL)
     # In a terminal, Ctrl+C counts up to here: it ends this process before the start
-    signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
     try:
         for other in others:
             os.posix_spawn(other[0], other, environment)
