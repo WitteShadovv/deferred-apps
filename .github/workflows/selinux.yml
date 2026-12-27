@@ -10,8 +10,11 @@ on:
     paths: &paths
       - ".github/workflows/selinux.yml"
       - "modules/confined-logins.nix"
+      - "modules/flatnix.nix"
       - "modules/nixos.nix"
       - "modules/system-fetch.nix"
+      - "search/run.py"
+      - "search/sandbox.py"
       - "tests/selinux/**"
   pull_request:
     paths: *paths

@@ -307,6 +307,18 @@ class Command(unittest.TestCase):
             self.run_search("--json", "--limit", "many", "vlc").returncode, 2
         )
 
+    def test_closed_output(self):
+        program = os.path.join(os.path.dirname(HERE), "main.py")
+        done = subprocess.run(
+            ["sh", "-c", 'exec "$@" >&-', "sh", sys.executable, program]
+            + ["search", "vlc"],
+            check=False,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        self.assertNotIn("Traceback", done.stderr)
+        self.assertEqual(done.returncode, 0)
+
     def test_speed(self):
         def cpu():
             t = os.times()

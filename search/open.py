@@ -48,7 +48,7 @@ def load_window():
     """The module window. Loading it takes a moment and changes the environment."""
     global _window, _environment
     if _window is None:
-        _environment = dict(os.environ)
+        _environment = run.user_environment()
         import window
 
         _window = window
@@ -57,7 +57,8 @@ def load_window():
 
 def app_environment():
     """What the app inherits: the environment of the user."""
-    environment = dict(os.environ if _environment is None else _environment)
+    given = run.user_environment() if _environment is None else _environment
+    environment = dict(given)
     environment.pop("DEFERRED_APPS_SEARCH_ICONS", None)
     return environment
 
@@ -273,7 +274,8 @@ class Session:
     def run(self):
         """Show the window until it is closed. Returns the exit status."""
         before = {
-            number: signal.signal(number, self.on_signal) for number in run.STOP_SIGNALS
+            number: signal.signal(number, self.on_signal)
+            for number in run.stop_signals()
         }
         self.window.appear()
         try:

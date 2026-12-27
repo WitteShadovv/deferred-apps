@@ -564,6 +564,19 @@ class Start(Case):
             for number in ours:
                 self.assertFalse(int(line.split()[1], 16) >> (number - 1) & 1, line)
 
+    def test_nohup(self):
+        """The app outlives the terminal, and so does a download."""
+        before = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        self.addCleanup(signal.signal, signal.SIGHUP, before)
+        self.scenario["download"]["sleep"] = 1
+        process = self.start("viewer", "--yes")
+        self.wait_until(lambda: "download" in self.steps())
+        process.send_signal(signal.SIGHUP)
+        self.assertEqual(process.wait(WAIT), 0)
+        self.assertEqual(self.read("started"), "viewer 1\n")
+        ignored = int(self.read("signals").splitlines()[1].split()[1], 16)
+        self.assertTrue(ignored >> (signal.SIGHUP - 1) & 1)
+
     def test_nix_gets_a_clean_environment(self):
         self.run_app("viewer")
         environment = json.loads(self.read("environment-lookup"))
@@ -632,6 +645,16 @@ class Expiry(Case):
         self.new_nixpkgs("b")
         self.app(version="2")
         self.scenario["dry"] = {"lines": [OFFLINE, REFUSED]}
+        self.assertEqual(self.run_app("viewer")[0], 0)
+        self.assertEqual(self.read("started"), "viewer 1\n")
+
+    def test_new_nixpkgs_and_a_cache_that_breaks_off(self):
+        self.accept()
+        self.forget_calls()
+        self.new_nixpkgs("b")
+        self.app(version="2")
+        error = "error: unable to download 'x.narinfo': HTTP error 503"
+        self.scenario["dry"] = {"lines": [error], "status": 1}
         self.assertEqual(self.run_app("viewer")[0], 0)
         self.assertEqual(self.read("started"), "viewer 1\n")
 
@@ -802,6 +825,12 @@ class Errors(Case):
             events = self.assert_error("not-in-index", name)
             self.assertIn("Did you mean: deferred-apps open v", events[-1]["details"])
 
+    def test_no_suggestion_without_letters(self):
+        for name in ("", "???", "🎬"):
+            with self.subTest(name=name):
+                events = self.assert_error("not-in-index", "--", name)
+                self.assertEqual(events[-1]["details"], "")
+
     def test_damaged_index(self):
         apps = {"viewer": {"generic": "No name"}}
         for index in ([], {}, {"apps": []}, {"apps": apps}, {"apps": {"viewer": 1}}):
@@ -901,6 +930,38 @@ class Errors(Case):
         events = self.assert_error("offline")
         self.assertEqual([e["event"] for e in events], ["lookup", "error"])
 
+    def test_cache_that_is_down_before_the_plan(self):
+        """The app is in the cache, so nobody should hear that it is not."""
+        warning = "warning: unable to download 'https://x/nix-cache-info': {}"
+        down = "Failure when receiving data from the peer (56) Connection reset by peer"
+        for reason, code in (
+            ("HTTP error 503", "interrupted"),
+            ("HTTP error 429", "interrupted"),
+            (down, "interrupted"),
+            ("HTTP error 403", "uncached"),
+            ("HTTP error 503; retrying in 1446 ms (attempt 1/5)", "uncached"),
+            (
+                "HTTP error 503\n\n  response body:\n\n  Busy; retrying in 9 ms",
+                "uncached",
+            ),
+        ):
+            with self.subTest(reason=reason):
+                self.answer("dry", warning.format(reason), REFUSED, status=0)
+                self.assert_error(code)
+        # With the setting `fallback`
+        error = "error: unable to download 'https://x/a.narinfo': HTTP error 503"
+        self.answer("dry", error, REFUSED, status=0)
+        self.assert_error("interrupted")
+        # Nix would build all of them, such as compilers
+        builds = "these 900 derivations will be built:"
+        self.app("vendor", unfree=True)
+        self.answer("dry", warning.format("HTTP error 503"), builds, status=0)
+        self.assert_error("interrupted", "vendor.app", "--yes")
+        # Everything it needs is here, and another cache may be down for weeks
+        one = "this derivation will be built:"
+        self.answer("dry", warning.format("HTTP error 503"), one, status=0)
+        self.assertEqual(self.run_app("vendor.app")[0], 10)
+
     def test_offline_unfree(self):
         self.app("vendor", unfree=True)
         self.answer("dry", OFFLINE, "these 900 derivations will be built:", status=0)
@@ -925,7 +986,7 @@ class Errors(Case):
             (("error: unable to download 'x': Could not resolve hostname",), "offline"),
             (("error: writing to file: No space left on device",), "disk"),
             (("error: Cannot build 'x'. Reason: builder failed",), "failed"),
-            (("error: unable to download 'x': HTTP error 500",), "failed"),
+            (("error: unable to download 'x': HTTP error 500",), "interrupted"),
         ):
             with self.subTest(lines=lines):
                 self.answer("download", *lines)
@@ -1199,6 +1260,25 @@ class Twice(Case):
         self.assertEqual(self.finish(first)[0], 0)
         self.assertEqual(self.finish(second)[0], 0)
         self.assertEqual(self.read("started"), "viewer 1\nviewer 2\n")
+
+    def test_lock_that_is_a_link(self):
+        """An app could put it there, to a file that it cannot change itself."""
+        self.write("precious", "text")
+        locks = self.path("home/.local/state/deferred-apps/get/locks")
+        os.makedirs(locks)
+        os.symlink(self.path("precious"), f"{locks}/viewer.lock")
+        self.assert_error("failed")
+        self.assertEqual(self.read("precious"), "text")
+
+    def test_new_file_that_is_a_link(self):
+        self.write("precious", "text")
+        path = self.path("state.json")
+        for _ in range(2):
+            os.symlink(self.path("precious"), f"{path}.{os.getpid()}.tmp")
+            run.write_json(path, {"a": 1})
+            self.assertEqual(run.read_json(path), {"a": 1})
+            self.assertEqual(self.read("precious"), "text")
+            self.assertFalse(os.path.islink(path))
 
     def test_the_lock_ends_with_the_start(self):
         self.start("viewer", "--yes", "--events", FAKE_APP_RUNS="1")

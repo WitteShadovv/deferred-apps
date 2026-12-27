@@ -1966,6 +1966,15 @@ in
     started fake-new
   '';
 
+  wrapper-update-full-disk = mkUpdateCheck "wrapper-update-full-disk" { } ''
+    launch
+    settle
+    # No file can get any content, as on a full disk
+    (trap "" XFSZ; ulimit -f 0; ./wrapper 2> /dev/null) | grep -qx "launched: fake-new " ||
+      fail "should start the update"
+    [ "$(ls -A "$UPDATES" | grep -vcxE 'fake|fake\.waiting')" = 0 ] || fail "left files behind: $(ls -A "$UPDATES")"
+  '';
+
   # The download outlives the app and its terminal
   wrapper-update-detached = mkUpdateCheck "wrapper-update-detached" { } ''
     hold
@@ -3383,6 +3392,23 @@ in
     minFreeSpaceMb = 1;
   });
 
+  # With an exported SHELLOPTS, every bash that the app runs has the options in it
+  wrapper-environment-options = mkRuntimeCheck "wrapper-environment-options" (packageApp { }) ''
+    install_fake() {
+      mkdir -p "$1/bin"
+      printf '#!%s\necho "options: $SHELLOPTS"\n' "$BASH" > "$1/bin/fake"
+      chmod +x "$1/bin/fake"
+      echo "$1" >> "$VALID"
+    }
+    export -f install_fake
+    # The first launch downloads, the second one takes the short way of quick.sh
+    for launch in first second; do
+      env SHELLOPTS=braceexpand ./wrapper > stdout 2> stderr || fail "$launch launch"
+      grep -q "^options: .*braceexpand" stdout || fail "$launch launch: lost the option of the user"
+      ! grep -E "errexit|nounset|pipefail" stdout || fail "$launch launch: the app sees options of the wrapper"
+    done
+  '';
+
   wrapper-environment-update = mkUpdateCheck "wrapper-environment-update" { } ''
     printf '#!%s\nenv > seen-by-app\n' "$BASH" > "$OLD/bin/fake"
     grep -oE '[A-Za-z_][A-Za-z0-9_]*' wrapper | sort -u | grep -vxE \
@@ -3480,6 +3506,15 @@ in
     touch flatpak-info
     FAKE_REFUSED=1 launch
     expect "it runs inside a sandbox"
+  '';
+
+  # Nix can print a lot if many downloads fail at once
+  wrapper-failure-full-disk = mkRuntimeCheck "wrapper-failure-full-disk" (packageApp { }) ''
+    export FAKE_FAIL=1 FAKE_ERROR="error: writing to file: No space left on device$(printf ' %.0s' {1..70000})"
+    # No file can get any content, as on a full disk
+    messages=$( (trap "" XFSZ; ulimit -f 0; ./wrapper 2>&1) || true)
+    grep -qx "deferred-apps: Could not download fake: the disk is full." <<<"$messages" ||
+      fail "should give the reason: ''${messages: -300}"
   '';
 
   # The first line of the log says how the last start ended, for `deferred-apps doctor`

@@ -154,6 +154,12 @@ _stop_pipe = None  # gets the number of the signal, None when used as a library
 _events_pipe = None  # where the events go, None without --events
 
 
+def stop_signals():
+    """Without SIGHUP under `nohup`, which ignores it for the app as well."""
+    ignored = signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+    return [n for n in STOP_SIGNALS if not (ignored and n == signal.SIGHUP)]
+
+
 def catch_stop_signals():
     """From now on, signals only end the work where check_stop or wait_for runs.
 
@@ -164,7 +170,7 @@ def catch_stop_signals():
     if _stop_pipe is None:
         _stop_pipe, writer = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
         signal.set_wakeup_fd(writer, warn_on_full_buffer=False)
-    for number in STOP_SIGNALS:
+    for number in stop_signals():
         signal.signal(number, lambda *_: None)
 
 
@@ -399,8 +405,11 @@ def read_json(path):
 def write_json(path, value):
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     temporary = f"{path}.{os.getpid()}.tmp"
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(temporary)
     try:
-        with open(temporary, "w", encoding="utf-8") as file:
+        # "x" does not follow a link that an app has put here
+        with open(temporary, "x", encoding="utf-8") as file:
             json.dump(value, file)
         os.replace(temporary, path)
     except BaseException:
@@ -425,7 +434,8 @@ def load_index():
 
 def suggestion(text, index):
     """What to type instead, for people who know only the name of the app."""
-    best = search.rank(text, index)[:1]
+    # Without any letters, such as "???", the search has all apps
+    best = search.rank(text, index)[:1] if search.split(text) else []
     return f"Did you mean: deferred-apps open {best[0]}" if best else ""
 
 
@@ -628,6 +638,12 @@ NETWORK_RE = re.compile(
 INTERRUPTED_RE = re.compile(
     r"unable to download '|\(curl error: |Connection reset by peer"
 )
+# What a cache says when it is down. A cache without access rights answers 401 or 403,
+# and trying again does not help then.
+CACHE_DOWN_RE = re.compile(r"unable to download '[^']*': (?!HTTP error 4(?!08|29))")
+# A proprietary app and its vendor files. With more, parts of nixpkgs are missing.
+FEW_BUILDS = 10
+INTERRUPTED = "interrupted", "The download was interrupted. Please try again."
 DISK_RE = re.compile(r"No space left on device|Disk quota exceeded|disk is full")
 DAEMON_RE = re.compile(
     r"cannot connect to socket|not allowed to connect|cannot open connection to remote"
@@ -719,13 +735,16 @@ def nix_output(command, offline=False):
 def split_warnings(messages):
     """Nix goes on after a warning, so only the errors tell why it failed."""
     errors, warnings, target = [], [], None
+    begin = 0  # of the last warning
     for line in messages.splitlines():
         if line.startswith("warning:"):
-            target = warnings
+            target, begin = warnings, len(warnings)
         elif line.startswith("error:") or target is None:
             target = errors
-        if not (line.startswith("warning:") and "retrying in" in line):
-            target.append(line)
+        target.append(line)
+        # Not the last try. Nix can print the answer of the server before these words.
+        if target is warnings and "retrying in" in line:
+            del warnings[begin:]
     return "\n".join(errors), "\n".join(warnings)
 
 
@@ -745,9 +764,7 @@ def explain(messages, what):
     if NETWORK_RE.search(errors):
         return Failure("offline", "There is no connection to the server.", messages)
     if INTERRUPTED_RE.search(errors):
-        return Failure(
-            "failed", "The download was interrupted. Please try again.", messages
-        )
+        return Failure(*INTERRUPTED, messages)
     return Failure("failed", what, messages)
 
 
@@ -974,9 +991,16 @@ def examine(found, box):
 
     size = SIZE_RE.search(output)
     builds = re.search(r"(?:these (\d+)|this) derivations? will be built", output)
-    # Nix only warns about caches that do not answer, and goes on without them
-    if NETWORK_RE.search(split_warnings(output)[1]) and not size:
+    count = int(builds[1] or 1) if builds else 0
+    # Nix only tells about caches that do not answer, and goes on without them. With the
+    # setting `fallback`, it calls that an error.
+    problems = "\n".join(split_warnings(output))
+    if NETWORK_RE.search(problems) and not size:
         raise Failure("offline", "There is no connection to the server.", output)
+    # A proprietary app does not need the cache if all it builds from is here
+    alone = found["unfree"] and 0 < count <= FEW_BUILDS
+    if CACHE_DOWN_RE.search(problems) and not size and not alone:
+        raise Failure(*INTERRUPTED, output)
     # Nix says this and still reports success
     if "know how to build these paths" in output or (builds and not found["unfree"]):
         # Without space for its cache, Nix does not find what the binary caches have
@@ -987,7 +1011,7 @@ def examine(found, box):
             "This app is not available ready-made and would have to be built on this computer.",
             output,
         )
-    transfer = Transfer(builds=int(builds[1] or 1) if builds else 0)
+    transfer = Transfer(builds=count)
     if size:
         transfer.download_bytes = round(float(size[1]) * UNITS.get(size[2], 1))
         transfer.unpacked_bytes = round(float(size[3]) * UNITS.get(size[4], 1))
@@ -1135,7 +1159,9 @@ class Lock:
     def __init__(self, attribute):
         directory = state_directory("locks")
         os.makedirs(directory, mode=0o700, exist_ok=True)
-        flags = os.O_RDWR | os.O_CREAT | os.O_CLOEXEC
+        # The start writes into this file. An app with access to the directory could
+        # have put a link to another file here.
+        flags = os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW
         self.descriptor = os.open(
             os.path.join(directory, f"{attribute}.lock"), flags, 0o600
         )
@@ -1407,6 +1433,20 @@ def file_words(outpath, program):
 # ----------------------------------------------------------------------------
 
 
+def user_environment():
+    """The environment as it was given to this process.
+
+    Python sets LC_CTYPE=C.UTF-8 if there is no language, or one that it does not find.
+    """
+    environment = dict(os.environ)
+    with contextlib.suppress(OSError), open("/proc/self/environ", "rb") as file:
+        given = re.search(rb"\0LC_CTYPE=([^\0]*)", b"\0" + file.read())
+        environment.pop("LC_CTYPE", None)
+        if given:
+            environment["LC_CTYPE"] = os.fsdecode(given[1])
+    return environment
+
+
 def is_program_name(name):
     return (
         isinstance(name, str)
@@ -1458,41 +1498,42 @@ def hand_over(commands, report, lock=None):
     With several commands, the others start next to it.
     """
     command, *others = commands
-    environment = dict(os.environ)
+    environment = user_environment()
     if sandbox.is_used():
         # The launcher of flatnix can ask Nix something outside of the sandbox
         environment["NIX_USER_CONF_FILES"] = os.devnull
     # A request that arrives from here on waits, until it is clear what it means
-    signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+    signals = stop_signals()
+    signal.pthread_sigmask(signal.SIG_BLOCK, signals)
     try:
         if lock is not None:
             lock.note_start()
         # The last check. Nothing slow, such as a file, may come before the report.
         check_stop()
-        if pending := signal.sigpending() & set(STOP_SIGNALS):
+        if pending := signal.sigpending() & set(signals):
             raise Cancelled(min(pending))
         report("starting")
     except BaseException:
         if lock is not None:
             lock.forget_start()  # so that whoever waits does not count on it
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
         raise
     if isinstance(report, Events):
         # The reader knows now that the app starts, so requests have no effect any
         # more. Unblock only after that, and before SIG_DFL: Linux keeps a blocked
         # signal waiting even if it is ignored.
-        for number in STOP_SIGNALS:
+        for number in signals:
             signal.signal(number, signal.SIG_IGN)
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
         # Someone may press Cancel before "starting" has been read, and would
         # otherwise hit the app
         time.sleep(CANCEL_GRACE)
     report.detach_app()
     # The app inherits what is ignored or blocked. Python itself ignores the last two.
-    for number in (*STOP_SIGNALS, signal.SIGPIPE, signal.SIGXFSZ):
+    for number in (*signals, signal.SIGPIPE, signal.SIGXFSZ):
         signal.signal(number, signal.SIG_DFL)
     # In a terminal, Ctrl+C counts up to here: it ends this process before the start
-    signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
     try:
         for other in others:
             os.posix_spawn(other[0], other, environment)
@@ -1571,7 +1612,7 @@ def run(attribute, accept, report, began=None, files=()):
     except Failure as failure:
         # The version from before nixpkgs changed is better than nothing
         if (
-            failure.code in ("offline", "uncached")
+            failure.code in ("offline", "interrupted", "uncached")
             and before is not None
             and is_here(before, box)
         ):

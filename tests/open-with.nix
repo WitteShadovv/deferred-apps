@@ -217,17 +217,32 @@ in
           env XDG_DATA_DIRS="$1" bash -eu session | xargs
         }
         data=/home/testuser/.local/share/deferred-apps
+        # The packages of the user and the system come before the launchers
         launchers=${lib.escapeShellArg home.home.sessionVariablesExtra}
         both=${lib.escapeShellArg (homeWith searchModule).home.sessionVariablesExtra}
         same() { [ "$1" = "$2" ] || { echo "FAIL: $1"; echo "not:  $2"; exit 1; }; }
         same "$(directories /a:/sw/share "$launchers")" "/a:/sw/share:$data/open-with"
         same "$(directories "" "$launchers")" "/usr/local/share:/usr/share:$data/open-with"
         same "$(directories "/a:/p${last}:/sw${last}" "$launchers")" \
-          "/a:$data/open-with:/p${last}:/sw${last}"
+          "/a:/p${last}:$data/open-with:/sw${last}"
         same "$(directories "/a:/sw${directory}:/sw${last}" "$both")" \
           "/a:/sw${directory}:$data/open-with:/sw${last}:$data/open-unknown"
         touch "$out"
       '';
+
+  # Home Manager translates the variables for fish
+  open-with-home-fish =
+    let
+      fish = (homeWith { programs.fish.enable = true; }).xdg.configFile."fish/config.fish".source;
+    in
+    pkgs.runCommand "check-open-with-home-fish" { nativeBuildInputs = [ pkgs.fish ]; } ''
+      export HOME="$PWD"
+      variables=$(grep -o '/nix/store/[^ ]*hm-session-vars.fish' ${fish} | head -n 1)
+      directories=$(XDG_DATA_DIRS=/a:/b fish --no-config -c "source $variables; env" | sed -n 's/^XDG_DATA_DIRS=//p')
+      [ "$directories" = /a:/b:/home/testuser/.local/share/deferred-apps/open-with ] ||
+        { echo "FAIL: $directories"; exit 1; }
+      touch "$out"
+    '';
 
   # Desktops have to read the directory last, after every profile
   open-with-directory-is-last =
@@ -236,13 +251,11 @@ in
         lib.splitString "\n" nixos.environment.etc."pam/environment".text
       );
       dirs = lib.splitString ":" (lib.removeSuffix "\"" line);
-      shell = home.home.sessionVariablesExtra;
     in
     mkCheck "open-with-directory-is-last" (
       lib.last dirs == "/run/current-system/sw${directory}"
       && lib.elem "/run/current-system/sw/share" dirs
       # The same path after every rebuild, and it leads to the entries
-      && lib.hasInfix ":/home/testuser/.local/share/deferred-apps/open-with" shell
       && lib.hasSuffix directory home.xdg.dataFile."deferred-apps/open-with".source
       && lib.any (package: lib.getName package == "deferred-loupe") home.home.packages
       && !lib.any isOpenWith home.home.packages

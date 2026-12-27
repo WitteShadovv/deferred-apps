@@ -644,6 +644,24 @@ let
   # flatnix itself.
   openWith = mkOpenWith "deferred-apps-open" launchersWithFiles;
   openUnknown = mkOpenWith "deferred-apps-open-unknown" [ search ];
+  # Usage: <script> <directories>, for Home Manager. NixOS names the directory for unknown
+  # files once for each profile. Only the last profile, the system, has it.
+  addOpenDirectories = pkgs.writeShellScript "deferred-apps-data-dirs" (
+    ''
+      dirs="$1"
+    ''
+    + lib.optionalString opensFiles ''
+      before="''${dirs%/share/deferred-apps-open-unknown*}"
+      [ "$before" = "$dirs" ] || before="''${before%:*}"
+      dirs="$before:${config.xdg.dataHome}/deferred-apps/open-with''${dirs#"$before"}"
+    ''
+    + lib.optionalString opensUnknownFiles ''
+      dirs="$dirs:${config.xdg.dataHome}/deferred-apps/open-unknown"
+    ''
+    + ''
+      printf '%s\n' "$dirs"
+    ''
+  );
   openDirectories =
     lib.optional opensFiles "/share/deferred-apps-open"
     ++ lib.optional opensUnknownFiles "/share/deferred-apps-open-unknown";
@@ -1269,20 +1287,11 @@ in
             # a session reads this only once. The entry for unknown files stays the last
             # one, also if NixOS has it.
             // lib.optionalAttrs (options ? home.sessionVariablesExtra) {
-              sessionVariablesExtra = lib.mkIf (opensFiles || opensUnknownFiles) (
-                ''
-                  export XDG_DATA_DIRS="''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-                ''
-                + lib.optionalString opensFiles ''
-                  _deferred_dirs="''${XDG_DATA_DIRS%%/share/deferred-apps-open-unknown*}"
-                  [ "$_deferred_dirs" = "$XDG_DATA_DIRS" ] || _deferred_dirs="''${_deferred_dirs%:*}"
-                  XDG_DATA_DIRS="$_deferred_dirs:${config.xdg.dataHome}/deferred-apps/open-with''${XDG_DATA_DIRS#"$_deferred_dirs"}"
-                  unset _deferred_dirs
-                ''
-                + lib.optionalString opensUnknownFiles ''
-                  XDG_DATA_DIRS="$XDG_DATA_DIRS:${config.xdg.dataHome}/deferred-apps/open-unknown"
-                ''
-              );
+              # In a script, because Home Manager translates these lines for fish and
+              # fails for most of what can change a string.
+              sessionVariablesExtra = lib.mkIf (opensFiles || opensUnknownFiles) ''
+                export XDG_DATA_DIRS="$(${addOpenDirectories} "''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}")"
+              '';
             };
           }
           // lib.optionalAttrs (options ? xdg.dataFile && options ? submoduleSupport.externalPackageInstall) {

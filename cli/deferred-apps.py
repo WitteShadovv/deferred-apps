@@ -343,6 +343,8 @@ def manifest_dirs():
 class Manifests:
     apps: dict = field(default_factory=dict)
     problems: list = field(default_factory=list)
+    # Apps with gcRoot in any manifest, because NixOS and Home Manager can both have one
+    rooted: set = field(default_factory=set)
 
     def add_problem(self, file, message):
         self.problems.append({"file": file, "message": message})
@@ -370,6 +372,8 @@ def load_manifests():
                 result.add_problem(path, str(error))
             else:
                 result.apps.setdefault(app.name, app)
+                if app.gc_root:
+                    result.rooted.add(app.name)
     result.apps = dict(sorted(result.apps.items()))
     return result
 
@@ -764,8 +768,10 @@ def stale_roots(manifests, roots, nix):
         elif owner is None:
             if complete:
                 stale.append((root, "the app is not installed"))
-        elif not owner.gc_root:
+        elif owner.name not in manifests.rooted:
             stale.append((root, "gcRoot is off for this app"))
+        elif not owner.gc_root:
+            continue  # the launcher of the other module may have another version
         elif waiting_update(owner, nix):
             # The launcher still uses the older version
             continue
@@ -3168,6 +3174,23 @@ def build_parser():
     return parser
 
 
+def user_environment():
+    """The environment as it was given to this command, for the apps that it starts.
+
+    Python sets LC_CTYPE=C.UTF-8 if there is no language, or one that it does not find.
+    """
+    environment = dict(os.environ)
+    try:
+        with open("/proc/self/environ", "rb") as file:
+            given = re.search(rb"\0LC_CTYPE=([^\0]*)", b"\0" + file.read())
+    except OSError:
+        return environment
+    environment.pop("LC_CTYPE", None)
+    if given:
+        environment["LC_CTYPE"] = os.fsdecode(given[1])
+    return environment
+
+
 def main():
     # For the shell completions
     if sys.argv[1:] == ["__names"]:
@@ -3180,7 +3203,7 @@ def main():
                 "Set programs.deferredApps.search.enable = true.",
                 EXIT_USAGE,
             )
-        os.execv(SEARCH, [SEARCH, *sys.argv[1:]])
+        os.execve(SEARCH, [SEARCH, *sys.argv[1:]], user_environment())
     args = build_parser().parse_args()
     if args.command == "size" and args.all and args.names:
         raise CliError("give the names of apps, or --all", EXIT_USAGE)

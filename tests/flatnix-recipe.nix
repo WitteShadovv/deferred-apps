@@ -795,6 +795,13 @@ in
     grep -q nix-build calls || fail "did not ask Nix"
     ! grep -q add-root calls || fail "GC root registered again"
 
+    # The link is there, but the app was garbage collected, so Nix does not know the link
+    rm store/app
+    : > calls
+    expect 'SANDBOXED<x>' ./launcher x
+    grep -q "add-root $ROOTS/guiapp" calls || fail "GC root not registered again"
+    [ "$(readlink "$ROOTS/guiapp")" = "$T/store/launch" ] || fail "no GC root after another download"
+
     # keepFor: every start renews the date of the root
     touch -h -d "50 days ago" "$ROOTS/guiapp"
     ./launcher > out 2> err || fail "start"
@@ -1077,6 +1084,23 @@ in
     expect 'DIRECT<>' ./launcher
     chmod -x program
     refuse "lacks the configured program" ./launcher
+  '';
+
+  # With an exported SHELLOPTS, every bash that the app runs has the options in it
+  flatnix-options-of-bash = mkAskCheck "flatnix-options-of-bash" { } ''
+    printf '#!%s\necho "options: $SHELLOPTS"\n' "$BASH" | tee program > sandboxed
+    sed -i "s/^_deferred_EXEC_WORDS=.*/_deferred_EXEC_WORDS=(=--open u)/" launcher-desktop
+    printf '%s\0' "=$T/sandboxed" =--open u > store/launch/desktop
+    mkdir -p "$ANSWERS"
+    for answer in on off; do
+      echo "$answer" > "$ANSWER"
+      env SHELLOPTS=braceexpand ./launcher > out 2> err || fail "$answer"
+      # One process for each file
+      env SHELLOPTS=braceexpand ./launcher-desktop file:///1 file:///2 >> out 2> err || fail "$answer, two files"
+      for _ in {1..50}; do [ "$(wc -l < out)" -lt 3 ] || break; sleep 0.1; done
+      [ "$(grep -c '^options: .*braceexpand' out)" = 3 ] || fail "$answer: lost the option of the user"
+      ! grep -E "errexit|nounset|pipefail|privileged" out || fail "$answer: the app sees options of the launcher"
+    done
   '';
 
   # The entry in the menu passes on what the entry of the app says
@@ -1416,6 +1440,11 @@ in
     : > calls
     expect 'DIRECT<>' ./launcher
     ! grep add-root calls || fail "registered again"
+    # The app was garbage collected, so Nix does not know the links
+    rm store/app
+    : > calls
+    expect 'DIRECT<>' ./launcher
+    [ "$(grep -c "add-root $ROOTS/guiapp" calls)" = 2 ] || fail "not registered again"
     [ -z "$(find "$ROOTS" -type l -mmin +60)" ] || fail "the date was not renewed"
     # Back to the sandbox
     echo on > "$ANSWER"

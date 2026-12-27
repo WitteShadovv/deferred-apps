@@ -141,6 +141,21 @@ in
       [ "$left" = "cowsay-2 jq other tree tree-2" ] || fail "left: $left"
       grep -q hello log || fail "should say what it removed"
 
+      # On a full disk the list of names must stay, or the time of all apps starts again
+      cp -a before/. "$roots"
+      (trap "" XFSZ; ulimit -f 0; "$script" > /dev/null) || fail "should work on a full disk"
+      cp -a before/. "$roots"
+      "$script" > log
+      [ ! -L "$roots/hello" ] || fail "forgot the names on a full disk"
+      # Also if an app is new in the list
+      cp "$roots/../keep-for" complete
+      sed -i '/^hello-2$/d' "$roots/../keep-for"
+      cp "$roots/../keep-for" shorter
+      (trap "" XFSZ; ulimit -f 0; "$script" > /dev/null) || fail "should work with a new app on a full disk"
+      cmp "$roots/../keep-for" shorter || fail "lost the names on a full disk"
+      [ ! -e "$roots/../keep-for.new" ] || fail "left a file behind"
+      cp complete "$roots/../keep-for"
+
       # Home Manager has the same app, and its launcher makes the same links. The longer
       # time counts, and gcRoot = true is forever.
       profile="$HOME/.nix-profile/share/deferred-apps/apps.d"

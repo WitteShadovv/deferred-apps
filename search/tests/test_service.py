@@ -413,6 +413,14 @@ class BusTest(test_run.Case):
         self.assertEqual(self.steps(), steps)
 
     @test_open.needs_window
+    def test_the_app_gets_no_language_from_python(self):
+        app = "#!/bin/sh\necho ${LC_CTYPE-none} >$FAKE_BASE/language\n"
+        self.write(f"{self.ready_made}/bin/viewer", app, 0o755)
+        self.assertIsNone(self.krunner("Run", "gimp", ""))
+        self.wait_until(lambda: self.read("language"))
+        self.assertEqual(self.read("language"), "none\n")
+
+    @test_open.needs_window
     def test_launch_search_shows_a_list(self):
         self.answers(list="pick gimp", question="close")
         self.assertIsNone(self.gnome("LaunchSearch", ["photo", "editor"], 1))
