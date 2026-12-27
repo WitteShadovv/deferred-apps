@@ -1086,6 +1086,23 @@ in
     refuse "lacks the configured program" ./launcher
   '';
 
+  # With an exported SHELLOPTS, every bash that the app runs has the options in it
+  flatnix-options-of-bash = mkAskCheck "flatnix-options-of-bash" { } ''
+    printf '#!%s\necho "options: $SHELLOPTS"\n' "$BASH" | tee program > sandboxed
+    sed -i "s/^_deferred_EXEC_WORDS=.*/_deferred_EXEC_WORDS=(=--open u)/" launcher-desktop
+    printf '%s\0' "=$T/sandboxed" =--open u > store/launch/desktop
+    mkdir -p "$ANSWERS"
+    for answer in on off; do
+      echo "$answer" > "$ANSWER"
+      env SHELLOPTS=braceexpand ./launcher > out 2> err || fail "$answer"
+      # One process for each file
+      env SHELLOPTS=braceexpand ./launcher-desktop file:///1 file:///2 >> out 2> err || fail "$answer, two files"
+      for _ in {1..50}; do [ "$(wc -l < out)" -lt 3 ] || break; sleep 0.1; done
+      [ "$(grep -c '^options: .*braceexpand' out)" = 3 ] || fail "$answer: lost the option of the user"
+      ! grep -E "errexit|nounset|pipefail|privileged" out || fail "$answer: the app sees options of the launcher"
+    done
+  '';
+
   # The entry in the menu passes on what the entry of the app says
   flatnix-ask-arguments = mkAskCheck "flatnix-ask-arguments" { } ''
     mkdir -p "$ANSWERS"

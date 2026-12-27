@@ -204,7 +204,11 @@ main() {
     if [ $# -gt 1 ] && takes_one_argument "${_deferred_words[@]}"; then
       for _deferred_arg in "${@:2}"; do
         expand_command "${_deferred_words[@]}" -- "$_deferred_arg"
-        PATH="$_deferred_USER_PATH" "${_deferred_COMMAND[@]}" &
+        (
+          set +euo pipefail +p
+          PATH="$_deferred_USER_PATH"
+          exec "${_deferred_COMMAND[@]}"
+        ) &
       done
       set -- "$1"
     fi
@@ -215,5 +219,7 @@ main() {
   fi
 
   PATH="$_deferred_USER_PATH"
+  # The app gets all of these options if the user exports SHELLOPTS
+  set +euo pipefail +p
   exec "${_deferred_COMMAND[@]}"
 }

@@ -241,13 +241,18 @@ start_without_sandbox() {
     if [ $# -gt 1 ] && takes_one_argument "${_deferred_EXEC_WORDS[@]}"; then
       for _deferred_arg in "${@:2}"; do
         expand_command "${_deferred_EXEC_WORDS[@]}" -- "$_deferred_arg"
-        PATH="$_deferred_USER_PATH" "$_deferred_PROGRAM" "${_deferred_COMMAND[@]}" &
+        (
+          set +euo pipefail +p
+          PATH="$_deferred_USER_PATH"
+          exec "$_deferred_PROGRAM" "${_deferred_COMMAND[@]}"
+        ) &
       done
       set -- "$1"
     fi
     expand_command "${_deferred_EXEC_WORDS[@]}" -- "$@"
   fi
   PATH="$_deferred_USER_PATH"
+  set +euo pipefail +p # as in flatnix.sh
   exec "$_deferred_PROGRAM" "${_deferred_COMMAND[@]}"
 }
 

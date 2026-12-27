@@ -940,15 +940,24 @@ class Errors(Case):
             (down, "interrupted"),
             ("HTTP error 403", "uncached"),
             ("HTTP error 503; retrying in 1446 ms (attempt 1/5)", "uncached"),
+            ("HTTP error 503\n\n  response body:\n\n  Busy; retrying in 9 ms", "uncached"),
         ):
             with self.subTest(reason=reason):
                 self.answer("dry", warning.format(reason), REFUSED, status=0)
                 self.assert_error(code)
+        # With the setting `fallback`
+        error = "error: unable to download 'https://x/a.narinfo': HTTP error 503"
+        self.answer("dry", error, REFUSED, status=0)
+        self.assert_error("interrupted")
         # Nix would build all of them, such as compilers
         builds = "these 900 derivations will be built:"
         self.app("vendor", unfree=True)
         self.answer("dry", warning.format("HTTP error 503"), builds, status=0)
         self.assert_error("interrupted", "vendor.app", "--yes")
+        # Everything it needs is here, and another cache may be down for weeks
+        one = "this derivation will be built:"
+        self.answer("dry", warning.format("HTTP error 503"), one, status=0)
+        self.assertEqual(self.run_app("vendor.app")[0], 10)
 
     def test_offline_unfree(self):
         self.app("vendor", unfree=True)

@@ -641,6 +641,8 @@ INTERRUPTED_RE = re.compile(
 # What a cache says when it is down. A cache without access rights answers 401 or 403,
 # and trying again does not help then.
 CACHE_DOWN_RE = re.compile(r"unable to download '[^']*': (?!HTTP error 4(?!08|29))")
+# A proprietary app and its vendor files. With more, parts of nixpkgs are missing.
+FEW_BUILDS = 10
 INTERRUPTED = "interrupted", "The download was interrupted. Please try again."
 DISK_RE = re.compile(r"No space left on device|Disk quota exceeded|disk is full")
 DAEMON_RE = re.compile(
@@ -733,13 +735,16 @@ def nix_output(command, offline=False):
 def split_warnings(messages):
     """Nix goes on after a warning, so only the errors tell why it failed."""
     errors, warnings, target = [], [], None
+    begin = 0  # of the last warning
     for line in messages.splitlines():
         if line.startswith("warning:"):
-            target = warnings
+            target, begin = warnings, len(warnings)
         elif line.startswith("error:") or target is None:
             target = errors
-        if not (line.startswith("warning:") and "retrying in" in line):
-            target.append(line)
+        target.append(line)
+        # Not the last try. Nix can print the answer of the server before these words.
+        if target is warnings and "retrying in" in line:
+            del warnings[begin:]
     return "\n".join(errors), "\n".join(warnings)
 
 
@@ -986,11 +991,15 @@ def examine(found, box):
 
     size = SIZE_RE.search(output)
     builds = re.search(r"(?:these (\d+)|this) derivations? will be built", output)
-    # Nix only warns about caches that do not answer, and goes on without them
-    warnings = split_warnings(output)[1]
-    if NETWORK_RE.search(warnings) and not size:
+    count = int(builds[1] or 1) if builds else 0
+    # Nix only tells about caches that do not answer, and goes on without them. With the
+    # setting `fallback`, it calls that an error.
+    problems = "\n".join(split_warnings(output))
+    if NETWORK_RE.search(problems) and not size:
         raise Failure("offline", "There is no connection to the server.", output)
-    if CACHE_DOWN_RE.search(warnings) and not size:
+    # A proprietary app does not need the cache if all it builds from is here
+    alone = found["unfree"] and 0 < count <= FEW_BUILDS
+    if CACHE_DOWN_RE.search(problems) and not size and not alone:
         raise Failure(*INTERRUPTED, output)
     # Nix says this and still reports success
     if "know how to build these paths" in output or (builds and not found["unfree"]):
@@ -1002,7 +1011,7 @@ def examine(found, box):
             "This app is not available ready-made and would have to be built on this computer.",
             output,
         )
-    transfer = Transfer(builds=int(builds[1] or 1) if builds else 0)
+    transfer = Transfer(builds=count)
     if size:
         transfer.download_bytes = round(float(size[1]) * UNITS.get(size[2], 1))
         transfer.unpacked_bytes = round(float(size[3]) * UNITS.get(size[4], 1))
@@ -1427,12 +1436,14 @@ def file_words(outpath, program):
 def user_environment():
     """The environment as it was given to this process.
 
-    Python adds LC_CTYPE=C.UTF-8 if there is no language, or one that it does not find.
+    Python sets LC_CTYPE=C.UTF-8 if there is no language, or one that it does not find.
     """
     environment = dict(os.environ)
     with contextlib.suppress(OSError), open("/proc/self/environ", "rb") as file:
-        if b"\0LC_CTYPE=" not in b"\0" + file.read():
-            environment.pop("LC_CTYPE", None)
+        given = re.search(rb"\0LC_CTYPE=([^\0]*)", b"\0" + file.read())
+        environment.pop("LC_CTYPE", None)
+        if given:
+            environment["LC_CTYPE"] = os.fsdecode(given[1])
     return environment
 
 

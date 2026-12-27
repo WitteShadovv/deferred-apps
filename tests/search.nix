@@ -93,6 +93,7 @@ in
       unset LANG LC_ALL LC_CTYPE
       expect "run vlc, none" "$(${cli}/bin/deferred-apps run vlc)"
       expect "run vlc, none" "$(LANG=xx_XX.UTF-8 ${cli}/bin/deferred-apps run vlc)"
+      expect "run vlc, xx_XX.UTF-8" "$(LC_CTYPE=xx_XX.UTF-8 ${cli}/bin/deferred-apps run vlc)"
       expect "run vlc, C.UTF-8" "$(LC_CTYPE=C.UTF-8 ${cli}/bin/deferred-apps run vlc)"
       touch "$out"
     '';

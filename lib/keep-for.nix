@@ -62,9 +62,13 @@
           ${pkgs.coreutils}/bin/touch --no-dereference -- "$name" || exit
         fi
       done
-      # Only a new list, because writing on a full disk would leave an empty file
+      # Not into the old list, because a full disk would leave an empty file
       wanted=$(printf '%s\n' "''${names[@]}")
-      [ "$recorded" = "$wanted" ] || printf '%s\n' "$wanted" > ../${record}
+      if [ "$recorded" != "$wanted" ]; then
+        printf '%s\n' "$wanted" > ../${record}.new &&
+          ${pkgs.coreutils}/bin/mv -fT -- ../${record}.new ../${record} ||
+          ${pkgs.coreutils}/bin/rm -f -- ../${record}.new
+      fi
 
       apps=(${lib.escapeShellArgs (map (link: link.app) links)})
       hours=(${lib.escapeShellArgs (map (link: link.hours) links)})

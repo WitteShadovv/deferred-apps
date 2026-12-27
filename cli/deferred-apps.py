@@ -3171,15 +3171,17 @@ def build_parser():
 def user_environment():
     """The environment as it was given to this command, for the apps that it starts.
 
-    Python adds LC_CTYPE=C.UTF-8 if there is no language, or one that it does not find.
+    Python sets LC_CTYPE=C.UTF-8 if there is no language, or one that it does not find.
     """
     environment = dict(os.environ)
     try:
         with open("/proc/self/environ", "rb") as file:
-            if b"\0LC_CTYPE=" not in b"\0" + file.read():
-                environment.pop("LC_CTYPE", None)
+            given = re.search(rb"\0LC_CTYPE=([^\0]*)", b"\0" + file.read())
     except OSError:
-        pass
+        return environment
+    environment.pop("LC_CTYPE", None)
+    if given:
+        environment["LC_CTYPE"] = os.fsdecode(given[1])
     return environment
 
 
