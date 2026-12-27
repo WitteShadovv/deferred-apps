@@ -180,49 +180,16 @@ in
         esac
       '';
 
-  # Test: Package outputs are NOT built at system build time (critical feature!)
-  # This verifies that the wrapper only stores paths as plain strings.
-  #
-  # The test is implicit in that if outputs were being built, the test derivation
-  # itself would have those as dependencies (which we can't easily check at build time).
-  # Instead, we verify the mechanism works by building a wrapper for a package
-  # that ISN'T commonly cached (like a custom trivial derivation).
+  # The package cannot be built, so the launcher does not need it
   pkg-outputs-not-built =
     let
-      # Create a package that would take a long time to build and isn't cached
-      # If outputs were being built, this test would fail/timeout
-      slowPackage = pkgs.runCommand "test-slow-package" { } ''
-        # This would sleep if actually built, but we never build outputs
-        # sleep 60
-        mkdir -p $out/bin
-        echo '#!/bin/sh' > $out/bin/slow-test
-        echo 'echo hello' >> $out/bin/slow-test
-        chmod +x $out/bin/slow-test
-      '';
-      # Create a deferred app for it - this should NOT build slowPackage
-      deferredSlow = deferredAppsLib.mkDeferredApp { package = slowPackage; };
+      broken = pkgs.runCommand "broken-1.0" { } "exit 1";
+      plain = builtins.unsafeDiscardStringContext;
     in
-    # The fact that this test builds quickly proves outputs aren't built
-    mkBuildCheck "pkg-outputs-not-built" deferredSlow ''
-      # Verify the wrapper was created
-      test -x "$drvPath/libexec/deferred-test-slow-package" || \
-        { echo "FAIL: wrapper should exist"; exit 1; }
-
-      # Verify it references the .drv file path (as plain string)
-      drv_path=$(grep 'DRV_PATH=' "$drvPath/libexec/deferred-test-slow-package" | cut -d'"' -f2)
-      case "$drv_path" in
-        /nix/store/*.drv)
-          echo "OK: DRV_PATH is valid: $drv_path"
-          ;;
-        *)
-          echo "FAIL: DRV_PATH should be a .drv file"
-          exit 1
-          ;;
-      esac
-
-      # If we got here, it means the deferred app was built without building
-      # the slowPackage outputs - which is the key feature of package mode!
-      echo "OK: Package mode correctly avoids building package outputs"
+    mkBuildCheck "pkg-outputs-not-built" (deferredAppsLib.mkDeferredApp { package = broken; }) ''
+      for line in 'DRV_PATH="${plain broken.drvPath}"' 'OUT_PATH="${plain broken.outPath}"'; do
+        grep -qx "_deferred_$line" "$drvPath/libexec/deferred-broken" || { echo "FAIL: no $line"; exit 1; }
+      done
     '';
 
   # ===========================================================================

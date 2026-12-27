@@ -635,4 +635,15 @@ in
         grep -q 'NEEDS_IMPURE="0"' "$drvPath/libexec/deferred-hello" || \
           { echo "FAIL: free package should stay pure even with allowUnfree"; exit 1; }
       '';
+
+  # Test: an unfree app by name needs the option, and its launcher tells Nix about it
+  lib-allowUnfree-unfree =
+    let
+      app = args: deferredAppsLib.mkDeferredApp ({ pname = "unrar"; } // args);
+      allowed = app { allowUnfree = true; };
+    in
+    mkCheck "lib-allowUnfree-unfree" (
+      !(builtins.tryEval (app { }).drvPath).success
+      && lib.hasInfix "\n_deferred_NEEDS_IMPURE=\"1\"\n" allowed.wrapperScript.text
+    );
 }

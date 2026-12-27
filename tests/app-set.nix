@@ -416,6 +416,26 @@ in
       && categoriesOf { categories = [ "Utility" ]; } == "Categories=Utility"
     );
 
+  # An app by name takes the global setting, unless it has its own
+  app-set-allowUnfree =
+    let
+      unfree.apps = [ "unrar" ];
+      impure = module: lib.hasInfix ''NEEDS_IMPURE="1"'' (scriptOf (unfree // module));
+      own = allowUnfree: { extraApps.unrar = { inherit allowUnfree; }; };
+    in
+    mkCheck "app-set-allowUnfree" (
+      fails [ unfree ]
+      && impure { allowUnfree = true; }
+      && impure (own true)
+      && impure ({ allowUnfree = true; } // own null)
+      && fails [ (unfree // { allowUnfree = true; } // own false) ]
+      # A free app never needs it
+      && !impure {
+        apps = [ "hello" ];
+        allowUnfree = true;
+      }
+    );
+
   # ===========================================================================
   # NOTIFICATIONS
   # ===========================================================================
