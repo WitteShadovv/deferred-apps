@@ -250,6 +250,8 @@ let
     substituteInPlace "$program/main.py" \
       --replace-fail '#!/usr/bin/env python3' '#!${python} -I' \
       --replace-fail 'ICONS = ""' 'ICONS = "${icons}"'
+    substituteInPlace "$program/run.py" \
+      --replace-fail 'STORE_DIR = "/nix/store"' 'STORE_DIR = "${builtins.storeDir}"'
     substituteInPlace "$program/service.py" \
       --replace-fail 'JEEPNEY = ""' 'JEEPNEY = "${jeepney}"'
     ${lib.optionalString (flatnix != null) ''
