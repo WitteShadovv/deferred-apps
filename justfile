@@ -17,7 +17,7 @@ fmt:
     git ls-files '*.py' | xargs ruff format
 
 # Every linter, without changing a file
-lint: lint-nix lint-scripts lint-workflows lint-changelog lint-versions
+lint: lint-nix lint-scripts lint-workflows lint-vm-tests lint-changelog lint-versions
 
 [private]
 lint-nix:
@@ -27,7 +27,7 @@ lint-nix:
 
 [private]
 lint-scripts:
-    git ls-files 'scripts/*.sh' | xargs shellcheck --external-sources --source-path=SCRIPTDIR
+    git ls-files 'scripts/*.sh' 'docs/*.sh' | xargs shellcheck --external-sources --source-path=SCRIPTDIR
     git ls-files '*.py' | xargs ruff format --check
     git ls-files '*.py' | xargs ruff check
 
@@ -35,6 +35,14 @@ lint-scripts:
 lint-workflows:
     actionlint
     zizmor --offline .github
+
+# CI and the weekly workflow run every VM test
+[private]
+lint-vm-tests:
+    { sed -n 's/^  \([a-z0-9-]*\) = import .*/\1/p' tests/vm/default.nix; \
+      sed -n 's/^ *test: \[\(.*\)\]$/\1/p' .github/workflows/ci.yml .github/workflows/channels.yml \
+        | tr -d '" ' | tr , '\n' | grep .; } | sort | uniq -c \
+      | awk '$1 != 3 { print $2 " is not in all three lists"; bad = 1 } END { exit bad || !NR }'
 
 [private]
 lint-changelog:
