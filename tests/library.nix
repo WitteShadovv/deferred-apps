@@ -541,6 +541,18 @@ in
           { echo "FAIL: custom flakeRef not used"; exit 1; }
       '';
 
+  # Test: Another flake can have an app whose name is a set of packages in nixpkgs
+  lib-flakeRef-name-of-a-set =
+    let
+      evaluates =
+        args:
+        (builtins.tryEval (deferredAppsLib.mkDeferredApp ({ pname = "jetbrains"; } // args)).drvPath)
+        .success;
+    in
+    mkCheck "lib-flakeRef-name-of-a-set" (
+      evaluates { flakeRef = "github:example/tools"; } && !evaluates { } && !evaluates { exe = "idea"; }
+    );
+
   # Test: Another flake can have an app whose name nixpkgs has removed. By default the
   # message of nixpkgs still stops the rebuild.
   lib-flakeRef-removed-name =
