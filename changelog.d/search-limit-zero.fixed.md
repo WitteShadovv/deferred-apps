@@ -1,1 +1,0 @@
-- App search: `deferred-apps search --limit 0` no longer says that no app was found.

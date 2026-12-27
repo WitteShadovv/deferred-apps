@@ -1,1 +1,0 @@
-- `deferred-apps search --help` shows that `--json` can be left out.
