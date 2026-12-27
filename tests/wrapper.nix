@@ -3491,6 +3491,15 @@ in
     expect "it runs inside a sandbox"
   '';
 
+  # Nix can print a lot if many downloads fail at once
+  wrapper-failure-full-disk = mkRuntimeCheck "wrapper-failure-full-disk" (packageApp { }) ''
+    export FAKE_FAIL=1 FAKE_ERROR="error: writing to file: No space left on device$(printf ' %.0s' {1..70000})"
+    # No file can get any content, as on a full disk
+    messages=$( (trap "" XFSZ; ulimit -f 0; ./wrapper 2>&1) || true)
+    grep -qx "deferred-apps: Could not download fake: the disk is full." <<<"$messages" ||
+      fail "should give the reason: ''${messages: -300}"
+  '';
+
   # The first line of the log says how the last start ended, for `deferred-apps doctor`
   wrapper-result = mkRuntimeCheck "wrapper-result" (packageApp { }) ''
     result() {

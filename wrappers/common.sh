@@ -1021,7 +1021,8 @@ split_messages() {
       [[ " $_deferred_UNREACHABLE " != *" ${BASH_REMATCH[1]}${BASH_REMATCH[3]} "* ]]; then
       _deferred_UNREACHABLE+="${_deferred_UNREACHABLE:+ }${BASH_REMATCH[1]}${BASH_REMATCH[3]}"
     fi
-  done <<<"$1"
+  # Not <<<, which needs a file for a long text, and the disk can be full
+  done < <(printf '%s\n' "$1")
 }
 
 blame_server() {
