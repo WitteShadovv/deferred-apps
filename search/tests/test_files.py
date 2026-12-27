@@ -219,6 +219,22 @@ class OpenFiles(test_open.Case):
         self.assertIn("Apps That Open These 2 Files", self.texts("list"))
         self.assertEqual(self.lines("runs")[0][1:], ["--file", one, "--file", two])
 
+    def test_a_thousand_files(self):
+        """The window would come seconds later if each file was compared to all types."""
+        looked = []
+
+        class Types(dict):
+            def __iter__(self):
+                looked.append(1)
+                return super().__iter__()
+
+        search._types = Types(search._types)
+        files = [self.file(f"{number}.ods") for number in range(1000)]
+        kinds = opener.load_window().file_kinds(files)
+        self.assertEqual(set(kinds), set(files))
+        self.assertEqual(set(map(tuple, kinds.values())), {(SHEET, "application/zip")})
+        self.assertEqual(len(looked), 1)
+
     def test_another_app_by_name(self):
         file = self.file("a.ods")
         self.answers(list="type gimp then enter", question="close")

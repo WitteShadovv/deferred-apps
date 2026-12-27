@@ -319,7 +319,7 @@ def file_kinds(paths):
         known = search.load_types()
     except (OSError, ValueError):
         known = {}  # The window tells about it
-    found = {}
+    found, general = {}, {}
     for path in paths:
         try:
             info = Gio.File.new_for_path(path).query_info(
@@ -328,12 +328,14 @@ def file_kinds(paths):
             kind = info.get_content_type()
         except GLib.Error:
             kind = None
-        found[path] = [kind] if kind else []
-        found[path] += [
-            other
-            for other in known
-            if kind and other != kind and Gio.content_type_is_a(kind, other)
-        ]
+        # This is slow, and many files have the same type
+        if kind and kind not in general:
+            general[kind] = [
+                other
+                for other in known
+                if other != kind and Gio.content_type_is_a(kind, other)
+            ]
+        found[path] = [kind, *general[kind]] if kind else []
     return found
 
 
