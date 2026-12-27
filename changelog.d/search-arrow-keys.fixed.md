@@ -1,0 +1,1 @@
+- App search: the arrow keys go on from the apps "On This Computer" to "All Apps".

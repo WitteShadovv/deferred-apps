@@ -538,11 +538,16 @@ class SearchPage(Adw.NavigationPage):
         return False
 
     def leave_list(self, rows, direction):
-        """Up in the first row of all goes back to the field."""
-        first = next((r for r in self.lists if r.get_visible()), None)
-        if direction == Gtk.DirectionType.UP and rows is first:
+        """The arrow keys go from one list to the other, and up to the field."""
+        lists = [r for r in self.lists if r.get_visible()]
+        place = lists.index(rows)
+        if direction == Gtk.DirectionType.UP and place == 0:
             self.entry.grab_focus()
             return True
+        if direction == Gtk.DirectionType.UP:
+            return lists[place - 1].child_focus(direction)
+        if direction == Gtk.DirectionType.DOWN and place + 1 < len(lists):
+            return lists[place + 1].child_focus(direction)
         return False
 
     def pick_first(self):

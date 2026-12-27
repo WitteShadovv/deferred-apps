@@ -227,6 +227,20 @@ class StateTest(unittest.TestCase):
         self.window.escape()
         self.actions.close.assert_called_once_with()
 
+    def test_arrows_go_from_one_list_to_the_other(self):
+        for number in (7, 9):
+            self.apps[number]["state"] = "ready"
+        self.list()
+        rows, (here, others) = self.window.page.rows, self.window.page.lists
+        down, up = gui.Gtk.DirectionType.DOWN, gui.Gtk.DirectionType.UP
+        rows["app9"].grab_focus()
+        self.assertTrue(here.emit("keynav-failed", down))
+        self.assertIs(self.window.get_focus(), rows["app0"])
+        self.assertTrue(others.emit("keynav-failed", up))
+        self.assertIs(self.window.get_focus(), rows["app9"])
+        self.assertTrue(here.emit("keynav-failed", up))
+        self.assertIsInstance(self.window.get_focus(), gui.Gtk.Text)
+
     def test_list_that_cannot_be_read(self):
         for error in (OSError("gone"), KeyError("name")):
             with (
