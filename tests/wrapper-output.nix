@@ -200,6 +200,11 @@ in
     in
     mkCheck "output-meta" (
       app.meta.description == "From meta"
+      &&
+        (mkDeferredApp {
+          package = fancyPackage;
+          description = "Own";
+        }).meta.description == "Own"
       && app.meta.homepage == "https://example.org"
       && app.meta.mainProgram == "fancy"
       # A higher number is a lower priority

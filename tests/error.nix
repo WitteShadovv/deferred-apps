@@ -39,7 +39,9 @@
     stops_with 'pname = "python313Packages.-invalid";' "pname segment cannot start with '-'"
     stops_with 'pname = "python313Packages..numpy";' "pname segment cannot be empty"
     stops_with 'pname = "python313Packages.numpy.";' "pname cannot end with '.'"
+    stops_with 'package = pkgs.hello; pnameOverride = "foo/bar";' "pname cannot contain '/'"
     stops_with 'pname = "hello"; desktopId = "../evil";' "desktopId must be a file name"
+    stops_with 'pname = "hello"; desktopId = "my hello";' "desktopId must be a file name"
 
     # Not a package
     for name in does-not-exist-12345 python313Packages.doesNotExist12345 doesNotExist12345.some; do

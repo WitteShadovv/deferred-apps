@@ -4427,6 +4427,8 @@ in
       && (packageApp { keepFor = "60d"; }).deferred.gcRoot
       # By name, there is no version to wait for
       && (pnameApp { updates = "background"; }).drvPath == (pnameApp { }).drvPath
+      # null means the default
+      && (packageApp { showNotification = null; }).drvPath == (packageApp { }).drvPath
       && !fails { openAfterDownload = "ask"; }
       && !fails { confirmDownload = "metered"; }
       # A terminal program has no window
