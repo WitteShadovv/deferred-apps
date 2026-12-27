@@ -211,6 +211,7 @@ let
               ''
             else
               ''
+                [ "$(ls "$launcher/share/applications")" = "${deferred.desktopId}" ] || fail "other desktop entries"
                 sed "s|$launcher|OUT|g" "$launcher/share/applications/${deferred.desktopId}" > entry
                 ${lines "entry" entry}
                 icon=$(sed -n 's|^Icon=OUT/||p' entry)
