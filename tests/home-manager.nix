@@ -39,6 +39,12 @@ in
     mkCheck "hm-module-iconTheme-default-off" (
       !hasPapirus (evalWith { })
       && hasPapirus enabled
+      # Launchers without an icon do not need it
+      && !hasPapirus (evalWith {
+        apps = [ ];
+        cliApps = [ "hello" ];
+        iconTheme.enable = true;
+      })
       && !(enabled.config.home.sessionVariables ? GTK_ICON_THEME)
     );
 

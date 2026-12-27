@@ -283,7 +283,8 @@ in
         stops_with 'apps = [ "obs-studio" ]; extraApps.OBS-studio = { };' \
           "Did you mean extraApps.obs-studio?"
         stops_with 'apps = [ "obs-studio" ]; extraApps.obs.exe = "obs";' \
-          "Did you mean extraApps.obs-studio?" "Terminal command collision"
+          "Did you mean extraApps.obs-studio?" "Terminal command collision" \
+          "'obs' -> 'obs-studio' (apps), 'obs' (extraApps)"
         touch $out
       '';
 
@@ -482,6 +483,7 @@ in
     in
     mkCheck "app-set-download-options" (
       has (scriptOf apps) [
+        ''FLAKE_REF="nixpkgs"''
         ''CONFIRM_DOWNLOAD="never"''
         ''MIN_FREE_SPACE_MB="0"''
         ''NOTIFICATION_DETAIL="full"''
