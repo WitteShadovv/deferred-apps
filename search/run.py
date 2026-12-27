@@ -935,12 +935,11 @@ LOOKUP_ERRORS = {
 
 
 def explain_lookup(output):
-    failure = explain(output, "Your nixpkgs could not look this app up.")
-    if failure.code == "failed" and not DAEMON_RE.search(output):
-        for pattern, reason in LOOKUP_ERRORS.items():
-            if re.search(pattern, last_error(output)):
-                return Failure(*reason, output)
-    return failure
+    # First, because a warning about the disk must not hide a security problem
+    for pattern, reason in LOOKUP_ERRORS.items():
+        if re.search(pattern, last_error(output)):
+            return Failure(*reason, output)
+    return explain(output, "Your nixpkgs could not look this app up.")
 
 
 # ----------------------------------------------------------------------------
@@ -1198,6 +1197,21 @@ class Lock:
     def forget_start(self):
         with contextlib.suppress(OSError):
             os.ftruncate(self.descriptor, 0)
+
+
+def is_busy(attribute):
+    """Does another start hold the lock? Its download has already used space."""
+    try:
+        lock = Lock(attribute)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(lock.descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(lock.descriptor)
+    return False
 
 
 class DownloadLog:
@@ -1613,7 +1627,12 @@ def run(attribute, accept, report, began=None, files=()):
     report("lookup")
     try:
         found, missing = prepare(nixpkgs, attribute, box)
-        if missing is not None and before is not None:
+        if (
+            missing is not None
+            and before is not None
+            and is_here(before, box)
+            and not is_busy(attribute)
+        ):
             check_space(found, missing)
     except Failure as failure:
         # The version from before nixpkgs changed is better than nothing
@@ -1625,7 +1644,7 @@ def run(attribute, accept, report, began=None, files=()):
             report(
                 "progress",
                 percent=None,
-                text="Starting the version that is already here",
+                text=f"{failure.message} Starting the version that is already here",
             )
             start_again(before, box, report, files)
         raise

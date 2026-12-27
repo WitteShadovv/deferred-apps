@@ -3,6 +3,7 @@
 python3 -m unittest discover -s search/tests -p test_run.py
 """
 
+import fcntl
 import json
 import os
 import re
@@ -684,6 +685,37 @@ class Expiry(Case):
                 self.assertNotIn("download", self.steps())
                 self.scenario = before
 
+    def test_the_reason_for_the_accepted_version(self):
+        self.accept()
+        self.new_nixpkgs("b")
+        self.app(version="2")
+        _, events = self.run_app("viewer", "--yes", FAKE_NO_SPACE="1")
+        self.assertEqual(
+            [e["text"] for e in events if e["event"] == "progress"],
+            [
+                "There is not enough free space on the disk."
+                " Starting the version that is already here"
+            ],
+        )
+
+    def test_no_space_while_another_start_downloads(self):
+        """The other download has used the space. Its version starts, not the old one."""
+        self.accept()
+        self.new_nixpkgs("b")
+        self.app(version="2")
+        self.write("started", "")
+        path = self.path("home/.local/state/deferred-apps/get/locks/viewer.lock")
+        with open(path, "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            start = self.start("--events", "viewer", "--yes", FAKE_NO_SPACE="1")
+            for line in start.stdout:
+                event = json.loads(line)
+                if event["event"] == "progress":
+                    break
+            self.assertEqual(event["text"], "Waiting for a download that is running")
+        start.communicate(timeout=WAIT)
+        self.assertEqual(self.read("started"), "")
+
     def test_new_nixpkgs_with_a_problem(self):
         """The accepted version does not hide what is wrong with the app."""
         self.accept()
@@ -692,6 +724,11 @@ class Expiry(Case):
         for line, code in (
             ("error: Package 'x' is marked as insecure, refusing.", "insecure"),
             ("error: 'viewer' has been removed as it is broken", "missing"),
+            (
+                "warning: cannot write: No space left on device\n"
+                "error: Package 'x' is marked as insecure, refusing.",
+                "insecure",
+            ),
         ):
             with self.subTest(code=code):
                 self.scenario["lookup"] = {"lines": [line], "status": 1}

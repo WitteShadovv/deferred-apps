@@ -66,7 +66,7 @@ STOPWORDS = frozenset(
 )
 
 # Said right after a name, as in "zoomapp"
-ENDINGS = ("app", "apps", "program", "programm")
+ENDINGS = ("app", "apps", "download", "program", "programm")
 
 _index = None
 _types = None
@@ -129,13 +129,22 @@ def stem(word):
     return word
 
 
-def matches(word, vocabulary, purposes):
-    """Which words of the index match a word of the query, and how well.
+def is_start(start, rest, purposes, names):
+    """Does a word of the query mean `start`, a word of the index that it begins with?
 
-    `purposes` are the words that say what apps are for. A query can begin with one, as in
-    "musikprogramm". A short part of a name says nothing: WireGuard is not Wire. Only an
-    ending such as in "zoomapp" is fine.
+    `purposes` are the words that say what apps are for, as in "musikprogramm". A short
+    part of a name says nothing, because WireGuard is not Wire. It is fine if the rest
+    says what the app is, as in "zoomapp" or "kodiplayer".
     """
+    if len(start) < 4:
+        return False
+    if len(start) >= 7 or start in purposes:
+        return True
+    return start in names and (rest in ENDINGS or rest in purposes)
+
+
+def matches(word, vocabulary, purposes, names):
+    """Which words of the index match a word of the query, and how well."""
     found = {}
     base = stem(word)
     for other in vocabulary:
@@ -144,9 +153,8 @@ def matches(word, vocabulary, purposes):
         elif other.startswith(word):
             found[other] = PREFIX
         elif (
-            len(other)
-            >= (4 if other in purposes or word[len(other) :] in ENDINGS else 7)
-            and word.startswith(other)
+            word.startswith(other)
+            and is_start(other, word[len(other) :], purposes, names)
             or len(base) >= 4
             and other.startswith(base)
         ):
@@ -188,7 +196,9 @@ def prepared(index):
             for words in fields.values()
             for word in words["generic"] + words["keywords"]
         }
-        _prepared = index, fields, {word for part in parts for word in part}, purposes
+        names = {word for words in fields.values() for word in words["name"]}
+        vocabulary = {word for part in parts for word in part}
+        _prepared = index, fields, vocabulary, purposes, names
     return _prepared[1:]
 
 
@@ -227,10 +237,10 @@ def rank(words, index, ready=frozenset()):
         # Nothing to search for: what can start at once, then by name
         return sorted(index, key=lambda a: (a not in ready, fold(index[a]["name"]), a))
 
-    fields, vocabulary, purposes = prepared(index)
-    found = {word: matches(word, vocabulary, purposes) for word in query}
+    fields, *known = prepared(index)
+    found = {word: matches(word, *known) for word in query}
     # A word that no app has does not change what the others mean: "zen browser"
-    asked, query = len(query), [word for word in query if found[word]] or query
+    asked, query = query, [word for word in query if found[word]] or query
 
     # A query like "browser" names a kind of app. Then it does not matter which of
     # them have the word in their name.
@@ -252,9 +262,13 @@ def rank(words, index, ready=frozenset()):
             )
             score += best
             hits += best > 0
-        whole = whole_query(query, attribute, index[attribute], parts, is_kind)
+        # All words for a name such as "free tube", where "tube" alone is unknown
+        whole = whole_query(asked, attribute, index[attribute], parts, is_kind)
+        if len(asked) > len(query) >= len(asked) / 2:
+            part = whole_query(query, attribute, index[attribute], parts, is_kind)
+            whole = max(whole, part)
         # At least half of the words, and a missing word costs more than its points
-        if hits * 2 < asked and (not whole or len(query) * 2 < asked):
+        if hits * 2 < len(asked) and not whole:
             continue
         scores[attribute] = score / len(query) * (hits / len(query)) ** 2 + whole
     least = CUTOFF * min(GOOD, max(scores.values(), default=0))

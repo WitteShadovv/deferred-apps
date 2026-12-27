@@ -202,11 +202,41 @@ class Ranking(unittest.TestCase):
         # but one known word of three is not enough
         self.assertEqual(first("qqqq zzzz browser"), [])
 
+    def test_a_name_in_two_words(self):
+        # "tube" alone is not in the index
+        for words, attribute in {
+            "free tube": "freetube",
+            "libre wolf": "librewolf",
+            "file zilla": "filezilla",
+            "open ttd": "openttd",
+        }.items():
+            with self.subTest(words):
+                self.assertEqual(first(words)[0], attribute)
+
+    def test_every_attribute_finds_its_app(self):
+        for attribute in search.load_index():
+            with self.subTest(attribute):
+                self.assertEqual(first(attribute)[0], attribute)
+
+    def test_other_programs_of_the_same_vendor(self):
+        for words, attribute in {
+            "adobe photoshop": "gimp",
+            "adobe illustrator": "inkscape",
+            "adobe indesign": "scribus",
+            "adobe premiere": "kdePackages.kdenlive",
+            "adobe audition": "audacity",
+            "adobe reader": "evince",
+        }.items():
+            with self.subTest(words):
+                self.assertEqual(first(words)[0], attribute)
+
     def test_start_of_a_word(self):
         self.assertIn("strawberry", first("musikprogramm", limit=100))
         self.assertEqual(first("spotifyapp"), ["spotify"])
         self.assertEqual(first("zoomapp"), ["zoom-us"])
         self.assertEqual(first("signalapp")[0], "signal-desktop")
+        self.assertEqual(first("signalmessenger")[0], "signal-desktop")
+        self.assertEqual(first("kodiplayer"), ["kodi"])
         # A part of the name of Wire, or of a description, says nothing
         self.assertEqual(first("wireguard"), [])
         self.assertEqual(first("powershell"), [])
