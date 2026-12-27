@@ -623,20 +623,37 @@ class StateTest(unittest.TestCase):
 class KeyTest(test_open.Case):
     """Real keys, from the X server."""
 
+    def focus(self):
+        """Give the window the keyboard.
+
+        X refuses this while the window is not on the screen yet, and the window of the
+        test before can still be there. So look again until it has worked.
+        """
+
+        def xdotool(*arguments):
+            command = ["xdotool", *arguments]
+            done = subprocess.run(command, check=False, capture_output=True, text=True)
+            return done.stdout.split()
+
+        end = time.monotonic() + 30
+        while time.monotonic() < end:
+            window = xdotool("search", "--onlyvisible", "--name", "Get Apps")[-1:]
+            if window and xdotool("getwindowfocus", "-f") == window:
+                return
+            if window:
+                xdotool("windowfocus", *window)
+            else:
+                time.sleep(0.05)
+        raise AssertionError("the window did not get the keyboard")
+
     def keys(self, *steps):
         """Press these in another thread: a delay, then arguments for xdotool."""
 
         def press():
-            command = ["xdotool", "search", "--sync", "--onlyvisible"]
-            window = subprocess.run(
-                [*command, "--name", "Get Apps"],
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout.split()[-1]
-            subprocess.run(["xdotool", "windowfocus", "--sync", window], check=True)
+            self.focus()
             for delay, *arguments in steps:
                 time.sleep(delay)
+                self.focus()
                 subprocess.run(["xdotool", *arguments], check=False)
 
         thread = threading.Thread(target=press)
