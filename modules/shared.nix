@@ -673,7 +673,9 @@ let
     ++ lib.optional (cfg.cli.enable && !cfg.search.enable) cli
     ++ lib.optional (cfg.iconTheme.enable && hasDesktopApps) cfg.iconTheme.package
     ++ [
-      pkgs.libnotify # Required for notifications
+      # Required for notifications. Another notify-send of the user wins. Home Manager
+      # would fail with both.
+      (lib.setPrio (lib.meta.defaultPriority + 1) pkgs.libnotify)
     ];
 
   # ===========================================================================
