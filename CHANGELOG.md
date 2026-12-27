@@ -3,6 +3,44 @@
 What changed for users, newest release first. Changes since the last release
 are in [changelog.d](changelog.d/).
 
+## v0.8.0 - 2026-12-27
+
+### Upgrading
+
+- `apps`, `cliApps` and `extraApps` refuse the name of a package set such as
+  `kdePackages`. So far you got a launcher that could not start anything. If your
+  configuration has such an entry, the build stops and names it. Remove it, or use a
+  package of the set such as `kdePackages.kate`.
+
+### Changed
+
+- App search: if your nixpkgs has a new version of an app and the disk is full or the Nix
+  daemon does not run, the version that you have accepted starts. So far this only worked
+  without a network. With flatnix the daemon has to run.
+
+### Fixed
+
+- fish no longer completes `deferred-apps search`, `run` and `open` with the names of other commands.
+- Home Manager builds if you have a `notify-send` of your own or another version of `libnotify`.
+  It stopped with "two given paths contain a conflicting subpath".
+- `deferred-apps savings` works in a home directory that was copied from another computer.
+  Before, a link of Home Manager to a generation that is not there stopped it.
+- App search: the arrow keys go on from the apps "On This Computer" to "All Apps".
+- App search: `search`, `run` and `open` say when they cannot write their output to a full
+  disk. Before, they printed a Python traceback.
+- App search: `deferred-apps search --limit 0` no longer says that no app was found.
+- App search: more common words find the right apps, such as `zeichenprogramm`,
+  `pdf bearbeiten`, `private browser`, `acrobat` and `7zip`.
+- App search: a word that only begins like another app no longer finds that app.
+  `wireguard` found the messenger Wire, and `powershell` found a video editor.
+- App search: screen readers now also read the purpose and the size of an app in the list.
+  Before, they only read its name.
+- App search: the arrow keys and Enter work after you select an app in the list with the
+  keyboard and then type on.
+- App search: a word that no app has no longer changes the results for the other words.
+  `zen browser` and `schneller browser` showed a database editor first.
+- `deferred-apps search --help` shows that `--json` can be left out.
+
 ## v0.7.1 - 2026-12-27
 
 ### Fixed
