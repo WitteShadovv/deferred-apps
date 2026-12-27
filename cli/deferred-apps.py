@@ -35,25 +35,11 @@ from dataclasses import dataclass, field
 
 # The build replaces this with the store directory of the Nix that built it
 STORE_DIR = "/nix/store"
-# And this with the directory of rescue.nix and the source of the launchers
-RESCUE_DIR = os.path.dirname(os.path.abspath(__file__))
-# The app search with its own subcommands. default.nix puts it here if it is installed
-SEARCH = ""
-SEARCH_COMMANDS = {
-    "search": "find an app in nixpkgs by name or purpose",
-    "run": "download and start an app in the terminal",
-    "open": "the same in a window",
-}
 
 JSON_SCHEMA = 1
 MANIFEST_SCHEMA = 1
 MANIFEST_MAX_BYTES = 64 * 1024
 MANIFEST_DIR = "deferred-apps/apps.d"
-
-# Folders that download themselves, see modules/deferred-paths.nix
-FOLDERS_FILE = "/run/current-system/etc/deferred-apps/paths.json"
-FOLDERS_MOUNTED_DIR = "/run/deferred-apps-paths"
-FOLDERS_ROOT_DIR = "/var/lib/deferred-apps-paths"
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -151,8 +137,17 @@ def print_table(header, rows):
         print("  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip())
 
 
+def confirm(question, refusal):
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise CliError(refusal, EXIT_USAGE)
+    try:
+        return input(f"{clean(question)} [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
 # =============================================================================
-# Manifests
+# Manifests and menu entries
 # =============================================================================
 
 
@@ -395,6 +390,36 @@ def select_apps(manifests, names):
     return [manifests.apps[name] for name in dict.fromkeys(names)]
 
 
+def report_problems(manifests, need_apps=True):
+    count = len(manifests.problems)
+    if count:
+        warn(f"skipped {count} unusable manifest(s), see: deferred-apps doctor")
+    if need_apps and not manifests.apps:
+        warn("found no apps")
+
+
+def read_menu_entry(path):
+    """The keys of the group [Desktop Entry], or None if there is no such file."""
+    try:
+        if not os.path.isfile(path):
+            return None
+        with open(path, encoding="utf-8", errors="replace") as file:
+            lines = [line.strip() for line in file.read(MANIFEST_MAX_BYTES).split("\n")]
+    except OSError:
+        return None
+    values = {}
+    for line in (
+        lines[lines.index("[Desktop Entry]") + 1 :]
+        if ("[Desktop Entry]" in lines)
+        else []
+    ):
+        if line.startswith("["):
+            break
+        key, _, value = line.partition("=")
+        values.setdefault(key.strip(), value.strip())
+    return values
+
+
 # =============================================================================
 # Nix
 # =============================================================================
@@ -417,6 +442,8 @@ OFFLINE_ENV = {
 FEATURE_ARGS = ["--extra-experimental-features", "nix-command flakes"]
 OFFLINE_ARGS = ["--offline", "--option", "download-attempts", "1"]
 
+DRV_RE = re.compile(re.escape(STORE_DIR) + r"/[0-9a-z]{32}-[A-Za-z0-9+._?=-]+\.drv")
+
 FETCHED_RE = re.compile(
     r"will be fetched \(([0-9.]+) ([KMGT]?i?B) download, ([0-9.]+) ([KMGT]?i?B) unpacked\)"
 )
@@ -435,6 +462,16 @@ class Evaluation:
     impure: bool = False
 
 
+def path_name(path):
+    return path[len(STORE_DIR) + 34 :]
+
+
+def store_root(path):
+    """The store path that a file is in, or None."""
+    root = "/".join(path.split("/")[: STORE_DIR.count("/") + 2])
+    return root if STORE_PATH_RE.fullmatch(root) else None
+
+
 def error_summary(stderr):
     """The most useful line of an error message of Nix."""
     lines = [line.strip() for line in ANSI_RE.sub("", stderr or "").splitlines()]
@@ -442,6 +479,14 @@ def error_summary(stderr):
     lines = errors or [line for line in lines if line]
     # Addresses of binary caches can hold a password
     return LOGIN_RE.sub("//", lines[-1] if lines else "no error message")[:300]
+
+
+def hide_secrets(url):
+    """Cache URLs can hold a password or a token."""
+    parts = urllib.parse.urlsplit(url)
+    return urllib.parse.urlunsplit(
+        (parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", "")
+    )
 
 
 def chunks(items, size=500):
@@ -629,8 +674,23 @@ class Nix:
         return None, None, False, "the output of Nix was not understood"
 
 
+def nix_settings(nix):
+    """All settings, or an empty dict if the nix command cannot show them."""
+    for command in (["config", "show"], ["show-config"]):
+        result = nix.run("nix", *command, "--json", timeout=30)
+        if result.returncode == 0:
+            try:
+                return {
+                    name: item["value"]
+                    for name, item in json.loads(result.stdout).items()
+                }
+            except (ValueError, KeyError, TypeError, AttributeError):
+                break
+    return {}
+
+
 # =============================================================================
-# GC roots
+# GC roots and other files of the launchers
 # =============================================================================
 
 
@@ -760,50 +820,6 @@ def roots_of(app, roots, apps):
     return [root for root in roots if root_owner(root.name, apps) is app]
 
 
-def stale_roots(manifests, roots, nix):
-    """Pairs of a root that has no use any more, and why."""
-    apps = manifests.apps
-    invalid = nix.invalid([root.target for root in roots])
-    # Without all manifests, an app that seems to be gone may well be installed
-    complete = bool(apps) and not manifests.problems
-    stale = []
-    for root in roots:
-        owner = root_owner(root.name, apps)
-        if root.target in invalid:
-            stale.append((root, "broken, the package is gone"))
-        elif owner is None:
-            if complete:
-                stale.append((root, "the app is not installed"))
-        elif owner.name not in manifests.rooted:
-            stale.append((root, "gcRoot is off for this app"))
-        elif not owner.gc_root:
-            continue  # the launcher of the other module may have another version
-        elif waiting_update(owner, nix):
-            # The launcher still uses the older version
-            continue
-        else:
-            paths = nix.evaluate(owner).paths
-            if paths is not None and not root_keeps(root, owner, nix) & {
-                *paths,
-                version_until_update(owner, nix),
-            }:
-                stale.append((root, "not the installed version"))
-    return stale
-
-
-# =============================================================================
-# Commands
-# =============================================================================
-
-
-def report_problems(manifests, need_apps=True):
-    count = len(manifests.problems)
-    if count:
-        warn(f"skipped {count} unusable manifest(s), see: deferred-apps doctor")
-    if need_apps and not manifests.apps:
-        warn("found no apps")
-
-
 def state_dir():
     return f"{state_home()}/deferred-apps"
 
@@ -849,6 +865,17 @@ def lock_file(app):
     return f"{lock_dir()}/{app.name}.lock"
 
 
+def is_locked(path):
+    try:
+        with open(path) as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
 def waiting_update(app, nix):
     """The update that is missing while the launcher starts an older version, or None.
     Only known after the first launch without it."""
@@ -890,6 +917,47 @@ def waiting_update(app, nix):
         "missingSince": int(waiting[2]),
         "failure": failure.replace("{app}", app.name) or None,
     }
+
+
+def stale_roots(manifests, roots, nix):
+    """Pairs of a root that has no use any more, and why."""
+    apps = manifests.apps
+    invalid = nix.invalid([root.target for root in roots])
+    # Without all manifests, an app that seems to be gone may well be installed
+    complete = bool(apps) and not manifests.problems
+    stale = []
+    for root in roots:
+        owner = root_owner(root.name, apps)
+        if root.target in invalid:
+            stale.append((root, "broken, the package is gone"))
+        elif owner is None:
+            if complete:
+                stale.append((root, "the app is not installed"))
+        elif owner.name not in manifests.rooted:
+            stale.append((root, "gcRoot is off for this app"))
+        elif not owner.gc_root:
+            continue  # the launcher of the other module may have another version
+        elif waiting_update(owner, nix):
+            # The launcher still uses the older version
+            continue
+        else:
+            paths = nix.evaluate(owner).paths
+            if paths is not None and not root_keeps(root, owner, nix) & {
+                *paths,
+                version_until_update(owner, nix),
+            }:
+                stale.append((root, "not the installed version"))
+    return stale
+
+
+# =============================================================================
+# Folders that download themselves
+# =============================================================================
+
+# Folders that download themselves, see modules/deferred-paths.nix
+FOLDERS_FILE = "/run/current-system/etc/deferred-apps/paths.json"
+FOLDERS_MOUNTED_DIR = "/run/deferred-apps-paths"
+FOLDERS_ROOT_DIR = "/var/lib/deferred-apps-paths"
 
 
 @dataclass
@@ -975,6 +1043,11 @@ def folder_entries(nix, folders):
             }
         )
     return entries
+
+
+# =============================================================================
+# Commands
+# =============================================================================
 
 
 def describe_update(update):
@@ -1404,17 +1477,6 @@ def lock_within(file, seconds):
             return True
 
 
-def is_locked(path):
-    try:
-        with open(path) as lock:
-            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return True
-    except OSError:
-        pass
-    return False
-
-
 def signal_download(name):
     """Tell the launcher that downloads this app to stop. Returns a handle for its
     process, or None if there is no such launcher. wrappers/running.sh describes the
@@ -1612,15 +1674,6 @@ def cmd_sandbox(args):
     return EXIT_OK
 
 
-def confirm(question, refusal):
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        raise CliError(refusal, EXIT_USAGE)
-    try:
-        return input(f"{clean(question)} [y/N] ").strip().lower() in ("y", "yes")
-    except EOFError:
-        return False
-
-
 def cmd_clean(args):
     if bool(args.names) + args.stale + args.all != 1:
         raise CliError("give the names of apps, or --stale, or --all", EXIT_USAGE)
@@ -1694,28 +1747,9 @@ def cmd_clean(args):
     return EXIT_OK
 
 
-def hide_secrets(url):
-    """Cache URLs can hold a password or a token."""
-    parts = urllib.parse.urlsplit(url)
-    return urllib.parse.urlunsplit(
-        (parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", "")
-    )
-
-
-def nix_settings(nix):
-    """All settings, or an empty dict if the nix command cannot show them."""
-    for command in (["config", "show"], ["show-config"]):
-        result = nix.run("nix", *command, "--json", timeout=30)
-        if result.returncode == 0:
-            try:
-                return {
-                    name: item["value"]
-                    for name, item in json.loads(result.stdout).items()
-                }
-            except (ValueError, KeyError, TypeError, AttributeError):
-                break
-    return {}
-
+# =============================================================================
+# Doctor
+# =============================================================================
 
 # Why the last start failed: the words that the launcher writes into the first line of
 # its log, see record_result in wrappers/common.sh
@@ -2267,20 +2301,10 @@ class InstalledApp:
     unfree: bool = False
 
 
-def path_name(path):
-    return path[len(STORE_DIR) + 34 :]
-
-
 def package_name(path):
     """The name without the version, split like Nix does it."""
     name = re.split(r"-(?![a-zA-Z])", path_name(path), maxsplit=1)[0]
     return name.removesuffix("-wrapped") or name
-
-
-def store_root(path):
-    """The store path that a file is in, or None."""
-    root = "/".join(path.split("/")[: STORE_DIR.count("/") + 2])
-    return root if STORE_PATH_RE.fullmatch(root) else None
 
 
 def store_hops(path):
@@ -2303,28 +2327,6 @@ def store_hops(path):
         else:
             break
     return hops
-
-
-def read_menu_entry(path):
-    """The keys of the group [Desktop Entry], or None if there is no such file."""
-    try:
-        if not os.path.isfile(path):
-            return None
-        with open(path, encoding="utf-8", errors="replace") as file:
-            lines = [line.strip() for line in file.read(MANIFEST_MAX_BYTES).split("\n")]
-    except OSError:
-        return None
-    values = {}
-    for line in (
-        lines[lines.index("[Desktop Entry]") + 1 :]
-        if ("[Desktop Entry]" in lines)
-        else []
-    ):
-        if line.startswith("["):
-            break
-        key, _, value = line.partition("=")
-        values.setdefault(key.strip(), value.strip())
-    return values
 
 
 def is_menu_entry(path):
@@ -2728,8 +2730,10 @@ def cmd_savings(args):
 # Rescue: one build without a package that fails
 # =============================================================================
 
+# The build replaces this with the directory of rescue.nix and the source of the launchers
+RESCUE_DIR = os.path.dirname(os.path.abspath(__file__))
+
 CONFIGURATION_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._@+-]{0,200}")
-DRV_RE = re.compile(re.escape(STORE_DIR) + r"/[0-9a-z]{32}-[A-Za-z0-9+._?=-]+\.drv")
 REFUSED_RE = re.compile(
     r"is marked as (broken|insecure)|has an unfree license|is not available on"
 )
@@ -2994,6 +2998,14 @@ def cmd_rescue(args):
 # =============================================================================
 # Command line
 # =============================================================================
+
+# The app search with its own subcommands. default.nix puts it here if it is installed
+SEARCH = ""
+SEARCH_COMMANDS = {
+    "search": "find an app in nixpkgs by name or purpose",
+    "run": "download and start an app in the terminal",
+    "open": "the same in a window",
+}
 
 
 def app_name(value):
