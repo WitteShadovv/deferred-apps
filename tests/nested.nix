@@ -2,16 +2,11 @@
 #
 # Tests for names with a dot, such as python313Packages.numpy.
 #
-{
-  pkgs,
-  lib,
-  helpers,
-}:
+{ pkgs, helpers }:
 
 let
   inherit (helpers)
     deferredAppsLib
-    mkCheck
     mkLauncherCheck
     testShouldFail
     ;
@@ -39,53 +34,6 @@ in
       entry = [ "Icon=OUT/share/icons/kdePackages.kate.svg" ];
     }
   ];
-
-  # ===========================================================================
-  # COLLISION DETECTION WITH NESTED PACKAGES
-  # ===========================================================================
-
-  # Test: No collision between nested and top-level with different names
-  collision-nested-none =
-    let
-      result = deferredAppsLib.detectTerminalCollisions [
-        { pname = "hello"; }
-        { pname = "python313Packages.numpy"; }
-      ];
-    in
-    mkCheck "collision-nested-none" (result == null);
-
-  # Test: Collision when nested package exe matches top-level
-  collision-nested-detected =
-    let
-      result = deferredAppsLib.detectTerminalCollisions [
-        {
-          pname = "hello";
-          exe = "conflict";
-        }
-        {
-          pname = "python313Packages.numpy";
-          exe = "conflict";
-        }
-      ];
-    in
-    mkCheck "collision-nested-detected" (result != null && lib.hasInfix "conflict" result);
-
-  # Test: No collision when one nested package has createTerminalCommand = false
-  collision-nested-disabled =
-    let
-      result = deferredAppsLib.detectTerminalCollisions [
-        {
-          pname = "app1";
-          exe = "same";
-        }
-        {
-          pname = "python313Packages.numpy";
-          exe = "same";
-          createTerminalCommand = false;
-        }
-      ];
-    in
-    mkCheck "collision-nested-disabled" (result == null);
 
   # ===========================================================================
   # NESTED PACKAGE VALIDATION ERRORS

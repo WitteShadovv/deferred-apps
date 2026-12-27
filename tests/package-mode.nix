@@ -18,7 +18,6 @@ let
     mkLauncherCheck
     mkClosureCheck
     testShouldFail
-    testListShouldFail
     ;
   plain = builtins.unsafeDiscardStringContext;
 in
@@ -166,26 +165,6 @@ in
         grep -qx "_deferred_$line" "$drvPath/libexec/deferred-broken" || { echo "FAIL: no $line"; exit 1; }
       done
     '';
-
-  # ===========================================================================
-  # COLLISION DETECTION WITH PACKAGES
-  # ===========================================================================
-
-  # Test: Collision detection works with package mode
-  pkg-collision-detection = testListShouldFail "pkg-collision-detection" (
-    deferredAppsLib.mkDeferredPackages [
-      pkgs.hello
-      pkgs.hello # Duplicate!
-    ]
-  );
-
-  # Test: Mixed pname and package collision is detected
-  pkg-collision-mixed = testListShouldFail "pkg-collision-mixed" (
-    deferredAppsLib.mkDeferredAppsAdvanced [
-      { pname = "hello"; }
-      { package = pkgs.hello; } # Same terminal command!
-    ]
-  );
 
   # ===========================================================================
   # VALIDATION TESTS

@@ -55,7 +55,7 @@ let
   libraryTests = import ./library.nix { inherit pkgs lib helpers; };
   packageModeTests = import ./package-mode.nix { inherit pkgs lib helpers; };
   batchTests = import ./batch.nix { inherit pkgs helpers; };
-  collisionTests = import ./collision.nix { inherit lib helpers; };
+  collisionTests = import ./collision.nix { inherit pkgs lib helpers; };
   moduleTests = import ./module.nix {
     inherit
       pkgs
@@ -65,7 +65,7 @@ let
       ;
   };
   homeManagerTests = import ./home-manager.nix { inherit pkgs lib helpers; };
-  nestedTests = import ./nested.nix { inherit pkgs lib helpers; };
+  nestedTests = import ./nested.nix { inherit pkgs helpers; };
   errorTests = import ./error.nix { inherit helpers; };
   compatTests = import ./compat.nix { inherit pkgs; };
   cliModeTests = import ./cli-mode.nix { inherit helpers pkgs; };
