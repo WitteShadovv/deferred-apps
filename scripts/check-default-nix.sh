@@ -8,7 +8,8 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 log=$(mktemp)
-trap 'rm -f "$log"' EXIT
+copy=$(mktemp -d)
+trap 'rm -rf "$log" "$copy"' EXIT
 
 if ! nix-instantiate --eval --strict --expr "
   let
@@ -32,5 +33,14 @@ cat "$log" >&2
 
 if grep -q 'evaluation warning' "$log"; then
   printf 'default.nix evaluates with warnings\n' >&2
+  exit 1
+fi
+
+# It can only download nixpkgs from GitHub
+cp default.nix "$copy"
+sed 's/"type": "github"/"type": "git"/' flake.lock > "$copy/flake.lock"
+if nix-instantiate --eval "$copy" 2> "$log" || ! grep -q 'Unsupported nixpkgs input type: git$' "$log"; then
+  cat "$log" >&2
+  printf 'default.nix has no message for another type of input\n' >&2
   exit 1
 fi
