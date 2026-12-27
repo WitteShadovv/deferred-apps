@@ -209,6 +209,29 @@ class Ranking(unittest.TestCase):
         self.assertEqual(first("wireguard"), [])
         self.assertEqual(first("powershell"), [])
 
+    def test_common_words(self):
+        for words, attributes in {
+            "zeichenprogramm": ["drawing", "krita"],
+            "schreibprogramm": ["abiword", "libreoffice"],
+            "vokabeltrainer": ["anki"],
+            "pdf bearbeiten": ["pdfarranger"],
+            "noten schreiben": ["musescore"],
+            "dateien verschlüsseln": ["kdePackages.kleopatra", "veracrypt"],
+            "private browser": ["tor-browser", "librewolf"],
+            "sicherer browser": ["tor-browser", "librewolf"],
+            "adobe reader": ["evince", "kdePackages.okular"],
+            "7zip": ["kdePackages.ark", "file-roller"],
+            "winrar": ["kdePackages.ark", "file-roller"],
+            "skype": ["signal-desktop", "zoom-us"],
+            "premiere": ["kdePackages.kdenlive", "shotcut"],
+            "onenote": ["joplin-desktop", "xournalpp"],
+            "itunes": ["rhythmbox", "strawberry"],
+        }.items():
+            with self.subTest(words):
+                self.assertEqual(set(attributes) - set(first(words)), set())
+                self.assertIn(first(words)[0], attributes)
+        self.assertNotIn("audacity", first("pdf bearbeiten"))
+
     def test_prefix_typo_accent_case(self):
         self.assertEqual(first("spot")[0], "spotify")
         self.assertEqual(first("spotfiy")[0], "spotify")
