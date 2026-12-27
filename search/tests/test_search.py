@@ -358,6 +358,21 @@ class Command(unittest.TestCase):
         self.assertNotIn("Traceback", done.stderr)
         self.assertEqual(done.returncode, 0)
 
+    def test_full_disk(self):
+        program = os.path.join(os.path.dirname(HERE), "main.py")
+        # The second one is larger than the buffer of Python
+        for arguments in (["search", "vlc"], ["search", "--json", "--limit", "100"]):
+            with open("/dev/full", "w") as full:
+                done = subprocess.run(
+                    [sys.executable, program, *arguments],
+                    check=False,
+                    stdout=full,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+            self.assertEqual(done.stderr, "deferred-apps: No space left on device\n")
+            self.assertEqual(done.returncode, 1)
+
     def test_speed(self):
         def cpu():
             t = os.times()
