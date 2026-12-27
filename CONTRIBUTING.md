@@ -34,6 +34,8 @@ This runs the linters, evaluates `default.nix`, rehearses a release and runs `ni
 
 CI also runs the checks on aarch64 and on the stable NixOS release, and the VM tests. The `CI Success` job sums them up.
 
+If a change should not change any output, `./scripts/compare-outputs.sh development` shows whether that is true. It compares the derivations of the checks, some launchers and two configurations with those of your commit.
+
 Keep a pull request to one topic. Add a screenshot if something looks different on the desktop.
 
 ## Commit messages
