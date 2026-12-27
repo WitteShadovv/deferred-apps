@@ -162,7 +162,14 @@ let
     let
       pkg = getPackage pname;
     in
-    if pkg == null then throw (notFoundMessage pname) else pkg;
+    if pkg == null then
+      throw (notFoundMessage pname)
+    else if !lib.isDerivation pkg then
+      throw ''
+        deferred-apps: '${pname}' in nixpkgs is not a package. It may be a set of packages.
+        The name of a package in a set has a dot, for example "kdePackages.kate".''
+    else
+      pkg;
 
   notFoundMessage =
     pname:
