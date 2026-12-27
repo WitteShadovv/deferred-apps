@@ -63,6 +63,11 @@ let
     mkdir -p "$apps"
     printf '\211PNG' > "$apps/only-png.png"
     printf '<svg/>' > "$apps/only-svg.svg"
+    # In two sizes and two formats
+    mkdir -p "$out/share/icons/Fake/16x16/apps"
+    printf 'large' > "$apps/several.svg"
+    printf 'png' > "$apps/several.png"
+    printf 'small' > "$out/share/icons/Fake/16x16/apps/several.svg"
     mkdir -p "$out/share/icons/Fake/64x64/actions" "$out/share/icons/Fake/apps/64"
     printf '<svg/>' > "$out/share/icons/Fake/64x64/actions/only-action.svg"
     printf '<svg/>' > "$out/share/icons/Fake/apps/64/other-order.svg"
@@ -4691,6 +4696,17 @@ in
       })
       ''
         test -f "$drvPath/share/icons/hello.svg" || { echo "FAIL: SVG icon missing"; exit 1; }
+      '';
+
+  # An SVG in the best size
+  wrapper-icon-size =
+    mkBuildCheck "wrapper-icon-size"
+      (fakeIconLib.mkDeferredApp {
+        pname = "hello";
+        icon = "several";
+      })
+      ''
+        grep -qx large "$drvPath/share/icons/hello.svg" || { echo "FAIL: not the 64x64 SVG"; exit 1; }
       '';
 
   # A toolbar symbol with the name of the app is not its icon

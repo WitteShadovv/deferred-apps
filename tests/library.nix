@@ -113,6 +113,32 @@ in
       commands = [ "hello" ];
       entry = [ "Icon=OUT/share/icons/hello.svg" ];
     }
+    # Only the program has an icon in the theme
+    {
+      args = {
+        pname = "hello";
+        exe = "firefox";
+      };
+      commands = [ "firefox" ];
+      entry = [ "Icon=OUT/share/icons/hello.svg" ];
+    }
+    {
+      args = {
+        pname = "firefox";
+        icon = "nonexistent-icon-name-12345";
+      };
+      commands = [ "firefox" ];
+      entry = [ "Icon=OUT/share/icons/firefox.svg" ];
+    }
+    # A file next to the configuration
+    {
+      args = {
+        pname = "hello";
+        icon = ../docs/images/icon.svg;
+      };
+      commands = [ "hello" ];
+      entry = [ "Icon=OUT/share/icons/hello.svg" ];
+    }
     # Not in the theme, so the desktop has to find it
     {
       args = {
