@@ -198,16 +198,6 @@ let
       touch $out
     '';
 
-  # Helper to test that an expression fails when evaluated
-  # This forces drvPath evaluation which triggers most validation errors
-  testShouldFail =
-    name: expr:
-    let
-      # Force drvPath specifically - this triggers requirePackage and assertions
-      forced = builtins.tryEval (builtins.deepSeq expr.drvPath expr.drvPath);
-    in
-    mkCheck name (!forced.success);
-
   # Helper to verify mkCheck itself works (meta-test)
   # This validates that our test infrastructure is sound using tryEval
   # to verify both that true passes and false fails at evaluation time
@@ -324,7 +314,6 @@ in
     mkChecks
     mkBuildCheck
     mkLauncherCheck
-    testShouldFail
     mkCheckValidator
     # Closure testing
     mkClosureCheck

@@ -97,7 +97,6 @@ They are in `tests/lib.nix`.
 | `mkLauncherCheck` | commands, script variables and desktop entries of launchers |
 | `mkBuildCheck` | files, commands and scripts in a built launcher |
 | `mkClosureCheck` | the size and the content of a closure |
-| `testShouldFail` | arguments that must stop the evaluation. `error.nix` also checks the text of the error |
 
 ```nix
 mkCheck "name" (someCondition == true)
@@ -126,6 +125,8 @@ mkClosureCheck "name" derivation {
 - Library: `library.nix`, `package-mode.nix`, `collision.nix`, `error.nix` or `cli-mode.nix`
 - Module options: `module.nix` and `home-manager.nix`
 - Anything that can add store paths to a launcher: a `mkClosureCheck`. Launchers must not contain the icon theme. The modules keep the `.drv` files of `keepDrv` outside of the launchers, see `keep-recipes.nix`.
+
+Checks with `builtins.tryEval` pass for every error. If the text matters, add a line to `error.nix`, or to `app-set-error-texts` for the modules.
 
 A bug fix should come with a test that fails without it. If something is hard to test automatically, describe in the pull request how you checked it.
 

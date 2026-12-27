@@ -762,6 +762,17 @@ let
       openAfterDownload ? "always",
       archiveDir ? null,
     }:
+    # First, because without a name or a package nothing else can be evaluated
+    assert lib.assertMsg (
+      package != null || pname != null
+    ) "deferred-apps: Must provide either 'pname' or 'package'";
+    assert lib.assertMsg (
+      package == null || pname == null
+    ) "deferred-apps: Cannot provide both 'pname' and 'package'. Use one or the other.";
+    # The launcher looks the app up by its name
+    assert lib.assertMsg (
+      package != null || pnameOverride == null
+    ) "deferred-apps: 'pnameOverride' only works with 'package', not with 'pname'.";
     assert lib.assertOneOf "deferred-apps: confirmDownload" confirmDownload [
       "never"
       "ask"
@@ -795,7 +806,7 @@ let
       cliOnlyBool = if cliOnly == null then false else cliOnly;
       showNotificationBool = if showNotification == null then true else showNotification;
       # ===========================================================================
-      # Mode Detection and Validation
+      # Mode Detection
       # ===========================================================================
 
       # Determine which mode we're in
@@ -807,20 +818,7 @@ let
       asksToOpen = openAfterDownload == "ask" && !cliOnlyBool;
       hasGcRoot = gcRoot || keepFor != null;
 
-      # Validate: must have exactly one of pname or package
-      # The `mode` variable is used in the derivation to force assertion evaluation
-      mode =
-        assert lib.assertMsg (
-          hasPackage || hasPname
-        ) "deferred-apps: Must provide either 'pname' or 'package'";
-        assert lib.assertMsg (
-          !(hasPackage && hasPname)
-        ) "deferred-apps: Cannot provide both 'pname' and 'package'. Use one or the other.";
-        # The launcher looks the app up by its name
-        assert lib.assertMsg (
-          hasPackage || pnameOverride == null
-        ) "deferred-apps: 'pnameOverride' only works with 'package', not with 'pname'.";
-        if hasPackage then "package" else "pname";
+      mode = if hasPackage then "package" else "pname";
 
       # ===========================================================================
       # Package Mode: Direct derivation reference
@@ -1260,7 +1258,7 @@ let
             terminalCommand
             finalExe
             finalDesktopId
-            mode # Force evaluation of mode (triggers validation assertions)
+            mode
             ;
           iconThemePath = if cliOnlyBool then "" else iconThemePath;
           iconSizes = iconSizesList;

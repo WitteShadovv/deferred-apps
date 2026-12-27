@@ -17,7 +17,6 @@ let
     mkChecks
     mkLauncherCheck
     mkClosureCheck
-    testShouldFail
     ;
   plain = builtins.unsafeDiscardStringContext;
 in
@@ -165,15 +164,6 @@ in
         grep -qx "_deferred_$line" "$drvPath/libexec/deferred-broken" || { echo "FAIL: no $line"; exit 1; }
       done
     '';
-
-  # ===========================================================================
-  # VALIDATION TESTS
-  # ===========================================================================
-
-  # Test: Must provide at least one of pname or package
-  pkg-validation-neither-fail = testShouldFail "pkg-validation-neither-fail" (
-    deferredAppsLib.mkDeferredApp { }
-  );
 
   # ===========================================================================
   # NAMES AND METADATA

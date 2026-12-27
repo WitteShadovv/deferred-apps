@@ -49,6 +49,7 @@
     stops_with 'pname = "kdePackages"; exe = "kate";' "'kdePackages' in nixpkgs is not a package"
 
     # Name or package
+    stops_with "" "Must provide either 'pname' or 'package'"
     stops_with 'pname = "hello"; package = pkgs.hello;' "Cannot provide both 'pname' and 'package'"
     # The launcher looks the app up by its name
     stops_with 'pname = "hello"; pnameOverride = "cowsay";' "'pnameOverride' only works with 'package'"
