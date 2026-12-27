@@ -1210,7 +1210,8 @@ Available: $_deferred_programs"
   trap - HUP INT TERM PIPE EXIT
   # Try it even if it looks forbidden, so that the refusal is logged
   shopt -s execfail
-  set +e
+  # The app gets all of these options if the user exports SHELLOPTS
+  set +euo pipefail
   # quick.sh may have tried it already. Twice would only repeat the message of bash.
   _deferred_status="$_deferred_EXEC_STATUS"
   if [ -z "$_deferred_status" ]; then
@@ -1219,7 +1220,7 @@ Available: $_deferred_programs"
     _deferred_status=$?
     set +o posix
   fi
-  set -e
+  set -euo pipefail
   # Some versions of bash return 126 for both reasons
   if [ "$_deferred_status" = 127 ] || { [ -r "$_deferred_program" ] && lacks_interpreter "$_deferred_program"; }; then
     _deferred_CODE="missing-file"

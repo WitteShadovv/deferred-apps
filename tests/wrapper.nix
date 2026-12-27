@@ -3392,6 +3392,23 @@ in
     minFreeSpaceMb = 1;
   });
 
+  # With an exported SHELLOPTS, every bash that the app runs has the options in it
+  wrapper-environment-options = mkRuntimeCheck "wrapper-environment-options" (packageApp { }) ''
+    install_fake() {
+      mkdir -p "$1/bin"
+      printf '#!%s\necho "options: $SHELLOPTS"\n' "$BASH" > "$1/bin/fake"
+      chmod +x "$1/bin/fake"
+      echo "$1" >> "$VALID"
+    }
+    export -f install_fake
+    # The first launch downloads, the second one takes the short way of quick.sh
+    for launch in first second; do
+      env SHELLOPTS=braceexpand ./wrapper > stdout 2> stderr || fail "$launch launch"
+      grep -q "^options: .*braceexpand" stdout || fail "$launch launch: lost the option of the user"
+      ! grep -E "errexit|nounset|pipefail" stdout || fail "$launch launch: the app sees options of the wrapper"
+    done
+  '';
+
   wrapper-environment-update = mkUpdateCheck "wrapper-environment-update" { } ''
     printf '#!%s\nenv > seen-by-app\n' "$BASH" > "$OLD/bin/fake"
     grep -oE '[A-Za-z_][A-Za-z0-9_]*' wrapper | sort -u | grep -vxE \
