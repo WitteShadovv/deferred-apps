@@ -241,6 +241,15 @@ class StateTest(unittest.TestCase):
         self.assertTrue(here.emit("keynav-failed", up))
         self.assertIsInstance(self.window.get_focus(), gui.Gtk.Text)
 
+    def test_typing_in_the_list_leaves_no_dead_focus(self):
+        self.list()
+        self.window.page.rows["app3"].grab_focus()
+        self.window.page.entry.set_text("app 3")
+        self.wait(lambda: len(self.window.page.shown) == 1)
+        self.assertIsInstance(self.window.get_focus(), gui.Gtk.Text)
+        # What was typed is not selected, or the next letter would replace it
+        self.assertFalse(self.window.page.entry.get_selection_bounds())
+
     def test_list_that_cannot_be_read(self):
         for error in (OSError("gone"), KeyError("name")):
             with (

@@ -593,6 +593,10 @@ class SearchPage(Adw.NavigationPage):
             self.more()
             self.more = None
         self.shown = apps
+        focus = self.window.get_focus()
+        if focus is not None and focus.is_ancestor(self.scroll):
+            # Somebody has typed on in the list. No key would work without the row.
+            self.entry.get_delegate().grab_focus_without_selecting()
         for rows in self.lists:
             rows.remove_all()
         files = [] if words else self.window.files
