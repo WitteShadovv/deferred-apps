@@ -205,6 +205,8 @@ class Ranking(unittest.TestCase):
     def test_start_of_a_word(self):
         self.assertIn("strawberry", first("musikprogramm", limit=100))
         self.assertEqual(first("spotifyapp"), ["spotify"])
+        self.assertEqual(first("zoomapp"), ["zoom-us"])
+        self.assertEqual(first("signalapp")[0], "signal-desktop")
         # A part of the name of Wire, or of a description, says nothing
         self.assertEqual(first("wireguard"), [])
         self.assertEqual(first("powershell"), [])

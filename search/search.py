@@ -65,6 +65,9 @@ STOPWORDS = frozenset(
     ]
 )
 
+# Said right after a name, as in "zoomapp"
+ENDINGS = ("app", "apps", "program", "programm")
+
 _index = None
 _types = None
 
@@ -130,7 +133,8 @@ def matches(word, vocabulary, purposes):
     """Which words of the index match a word of the query, and how well.
 
     `purposes` are the words that say what apps are for. A query can begin with one, as in
-    "musikprogramm". A short part of a name says nothing: WireGuard is not Wire.
+    "musikprogramm". A short part of a name says nothing: WireGuard is not Wire. Only an
+    ending such as in "zoomapp" is fine.
     """
     found = {}
     base = stem(word)
@@ -140,7 +144,8 @@ def matches(word, vocabulary, purposes):
         elif other.startswith(word):
             found[other] = PREFIX
         elif (
-            len(other) >= (4 if other in purposes else 7)
+            len(other)
+            >= (4 if other in purposes or word[len(other) :] in ENDINGS else 7)
             and word.startswith(other)
             or len(base) >= 4
             and other.startswith(base)
