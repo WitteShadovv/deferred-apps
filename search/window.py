@@ -910,7 +910,6 @@ class Window(Adw.Window):
         self.actions = actions
         self.card = None
         self.direct = False
-        self.words = words
         self.files = files
         self.network = None
         self.page = SearchPage(self, words, kinds)
