@@ -795,6 +795,13 @@ in
     grep -q nix-build calls || fail "did not ask Nix"
     ! grep -q add-root calls || fail "GC root registered again"
 
+    # The link is there, but the app was garbage collected, so Nix does not know the link
+    rm store/app
+    : > calls
+    expect 'SANDBOXED<x>' ./launcher x
+    grep -q "add-root $ROOTS/guiapp" calls || fail "GC root not registered again"
+    [ "$(readlink "$ROOTS/guiapp")" = "$T/store/launch" ] || fail "no GC root after another download"
+
     # keepFor: every start renews the date of the root
     touch -h -d "50 days ago" "$ROOTS/guiapp"
     ./launcher > out 2> err || fail "start"
@@ -1416,6 +1423,11 @@ in
     : > calls
     expect 'DIRECT<>' ./launcher
     ! grep add-root calls || fail "registered again"
+    # The app was garbage collected, so Nix does not know the links
+    rm store/app
+    : > calls
+    expect 'DIRECT<>' ./launcher
+    [ "$(grep -c "add-root $ROOTS/guiapp" calls)" = 2 ] || fail "not registered again"
     [ -z "$(find "$ROOTS" -type l -mmin +60)" ] || fail "the date was not renewed"
     # Back to the sandbox
     echo on > "$ANSWER"

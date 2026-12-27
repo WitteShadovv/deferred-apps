@@ -34,6 +34,7 @@ set -euo pipefail
 
 _deferred_USER_PATH="${PATH-}"
 PATH="$_deferred_TOOLS_PATH"
+_deferred_FETCHED="" # set when this launch had to download the app
 
 # {app} in title and body stands for the name of the app in the menu. In the body, the
 # desktop understands markup, and notify-send replaces backslash sequences.
@@ -75,6 +76,7 @@ is_available() {
 
 # Download every output that the wrapper is built from
 fetch() {
+  _deferred_FETCHED=1
   clean_nix nix-store -r "${_deferred_APP_PATHS[@]}" >/dev/null </dev/null && return 0
   # Not in a binary cache: build it, if the derivation is here
   [ -f "$_deferred_DRV_PATH" ] && clean_nix nix-store -r "$_deferred_DRV_PATH" >/dev/null </dev/null &&
@@ -92,9 +94,12 @@ prepare() {
 
 # Protect app and wrapper from garbage collection. The link is for Nix, this
 # script never follows it.
+#
+# Nix may not know a link that is there, for example if the home directory was not mounted
+# during a garbage collection. Then the app is gone, so after a download add it again.
 add_gc_root() {
   local dir="${XDG_DATA_HOME:-${HOME:-}/.local/share}/deferred-apps/gcroots"
-  [ "$(readlink "$dir/$_deferred_PNAME" 2>/dev/null)" != "$1" ] || return 0
+  [ -n "$_deferred_FETCHED" ] || [ "$(readlink "$dir/$_deferred_PNAME" 2>/dev/null)" != "$1" ] || return 0
   # Nix does not replace a link that leads out of the store
   [ ! -L "$dir/$_deferred_PNAME" ] || rm -f "$dir/$_deferred_PNAME" || true
   if ! mkdir -p "$dir" ||
