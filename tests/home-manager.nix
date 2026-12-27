@@ -288,7 +288,7 @@ in
       grep -q -- "-name hello -mmin +86400 " ${toString service.Service.ExecStart} ||
         { echo "FAIL: no rule for hello"; exit 1; }
       # Nor may the two overwrite their lists of apps
-      grep -q -- "> ../keep-for-home$" ${toString service.Service.ExecStart} ||
+      grep -q -- " ../keep-for-home.new ../keep-for-home ||$" ${toString service.Service.ExecStart} ||
         { echo "FAIL: writes the list of the NixOS module"; exit 1; }
       grep -q '^Exec=.*/libexec/deferred-cowsay' ${eval.config.xdg.configFile.autostart.source}/cowsay.desktop ||
         { echo "FAIL: cowsay does not start at login"; exit 1; }
