@@ -940,7 +940,10 @@ class Errors(Case):
             (down, "interrupted"),
             ("HTTP error 403", "uncached"),
             ("HTTP error 503; retrying in 1446 ms (attempt 1/5)", "uncached"),
-            ("HTTP error 503\n\n  response body:\n\n  Busy; retrying in 9 ms", "uncached"),
+            (
+                "HTTP error 503\n\n  response body:\n\n  Busy; retrying in 9 ms",
+                "uncached",
+            ),
         ):
             with self.subTest(reason=reason):
                 self.answer("dry", warning.format(reason), REFUSED, status=0)

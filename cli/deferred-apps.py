@@ -343,6 +343,8 @@ def manifest_dirs():
 class Manifests:
     apps: dict = field(default_factory=dict)
     problems: list = field(default_factory=list)
+    # Apps with gcRoot in any manifest, because NixOS and Home Manager can both have one
+    rooted: set = field(default_factory=set)
 
     def add_problem(self, file, message):
         self.problems.append({"file": file, "message": message})
@@ -370,6 +372,8 @@ def load_manifests():
                 result.add_problem(path, str(error))
             else:
                 result.apps.setdefault(app.name, app)
+                if app.gc_root:
+                    result.rooted.add(app.name)
     result.apps = dict(sorted(result.apps.items()))
     return result
 
@@ -764,8 +768,10 @@ def stale_roots(manifests, roots, nix):
         elif owner is None:
             if complete:
                 stale.append((root, "the app is not installed"))
-        elif not owner.gc_root:
+        elif owner.name not in manifests.rooted:
             stale.append((root, "gcRoot is off for this app"))
+        elif not owner.gc_root:
+            continue  # the launcher of the other module may have another version
         elif waiting_update(owner, nix):
             # The launcher still uses the older version
             continue

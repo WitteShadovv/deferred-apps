@@ -1331,6 +1331,13 @@ in
     echo "$ALPHA|0.8" >> "$updates/alpha"
     run clean --stale
     grep -q "alpha -> $ALPHA_OLD.*not the installed version" stdout || fail "kept a version after a rollback"
+    # Home Manager comes first and has no gcRoot, but NixOS has the app, too
+    mkdir -p unprotected/deferred-apps/apps.d
+    jq -c '.gcRoot = false' ${profile}/share/deferred-apps/apps.d/alpha.json > unprotected/deferred-apps/apps.d/alpha.json
+    XDG_DATA_DIRS="$PWD/unprotected:$XDG_DATA_DIRS" run clean --stale
+    ! grep -q "alpha -> " stdout || fail "wants to remove what gcRoot of NixOS protects"
+    XDG_DATA_DIRS="$PWD/unprotected" run clean --stale
+    grep -q "alpha -> .*gcRoot is off" stdout || fail "keeps a link without gcRoot"
     echo "$ALPHA_OLD|1.0" > "$updates/alpha"
     echo "$ALPHA" >> "$VALID"
     grep -vxF "$GAMMA_MAN" "$VALID" > tmp && cp tmp "$VALID"
