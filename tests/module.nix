@@ -71,6 +71,16 @@ in
               "Utility"
               "FileManager"
             ];
+            description = "Shows directories";
+            icon = "utilities-terminal";
+            mimeTypes = [ "inode/directory" ];
+            keywords = [ "folder" ];
+            actions.all = {
+              name = "All Files";
+              args = [ "-a" ];
+            };
+            startupWMClass = "Tree";
+            desktopId = "org.example.Tree";
           };
         };
       };
