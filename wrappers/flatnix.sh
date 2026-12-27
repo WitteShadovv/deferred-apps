@@ -35,6 +35,9 @@ set -euo pipefail
 _deferred_USER_PATH="${PATH-}"
 PATH="$_deferred_TOOLS_PATH"
 _deferred_FETCHED="" # set when this launch had to download the app
+# Empty if there is no home directory, for example in some services
+_deferred_GC_ROOT_DIR="${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}}"
+_deferred_GC_ROOT_DIR="${_deferred_GC_ROOT_DIR:+$_deferred_GC_ROOT_DIR/deferred-apps/gcroots}"
 
 # {app} in title and body stands for the name of the app in the menu. In the body, the
 # desktop understands markup, and notify-send replaces backslash sequences.
@@ -92,18 +95,25 @@ prepare() {
     "$_deferred_RECIPE/launch.nix" </dev/null
 }
 
+wants_gc_root() {
+  [ "$_deferred_GC_ROOT" = "1" ] || return 1
+  [ -z "$_deferred_GC_ROOT_DIR" ] || return 0
+  echo "deferred-apps: No GC root for $_deferred_PNAME: neither HOME nor XDG_DATA_HOME is set" >&2
+  return 1
+}
+
 # Protect app and wrapper from garbage collection. The link is for Nix, this
 # script never follows it.
 #
 # Nix may not know a link that is there, for example if the home directory was not mounted
 # during a garbage collection. Then the app is gone, so after a download add it again.
 add_gc_root() {
-  local dir="${XDG_DATA_HOME:-${HOME:-}/.local/share}/deferred-apps/gcroots"
-  [ -n "$_deferred_FETCHED" ] || [ "$(readlink "$dir/$_deferred_PNAME" 2>/dev/null)" != "$1" ] || return 0
+  local root="$_deferred_GC_ROOT_DIR/$_deferred_PNAME"
+  [ -n "$_deferred_FETCHED" ] || [ "$(readlink "$root" 2>/dev/null)" != "$1" ] || return 0
   # Nix does not replace a link that leads out of the store
-  [ ! -L "$dir/$_deferred_PNAME" ] || rm -f "$dir/$_deferred_PNAME" || true
-  if ! mkdir -p "$dir" ||
-    ! clean_nix nix-store --add-root "$dir/$_deferred_PNAME" -r "$1" >/dev/null </dev/null; then
+  [ ! -L "$root" ] || rm -f "$root" || true
+  if ! mkdir -p "$_deferred_GC_ROOT_DIR" ||
+    ! clean_nix nix-store --add-root "$root" -r "$1" >/dev/null </dev/null; then
     echo "deferred-apps: Could not create a GC root for $_deferred_PNAME" >&2
   fi
 }
@@ -185,11 +195,11 @@ main() {
   [[ "$_deferred_launch" == "$_deferred_STORE_DIR"/* && "$_deferred_launch" != *$'\n'* && "$_deferred_launch" != *..* && -f "$_deferred_launch/terminal" ]] ||
     die "{app} has no working flatnix sandbox and was not started."
 
-  if [ "$_deferred_GC_ROOT" = "1" ]; then
+  if wants_gc_root; then
     add_gc_root "$_deferred_launch"
     # A timer removes the root by its date, see lib/keep-for.nix
     [ "$_deferred_KEEP_FOR" != "1" ] ||
-      touch -h -c -- "${XDG_DATA_HOME:-${HOME:-}/.local/share}/deferred-apps/gcroots/$_deferred_PNAME" 2>/dev/null || true
+      touch -h -c -- "$_deferred_GC_ROOT_DIR/$_deferred_PNAME" 2>/dev/null || true
   fi
 
   # flatnix's launcher can ask nix-store for the dependencies of host files, and

@@ -812,7 +812,15 @@ in
     [ -z "$(find "$ROOTS/guiapp" -mmin +60)" ] || fail "the date was not renewed"
 
     [ "$(grep -c '^check' calls)" = 0 ] || fail "check without a download"
-    env -u HOME ./launcher > out 2> err || fail "needs HOME"
+
+    # No place for a GC root, so it must not end up in /.local
+    : > calls
+    expect 'SANDBOXED<x>' env -u HOME ./launcher x
+    grep -q "No GC root for guiapp: neither HOME nor XDG_DATA_HOME is set" err || fail "no message"
+    ! grep -q "mkdir\|Could not create" err || fail "tried to create a GC root"
+    ! grep -q add-root calls || fail "added a GC root"
+    XDG_DATA_HOME="$PWD/data" expect 'SANDBOXED<x>' env -u HOME ./launcher x
+    [ "$(readlink data/deferred-apps/gcroots/guiapp)" = "$T/store/launch" ] || fail "no GC root in XDG_DATA_HOME"
   '';
 
   flatnix-launcher-notifications = mkRuntimeCheck "flatnix-launcher-notifications" ''
@@ -1450,6 +1458,13 @@ in
     echo on > "$ANSWER"
     expect 'SANDBOXED<>' ./launcher
     [ "$(readlink "$ROOTS/guiapp")" = "$T/store/launch" ] || fail "the root does not follow"
+    # No place for the roots of the outputs either
+    echo off > "$ANSWER"
+    : > calls
+    XDG_STATE_HOME="$HOME/.local/state" expect 'DIRECT<>' env -u HOME ./launcher
+    [ "$(grep -c "neither HOME nor XDG_DATA_HOME is set" err)" = 1 ] || fail "no message"
+    ! grep -q "mkdir\|Could not create" err || fail "tried to create a GC root"
+    ! grep -q add-root calls || fail "added a GC root"
   '';
 
   # ===========================================================================

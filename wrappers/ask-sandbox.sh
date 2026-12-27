@@ -208,12 +208,12 @@ choose_sandbox() {
 
 # The same as add_gc_root for every output. Nix names further roots <name>-2, <name>-3...
 add_output_roots() {
-  local dir="${XDG_DATA_HOME:-${HOME:-}/.local/share}/deferred-apps/gcroots" name="$_deferred_PNAME"
+  local name="$_deferred_PNAME"
   local path number=1 _deferred_PNAME="$_deferred_PNAME"
   for path in "${_deferred_APP_PATHS[@]}"; do
     [ "$number" = 1 ] || _deferred_PNAME="$name-$number"
     add_gc_root "$path"
-    [ "$_deferred_KEEP_FOR" != "1" ] || touch -h -c -- "$dir/$_deferred_PNAME" 2>/dev/null || true
+    [ "$_deferred_KEEP_FOR" != "1" ] || touch -h -c -- "$_deferred_GC_ROOT_DIR/$_deferred_PNAME" 2>/dev/null || true
     number=$((number + 1))
   done
 }
@@ -233,7 +233,7 @@ start_without_sandbox() {
     fetch || die "Could not download {app}."
   fi
   [ -x "$_deferred_PROGRAM" ] || die "{app} lacks the configured program."
-  [ "$_deferred_GC_ROOT" != "1" ] || add_output_roots
+  ! wants_gc_root || add_output_roots
 
   _deferred_COMMAND=("$@")
   if [ "$_deferred_LAUNCH" = "desktop" ]; then
