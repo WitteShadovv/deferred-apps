@@ -51,4 +51,10 @@ in
   error-package-set = testShouldFail "error-package-set" (
     deferredAppsLib.mkDeferredApp { pname = "kdePackages"; }
   );
+  error-package-set-exe = testShouldFail "error-package-set-exe" (
+    deferredAppsLib.mkDeferredApp {
+      pname = "kdePackages";
+      exe = "kate";
+    }
+  );
 }

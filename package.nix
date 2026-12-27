@@ -162,14 +162,17 @@ let
     let
       pkg = getPackage pname;
     in
-    if pkg == null then
-      throw (notFoundMessage pname)
-    else if !lib.isDerivation pkg then
+    if pkg == null then throw (notFoundMessage pname) else refuseSet pname pkg;
+
+  # The launcher of a set could never download anything
+  refuseSet =
+    pname: pkg:
+    if pkg == null || lib.isDerivation pkg then
+      pkg
+    else
       throw ''
         deferred-apps: '${pname}' in nixpkgs is not a package. It may be a set of packages.
-        The name of a package in a set has a dot, for example "kdePackages.kate".''
-    else
-      pkg;
+        The name of a package in a set has a dot, for example "kdePackages.kate".'';
 
   notFoundMessage =
     pname:
@@ -886,7 +889,10 @@ let
       # Get metadata from nixpkgs lookup
       pnameExe = if exe != null then plainName exe else getMainProgram validatedPname;
       pnamePackage =
-        if flakeRef == "nixpkgs" then getPackage validatedPname else findPackage validatedPname;
+        if flakeRef == "nixpkgs" then
+          refuseSet validatedPname (getPackage validatedPname)
+        else
+          findPackage validatedPname;
       pnameDescription =
         if description != null then
           description
