@@ -3168,6 +3168,21 @@ def build_parser():
     return parser
 
 
+def user_environment():
+    """The environment as it was given to this command, for the apps that it starts.
+
+    Python adds LC_CTYPE=C.UTF-8 if there is no language, or one that it does not find.
+    """
+    environment = dict(os.environ)
+    try:
+        with open("/proc/self/environ", "rb") as file:
+            if b"\0LC_CTYPE=" not in b"\0" + file.read():
+                environment.pop("LC_CTYPE", None)
+    except OSError:
+        pass
+    return environment
+
+
 def main():
     # For the shell completions
     if sys.argv[1:] == ["__names"]:
@@ -3180,7 +3195,7 @@ def main():
                 "Set programs.deferredApps.search.enable = true.",
                 EXIT_USAGE,
             )
-        os.execv(SEARCH, [SEARCH, *sys.argv[1:]])
+        os.execve(SEARCH, [SEARCH, *sys.argv[1:]], user_environment())
     args = build_parser().parse_args()
     if args.command == "size" and args.all and args.names:
         raise CliError("give the names of apps, or --all", EXIT_USAGE)

@@ -74,6 +74,29 @@ in
   search-unit-tests = search.tests.unit;
   search-installed = search.tests.installed;
 
+  # The command hands `run` over with the language of the user, not with that of its Python
+  search-command-environment =
+    let
+      cli = pkgs.callPackage ../cli {
+        search = pkgs.runCommand "show-language" { } ''
+          file="$out/libexec/deferred-apps-search/main.py"
+          mkdir -p "$(dirname "$file")"
+          printf '#!%s\necho "$*, ''${LC_CTYPE-none}"\n' "$SHELL" > "$file"
+          chmod +x "$file"
+        '';
+      };
+    in
+    pkgs.runCommand "check-search-command-environment" { } ''
+      expect() {
+        [ "$2" = "$1" ] || { echo "FAIL: $2 instead of $1"; exit 1; }
+      }
+      unset LANG LC_ALL LC_CTYPE
+      expect "run vlc, none" "$(${cli}/bin/deferred-apps run vlc)"
+      expect "run vlc, none" "$(LANG=xx_XX.UTF-8 ${cli}/bin/deferred-apps run vlc)"
+      expect "run vlc, C.UTF-8" "$(LC_CTYPE=C.UTF-8 ${cli}/bin/deferred-apps run vlc)"
+      touch "$out"
+    '';
+
   # The script that writes the Flathub IDs into ../search/index.json, with a stand-in for
   # the list of apps that comes from flatnix
   search-ids-script =
