@@ -1249,6 +1249,25 @@ class Twice(Case):
         self.assertEqual(self.finish(second)[0], 0)
         self.assertEqual(self.read("started"), "viewer 1\nviewer 2\n")
 
+    def test_lock_that_is_a_link(self):
+        """An app could put it there, to a file that it cannot change itself."""
+        self.write("precious", "text")
+        locks = self.path("home/.local/state/deferred-apps/get/locks")
+        os.makedirs(locks)
+        os.symlink(self.path("precious"), f"{locks}/viewer.lock")
+        self.assert_error("failed")
+        self.assertEqual(self.read("precious"), "text")
+
+    def test_new_file_that_is_a_link(self):
+        self.write("precious", "text")
+        path = self.path("state.json")
+        for _ in range(2):
+            os.symlink(self.path("precious"), f"{path}.{os.getpid()}.tmp")
+            run.write_json(path, {"a": 1})
+            self.assertEqual(run.read_json(path), {"a": 1})
+            self.assertEqual(self.read("precious"), "text")
+            self.assertFalse(os.path.islink(path))
+
     def test_the_lock_ends_with_the_start(self):
         self.start("viewer", "--yes", "--events", FAKE_APP_RUNS="1")
         self.wait_until(lambda: self.read("app-pid"))

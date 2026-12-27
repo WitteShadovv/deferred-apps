@@ -405,8 +405,11 @@ def read_json(path):
 def write_json(path, value):
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     temporary = f"{path}.{os.getpid()}.tmp"
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(temporary)
     try:
-        with open(temporary, "w", encoding="utf-8") as file:
+        # "x" does not follow a link that an app has put here
+        with open(temporary, "x", encoding="utf-8") as file:
             json.dump(value, file)
         os.replace(temporary, path)
     except BaseException:
@@ -1147,7 +1150,9 @@ class Lock:
     def __init__(self, attribute):
         directory = state_directory("locks")
         os.makedirs(directory, mode=0o700, exist_ok=True)
-        flags = os.O_RDWR | os.O_CREAT | os.O_CLOEXEC
+        # The start writes into this file. An app with access to the directory could
+        # have put a link to another file here.
+        flags = os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW
         self.descriptor = os.open(
             os.path.join(directory, f"{attribute}.lock"), flags, 0o600
         )
