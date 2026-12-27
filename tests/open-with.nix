@@ -74,7 +74,10 @@ in
   # Who opens a file, asked like a desktop does
   open-with-order =
     let
-      profile = profileOf nixos;
+      profile = profileOf (configWith {
+        # Opens EPUB files, and FictionBook files, which are text
+        programs.deferredApps.packages = [ pkgs.foliate ];
+      });
       installed = pkgs.runCommand "installed" { nativeBuildInputs = [ pkgs.desktop-file-utils ]; } ''
         mkdir -p "$out/share/applications"
         cat > "$out/share/applications/zathura.desktop" <<'EOF'
@@ -111,6 +114,7 @@ in
         # The installed app does not know these
         opens image/jpeg zz-deferred-apps-loupe.desktop
         opens video/mp4 zz-deferred-apps-vlc.desktop
+        opens application/epub+zip zz-deferred-apps-foliate.desktop
         # An editor does not lose scripts to a launcher
         opens text/x-python zathura.desktop
 
@@ -128,9 +132,9 @@ in
           grep -qx NoDisplay=true "$file" || fail "$file is in the menu"
           program=$(sed -n 's/^Exec=\([^ ]*\).*/\1/p' "$file")
           [ -x "$program" ] || fail "$file starts nothing"
-          if grep -E '^MimeType=(.*;)?text/' "$file"; then fail "$file has text"; fi
+          if grep -E '^MimeType=(.*;)?(text/|application/x-fictionbook\+xml;)' "$file"; then fail "$file has text"; fi
         done
-        [ "$(ls "$types/applications" | grep -c desktop)" = 2 ] || { ls "$types/applications"; exit 1; }
+        [ "$(ls "$types/applications" | grep -c desktop)" = 3 ] || { ls "$types/applications"; exit 1; }
         touch "$out"
       '';
 

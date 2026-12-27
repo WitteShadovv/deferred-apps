@@ -3441,6 +3441,24 @@ in
     launched "a b"
   '';
 
+  # Like `nix shell`: the app finds the programs of packages that its package propagates
+  wrapper-propagated-pname = mkRuntimeCheck "wrapper-propagated-pname" (pnameApp { }) ''
+    launch
+    launched ""
+    # They propagate each other
+    mkdir -p "$STORE"/{hello,first,second}/nix-support "$STORE"/{first,second}/bin
+    echo "$STORE/first" > "$STORE/hello/nix-support/propagated-user-env-packages"
+    echo "$STORE/second $STORE/hello" > "$STORE/first/nix-support/propagated-user-env-packages"
+    for name in first second; do
+      printf '#!%s\necho "helper of the %s"\n' "$BASH" "$name" > "$STORE/$name/bin/$name-helper"
+      chmod +x "$STORE/$name/bin/$name-helper"
+    done
+    printf '#!%s\nfirst-helper; second-helper\n' "$BASH" | tee "$STORE"/hello{,-man}/bin/hello > /dev/null
+    launch
+    [ "$status" = 0 ] || fail "wrapper exited with $status"
+    [ "$(cat stdout)" = $'helper of the first\nhelper of the second' ] || fail "the app does not find the programs"
+  '';
+
   # Nix only sees NIXPKGS_ALLOW_UNFREE with --impure. The lookup and the download need both.
   wrapper-unfree-pname =
     mkRuntimeCheck "wrapper-unfree-pname"
