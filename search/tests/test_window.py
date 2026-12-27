@@ -588,6 +588,19 @@ class StateTest(unittest.TestCase):
 
     # Screen readers
 
+    def test_a_row_is_read_out_with_its_status(self):
+        self.list()
+        row = self.window.page.rows["app3"]
+        # GTK ignores the name of a widget that has this relation
+        self.assertFalse(
+            gui.Gtk.test_accessible_has_relation(
+                row, gui.Gtk.AccessibleRelation.LABELLED_BY
+            )
+        )
+        self.assertTrue(
+            gui.Gtk.test_accessible_has_property(row, gui.Gtk.AccessibleProperty.LABEL)
+        )
+
     def test_the_question_is_read_out_with_its_notes(self):
         card = self.card()
         self.window.announce = mock.Mock()

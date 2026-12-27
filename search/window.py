@@ -432,6 +432,8 @@ class Row(Adw.ActionRow):
         self.status = Gtk.Label(css_classes=["caption", "numeric"])
         self.add_suffix(self.status)
         self.connect("activated", lambda _: pick(self.attribute))
+        # Otherwise screen readers only get the title, and not the name from show()
+        self.reset_relation(Gtk.AccessibleRelation.LABELLED_BY)
         self.narrow = None
 
     def show(self, app, narrow):
