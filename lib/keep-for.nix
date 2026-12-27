@@ -51,7 +51,9 @@
     pkgs.writeShellScript "deferred-apps-keep-for" ''
       cd -- ${dir}/deferred-apps/gcroots 2>/dev/null || exit 0
       declare -A known
+      recorded=""
       if [ -f ../${record} ]; then
+        recorded=$(< ../${record})
         while IFS= read -r name; do known["name $name"]=1; done < ../${record}
       fi
       names=(${lib.escapeShellArgs (map (link: link.name) links)})
@@ -60,7 +62,9 @@
           ${pkgs.coreutils}/bin/touch --no-dereference -- "$name" || exit
         fi
       done
-      printf '%s\n' "''${names[@]}" > ../${record}
+      # Only a new list, because writing on a full disk would leave an empty file
+      wanted=$(printf '%s\n' "''${names[@]}")
+      [ "$recorded" = "$wanted" ] || printf '%s\n' "$wanted" > ../${record}
 
       apps=(${lib.escapeShellArgs (map (link: link.app) links)})
       hours=(${lib.escapeShellArgs (map (link: link.hours) links)})

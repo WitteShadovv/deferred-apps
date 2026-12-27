@@ -141,6 +141,13 @@ in
       [ "$left" = "cowsay-2 jq other tree tree-2" ] || fail "left: $left"
       grep -q hello log || fail "should say what it removed"
 
+      # On a full disk the list of names must stay, or the time of all apps starts again
+      cp -a before/. "$roots"
+      (trap "" XFSZ; ulimit -f 0; "$script" > /dev/null) || fail "should work on a full disk"
+      cp -a before/. "$roots"
+      "$script" > log
+      [ ! -L "$roots/hello" ] || fail "forgot the names on a full disk"
+
       # Home Manager has the same app, and its launcher makes the same links. The longer
       # time counts, and gcRoot = true is forever.
       profile="$HOME/.nix-profile/share/deferred-apps/apps.d"
