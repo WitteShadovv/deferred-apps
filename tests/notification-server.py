@@ -1,4 +1,4 @@
-# Stand-in for the notification server of a desktop, for tests/wrapper.nix.
+# Stand-in for the notification server of a desktop, for tests/wrapper/harness.nix.
 #
 # Appends what it is asked to do to the file $NOTIFICATIONS:
 #   notify <id> replaces=<id> urgency=<n> timeout=<ms> transient=<bool> actions=<list> <title> | <text>
