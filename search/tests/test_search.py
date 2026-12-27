@@ -299,6 +299,10 @@ class Command(unittest.TestCase):
         self.assertIn("No app found", done.stderr)
         self.assertEqual(self.run_search("--json", "qqqqzzzz").stderr, "")
 
+    def test_limit_of_zero(self):
+        done = self.run_search("--limit", "0", "vlc")
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+
     def run_search(self, *arguments, **environment):
         with tempfile.TemporaryDirectory() as home:
             env = {

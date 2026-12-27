@@ -389,12 +389,12 @@ def main(arguments):
         answer = {"version": 1, "query": query, "blocked": blocked, "results": results}
         print(json.dumps(answer))
     else:
-        if not results:
+        if not results and limit:
             print(
                 f"No app found. The list has {len(load_index())} apps. Try other words.",
                 file=sys.stderr,
             )
-        elif blocked:
+        elif results and blocked:
             print(
                 "flatnix does not let picked apps start yet. Pick one to see the setting.",
                 file=sys.stderr,
