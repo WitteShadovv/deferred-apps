@@ -15,7 +15,6 @@
 #   home-manager - Home Manager module integration tests
 #   nested       - Nested package support (python313Packages.numpy, etc.)
 #   error        - Error case validation
-#   compat       - default.nix compatibility tests (structure only)
 #   wrapper      - Wrapper scripts run against fake nix commands, and shellcheck
 #   wrapper-output - Manifest, desktop entry, icon and commands of a wrapper
 #   app-set      - How the module combines its lists, extraApps and global settings
@@ -67,7 +66,6 @@ let
   homeManagerTests = import ./home-manager.nix { inherit pkgs lib helpers; };
   nestedTests = import ./nested.nix { inherit pkgs helpers; };
   errorTests = import ./error.nix { inherit pkgs self; };
-  compatTests = import ./compat.nix { inherit pkgs; };
   cliModeTests = import ./cli-mode.nix { inherit helpers pkgs; };
   wrapperTests = import ./wrapper.nix { inherit pkgs lib helpers; };
   wrapperOutputTests = import ./wrapper-output.nix { inherit pkgs lib helpers; };
@@ -159,7 +157,6 @@ in
 // homeManagerTests
 // nestedTests
 // errorTests
-// compatTests
 // cliModeTests
 // wrapperTests
 // wrapperOutputTests

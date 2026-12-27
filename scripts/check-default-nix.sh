@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
 # Evaluate default.nix, the entry point without flakes. `nix flake check` is
-# pure and cannot do this (tests/compat.nix). An evaluation warning fails too:
-# every user of default.nix would see it.
+# pure and cannot do this. An evaluation warning fails too: every user of
+# default.nix would see it.
 
 set -euo pipefail
 
@@ -17,6 +17,8 @@ if ! nix-instantiate --eval --strict --expr "
   [
     (deferredApps.mkDeferredApp { pname = \"hello\"; }).drvPath
     (deferredApps.lib.\${builtins.currentSystem}.mkDeferredApp { pname = \"hello\"; }).drvPath
+    (map (app: app.drvPath) (deferredApps.mkDeferredApps [ \"hello\" ]))
+    (map (app: app.drvPath) (deferredApps.mkDeferredAppsFrom \"nixpkgs\" [ \"hello\" ]))
     deferredApps.packages.\${builtins.currentSystem}.deferred-apps.drvPath
     (builtins.attrNames deferredApps.nixosModules)
     (builtins.attrNames deferredApps.homeManagerModules)

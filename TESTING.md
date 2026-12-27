@@ -40,7 +40,6 @@ These are in `tests/`:
 | `home-manager.nix` | Home Manager module |
 | `nested.nix` | attribute paths like `python313Packages.numpy` |
 | `error.nix` | the texts of errors |
-| `compat.nix` | `default.nix` |
 | `cli-mode.nix` | `cliOnly`, `cliPackages` and `cliApps` |
 | `wrapper.nix` | launcher scripts with fake `nix` commands and with a real Nix, and shellcheck |
 | `wrapper-output.nix` | manifest, desktop entry, icon and commands of a launcher |
