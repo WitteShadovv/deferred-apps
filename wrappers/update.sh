@@ -41,7 +41,10 @@ read_update_files() {
 
 # Usage: write_lines <file> <line>...
 write_lines() {
-  (umask 077 && mkdir -p "${1%/*}" && printf '%s\n' "${@:2}" >"$1.$$" && mv -fT -- "$1.$$" "$1") 2>/dev/null
+  (umask 077 && mkdir -p "${1%/*}" && printf '%s\n' "${@:2}" >"$1.$$" && mv -fT -- "$1.$$" "$1") 2>/dev/null && return 0
+  # On a full disk, every launch would leave an empty file behind
+  rm -f -- "$1.$$" 2>/dev/null || true
+  return 1
 }
 
 # The wanted version starts now

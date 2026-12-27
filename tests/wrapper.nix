@@ -1966,6 +1966,15 @@ in
     started fake-new
   '';
 
+  wrapper-update-full-disk = mkUpdateCheck "wrapper-update-full-disk" { } ''
+    launch
+    settle
+    # No file can get any content, as on a full disk
+    (trap "" XFSZ; ulimit -f 0; ./wrapper 2> /dev/null) | grep -qx "launched: fake-new " ||
+      fail "should start the update"
+    [ "$(ls -A "$UPDATES" | grep -vcxE 'fake|fake\.waiting')" = 0 ] || fail "left files behind: $(ls -A "$UPDATES")"
+  '';
+
   # The download outlives the app and its terminal
   wrapper-update-detached = mkUpdateCheck "wrapper-update-detached" { } ''
     hold
