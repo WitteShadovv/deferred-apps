@@ -309,20 +309,27 @@ def user_name():
         return ""
 
 
+# Like wrappers/directories.sh, which also takes a relative path as it is
+def data_home():
+    return os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+
+
+def state_home():
+    return os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+
+
 def manifest_dirs():
     """Where manifests can be, most important first."""
     home = os.path.expanduser("~")
     user = user_name()
-    data_home = os.environ.get("XDG_DATA_HOME") or f"{home}/.local/share"
-    state_home = os.environ.get("XDG_STATE_HOME") or f"{home}/.local/state"
-    shares = [data_home]
+    shares = [data_home()]
     shares += (os.environ.get("XDG_DATA_DIRS") or "").split(":")
     shares.append("/run/current-system/sw/share")
     if NAME_RE.fullmatch(user):
         shares.append(f"/etc/profiles/per-user/{user}/share")
     shares += [
         f"{home}/.nix-profile/share",
-        f"{state_home}/nix/profile/share",
+        f"{state_home()}/nix/profile/share",
         "/nix/var/nix/profiles/default/share",
     ]
     dirs = []
@@ -639,8 +646,7 @@ class Root:
 
 
 def gc_root_dir():
-    data_home = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
-    return os.path.abspath(os.path.join(data_home, "deferred-apps/gcroots"))
+    return os.path.abspath(os.path.join(data_home(), "deferred-apps/gcroots"))
 
 
 def open_gc_root_dir():
@@ -799,10 +805,7 @@ def report_problems(manifests, need_apps=True):
 
 
 def state_dir():
-    state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
-        "~/.local/state"
-    )
-    return f"{state_home}/deferred-apps"
+    return f"{state_home()}/deferred-apps"
 
 
 def update_record(app):
@@ -1942,10 +1945,7 @@ def check_menu(app, paths, session, add):
 
 def check_last_start(app, downloaded, add):
     """What the log says about the last start without a terminal."""
-    state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
-        "~/.local/state"
-    )
-    path = f"{state_home}/deferred-apps/log/{app.name}.log"
+    path = f"{state_dir()}/log/{app.name}.log"
 
     def report(status, code, message):
         add("last-start", status, f"{app.name}: {message}", app, code)
@@ -2339,13 +2339,12 @@ def installed_profiles():
     """Pairs of a label and the directory of a profile of the system or the user."""
     home = os.path.expanduser("~")
     user = user_name()
-    state_home = os.environ.get("XDG_STATE_HOME") or f"{home}/.local/state"
     profiles = [("system", "/run/current-system/sw")]
     if NAME_RE.fullmatch(user):
         profiles.append(("user", f"/etc/profiles/per-user/{user}"))
     profiles += [
         ("user", f"{home}/.nix-profile"),
-        ("user", f"{state_home}/nix/profile"),
+        ("user", f"{state_home()}/nix/profile"),
         ("system", "/nix/var/nix/profiles/default"),
     ]
     return [(label, path) for label, path in profiles if os.path.exists(path)]
@@ -2353,10 +2352,7 @@ def installed_profiles():
 
 def installed_roots():
     """Store paths that are in use, apart from old generations."""
-    state_home = os.environ.get("XDG_STATE_HOME") or os.path.expanduser(
-        "~/.local/state"
-    )
-    roots = ["/run/current-system", f"{state_home}/home-manager/gcroots/current-home"]
+    roots = ["/run/current-system", f"{state_home()}/home-manager/gcroots/current-home"]
     roots += [path for _, path in installed_profiles()]
     # Nix refuses all paths if one is gone, for example after a home directory was copied
     # to another computer
