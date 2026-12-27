@@ -494,7 +494,8 @@ in
         assert importlib.import_module(name).__file__ == f"{directory}/{name}.py"
     PY
     program=${cli}/libexec/deferred-apps
-    read -r interpreter _ < ${cli}/bin/deferred-apps
+    read -r interpreter options < ${cli}/bin/deferred-apps
+    [ "$options" = -IB ] || fail "wrong options of Python"
     NAMES=$(basename -s .py "$program"/*.py)
     export NAMES
     [ "$(wc -w <<< "$NAMES")" -gt 5 ] || fail "found too few files"

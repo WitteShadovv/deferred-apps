@@ -40,15 +40,10 @@ STORE_PATH_RE = re.compile(
 )
 COPY_RE = re.compile(r"(/[A-Za-z0-9_][A-Za-z0-9._-]*)+/ready/[A-Za-z0-9+._?=-]+")
 UPDATE_ROOT = ".update-"
-# A directory of a launcher while it downloads, see make_temp_roots in wrappers/common.sh
-DOWNLOAD_ROOTS_RE = re.compile(r"\.download-.+-[A-Za-z0-9]{6}")
-FOLDER_NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
-FOLDER_PARENT_RE = re.compile(r"(/[A-Za-z0-9_][A-Za-z0-9._-]*)+")
 ATTR_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_'+-]*(\.[A-Za-z0-9_][A-Za-z0-9_'+-]*)*")
 # Printable ASCII without spaces and "#", which starts the attribute
 FLAKE_REF_RE = re.compile(r"(?!-)[!\"$-~]{1,1000}")
 
-LOGIN_RE = re.compile(r"(?<=:)//[^/\s'\"]*@")
 ANSI_RE = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)?|.)")
 
 

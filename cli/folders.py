@@ -2,11 +2,10 @@
 
 import json
 import os
+import re
 from dataclasses import dataclass
 
 from common import (
-    FOLDER_NAME_RE,
-    FOLDER_PARENT_RE,
     MANIFEST_SCHEMA,
     STORE_PATH_RE,
     CliError,
@@ -16,6 +15,10 @@ from common import (
 FOLDERS_FILE = "/run/current-system/etc/deferred-apps/paths.json"
 FOLDERS_MOUNTED_DIR = "/run/deferred-apps-paths"
 FOLDERS_ROOT_DIR = "/var/lib/deferred-apps-paths"
+
+# Always use these with fullmatch, like those in common.py
+FOLDER_NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
+FOLDER_PARENT_RE = re.compile(r"(/[A-Za-z0-9_][A-Za-z0-9._-]*)+")
 
 
 @dataclass

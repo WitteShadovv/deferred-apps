@@ -13,13 +13,13 @@ from dataclasses import dataclass, field
 from common import (
     ANSI_RE,
     EXIT_NO_NIX,
-    LOGIN_RE,
     STORE_DIR,
     STORE_PATH_RE,
     CliError,
     clean,
 )
 
+LOGIN_RE = re.compile(r"(?<=:)//[^/\s'\"]*@")
 NIX_FALLBACK_DIRS = ("/run/current-system/sw/bin", "/nix/var/nix/profiles/default/bin")
 
 # `nix --offline` turns off the binary caches, but it still downloads flakes that

@@ -50,9 +50,6 @@ runCommand "deferred-apps-cli"
       --replace-fail '#!/usr/bin/env python3' '#!${python3Minimal}/bin/python3 -IB'
     substituteInPlace "$program/common.py" \
       --replace-fail 'STORE_DIR = "/nix/store"' 'STORE_DIR = "${builtins.storeDir}"'
-    substituteInPlace "$program/rescue.py" \
-      --replace-fail 'RESCUE_DIR = os.path.dirname(os.path.abspath(__file__))' \
-        "RESCUE_DIR = \"$program\""
     ${lib.optionalString (search != null) ''
       substituteInPlace "$program/deferred-apps.py" \
         --replace-fail 'SEARCH = ""' 'SEARCH = "${search}/libexec/deferred-apps-search/main.py"'

@@ -7,7 +7,6 @@ import stat
 from dataclasses import dataclass
 
 from common import (
-    DOWNLOAD_ROOTS_RE,
     NAME_RE,
     STORE_PATH_RE,
     UPDATE_ROOT,
@@ -15,6 +14,9 @@ from common import (
     data_home,
     state_home,
 )
+
+# A directory of a launcher while it downloads, see make_temp_roots in wrappers/common.sh
+DOWNLOAD_ROOTS_RE = re.compile(r"\.download-.+-[A-Za-z0-9]{6}")
 
 
 @dataclass

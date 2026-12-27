@@ -19,7 +19,7 @@ from common import (
 )
 from nix import DRV_RE, Nix, error_summary, path_name
 
-# The build replaces this with the directory of rescue.nix and the source of the launchers
+# Has rescue.nix and the source of the launchers
 RESCUE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 CONFIGURATION_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._@+-]{0,200}")
