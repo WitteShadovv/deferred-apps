@@ -215,6 +215,8 @@ def rank(words, index, ready=frozenset()):
 
     fields, vocabulary = prepared(index)
     found = {word: matches(word, vocabulary) for word in query}
+    # A word that no app has does not change what the others mean: "zen browser"
+    asked, query = len(query), [word for word in query if found[word]] or query
 
     # A query like "browser" names a kind of app. Then it does not matter which of
     # them have the word in their name.
@@ -238,7 +240,7 @@ def rank(words, index, ready=frozenset()):
             hits += best > 0
         whole = whole_query(query, attribute, index[attribute], parts, is_kind)
         # At least half of the words, and a missing word costs more than its points
-        if not whole and hits * 2 < len(query):
+        if hits * 2 < asked and (not whole or len(query) * 2 < asked):
             continue
         scores[attribute] = score / len(query) * (hits / len(query)) ** 2 + whole
     least = CUTOFF * min(GOOD, max(scores.values(), default=0))

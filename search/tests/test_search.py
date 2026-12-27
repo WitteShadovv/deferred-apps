@@ -193,6 +193,15 @@ class Ranking(unittest.TestCase):
         # but the name of one app does not hide the similar ones
         self.assertIn("librewolf", first("firefox", limit=100))
 
+    def test_unknown_words_do_not_change_the_others(self):
+        # DB Browser for SQLite and Video Downloader came first
+        self.assertEqual(first("zen browser"), first("browser"))
+        self.assertEqual(first("kostenloser videoplayer"), first("videoplayer"))
+        # Reaper is not a reader
+        self.assertEqual(first("zzzz reader"), first("reader"))
+        # but one known word of three is not enough
+        self.assertEqual(first("qqqq zzzz browser"), [])
+
     def test_prefix_typo_accent_case(self):
         self.assertEqual(first("spot")[0], "spotify")
         self.assertEqual(first("spotfiy")[0], "spotify")
