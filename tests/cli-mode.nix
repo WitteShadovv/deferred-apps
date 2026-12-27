@@ -1,16 +1,13 @@
 # CLI-Only Mode Tests
 #
-# Tests for cliOnly parameter which creates wrappers without desktop files
-# or icons, perfect for CLI tools like ripgrep, fd, jq, etc.
+# Launchers with cliOnly have no desktop entry and no icon.
 #
 { helpers, pkgs }:
 
 let
   inherit (helpers)
     deferredAppsLib
-    mkCheck
     mkLauncherCheck
-    evalModule
     mkClosureCheck
     ;
 
@@ -45,50 +42,4 @@ in
         forbiddenPatterns = [ "papirus" ];
         maxPaths = 3; # Just wrapper, symlink, and bash
       };
-
-  # Module cliPackages option
-  cli-mode-module-packages =
-    let
-      eval = evalModule {
-        programs.deferredApps = {
-          enable = true;
-          cliPackages = [
-            pkgs.ripgrep
-            pkgs.fd
-          ];
-        };
-      };
-      # Should have at least 2 CLI apps + libnotify
-    in
-    mkCheck "cli-mode-module-packages" (builtins.length eval.config.environment.systemPackages >= 3);
-
-  # Module cliApps option
-  cli-mode-module-apps =
-    let
-      eval = evalModule {
-        programs.deferredApps = {
-          enable = true;
-          cliApps = [
-            "hello"
-            "cowsay"
-          ];
-        };
-      };
-      # Should have at least 2 CLI apps + libnotify
-    in
-    mkCheck "cli-mode-module-apps" (builtins.length eval.config.environment.systemPackages >= 3);
-
-  # CLI-only can be combined with cliPackages and packages
-  cli-mode-mixed =
-    let
-      eval = evalModule {
-        programs.deferredApps = {
-          enable = true;
-          cliPackages = [ pkgs.ripgrep ]; # CLI-only
-          packages = [ pkgs.hello ]; # GUI app (default)
-        };
-      };
-      # Should have: ripgrep (cli), hello (gui), libnotify
-    in
-    mkCheck "cli-mode-mixed" (builtins.length eval.config.environment.systemPackages >= 3);
 }

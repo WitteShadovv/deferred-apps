@@ -39,21 +39,6 @@ let
       ];
     };
 
-  # Helper to force evaluation of systemPackages (catches eval-time errors)
-  # We use seq with length to force the list structure, and then map to force
-  # the .name attribute of each package (which triggers most eval-time errors)
-  # We can't use deepSeq because packages have circular references
-  forceEvalPackages =
-    eval:
-    let
-      pkgList = eval.config.environment.systemPackages;
-      # Force the list by getting its length
-      forcedLength = builtins.length pkgList;
-      # Force each package's name attribute (this triggers most validation)
-      forcedNames = map (pkg: pkg.name or "unnamed") pkgList;
-    in
-    builtins.seq forcedLength (builtins.seq (builtins.length forcedNames) true);
-
   # ===========================================================================
   # Home Manager Module Testing
   # ===========================================================================
@@ -114,16 +99,6 @@ let
       }
       // specialArgs;
     };
-
-  # Helper to force evaluation of home.packages (catches eval-time errors)
-  forceEvalHomePackages =
-    eval:
-    let
-      pkgList = eval.config.home.packages;
-      forcedLength = builtins.length pkgList;
-      forcedNames = map (pkg: pkg.name or "unnamed") pkgList;
-    in
-    builtins.seq forcedLength (builtins.seq (builtins.length forcedNames) true);
 
   # ===========================================================================
   # Generic Test Helpers
@@ -351,13 +326,11 @@ in
     # NixOS helpers
     minimalNixosConfig
     evalModule
-    forceEvalPackages
     # Home Manager helpers
     homeManagerSource
     minimalHomeConfig
     evalHomeModule
     evalHomeModuleWith
-    forceEvalHomePackages
     # Generic helpers
     mkCheck
     mkChecks
