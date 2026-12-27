@@ -3,6 +3,49 @@
 What changed for users, newest release first. Changes since the last release
 are in [changelog.d](changelog.d/).
 
+## v0.7.1 - 2026-12-27
+
+### Fixed
+
+- `deferred-apps clean --stale` keeps an app that has `gcRoot` in NixOS and not in Home
+  Manager, or the other way round.
+- If `SHELLOPTS` is exported, apps that are shell scripts no longer get the strict options
+  of the launcher. They could fail with "unbound variable".
+- With `flatnix.enable`, a launcher that downloads an app again also adds its garbage
+  collection root again. Before, every garbage collection could remove the app if Nix had
+  forgotten the root.
+- A full disk no longer makes `keepFor` forget which apps it looks after. Before, the time
+  of every app started again.
+- If a download fails on a full disk, the launcher now also gives the reason if Nix printed
+  a lot of errors. Before, it ended without a notification.
+- With `updates = "background"`, a launch on a full disk no longer leaves an empty file
+  in `~/.local/state/deferred-apps/updates`.
+- Home Manager builds again with `programs.fish.enable` if a deferred app opens files. This
+  was broken in v0.7.0.
+- If NixOS has `search.openUnknownFiles`, the launchers from Home Manager no longer open files
+  that an installed app opens.
+- App search: an app that you have used before also starts if the connection breaks
+  off while a newer version is looked up. So far it only started without any network.
+- App search: if a binary cache is down for a moment, the window says that the download was
+  interrupted and lets you try again. Before, it said that the app has to be built on your
+  computer.
+- App search: `search`, `run` and `open` give the right exit status if their output is
+  closed, as with `>&-`.
+- App search: apps keep your language settings. Without a locale that Nix finds, they got
+  `LC_CTYPE=C.UTF-8`.
+- App search: the window for files that no app opens comes faster if you open many files
+  at once.
+- App search: `nohup deferred-apps run` and `nohup deferred-apps open` keep the download
+  and the app when the terminal closes.
+- App search: `deferred-apps run` and `deferred-apps open` no longer suggest an unrelated
+  app for a name without letters.
+
+### Security
+
+- App search: a link in place of a lock file or a temporary file in
+  `~/.local/state/deferred-apps/get` no longer leads to a write in another file. An app
+  with access to this directory could overwrite files that its sandbox does not let it change.
+
 ## v0.7.0 - 2026-12-26
 
 ### Added
