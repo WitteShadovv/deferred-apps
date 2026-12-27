@@ -170,38 +170,6 @@ in
   # VALIDATION TESTS
   # ===========================================================================
 
-  # Test: Cannot provide both pname and package
-  pkg-validation-both-fail = testShouldFail "pkg-validation-both-fail" (
-    deferredAppsLib.mkDeferredApp {
-      pname = "hello";
-      package = pkgs.hello;
-    }
-  );
-
-  # Test: An app by name cannot have another name, because the launcher looks it up
-  pkg-validation-override-needs-package = testShouldFail "pkg-validation-override-needs-package" (
-    deferredAppsLib.mkDeferredApp {
-      pname = "hello";
-      pnameOverride = "cowsay";
-    }
-  );
-
-  # Test: Nix only knows the store path of a content-addressed package after the build.
-  # Before, it has a placeholder like this one
-  pkg-validation-content-addressed =
-    let
-      out = pkgs.hello // {
-        outPath = "/1flkvin5jk3wlymgxdq1g3dv2vygywaza3kz397acjrph065fxj8";
-      };
-    in
-    testShouldFail "pkg-validation-content-addressed" (
-      deferredAppsLib.mkDeferredApp {
-        package = out // {
-          inherit out;
-        };
-      }
-    );
-
   # Test: Must provide at least one of pname or package
   pkg-validation-neither-fail = testShouldFail "pkg-validation-neither-fail" (
     deferredAppsLib.mkDeferredApp { }

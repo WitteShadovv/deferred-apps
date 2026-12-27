@@ -208,18 +208,6 @@ let
     in
     mkCheck name (!forced.success);
 
-  # Helper to test that a LIST-producing expression fails
-  # For functions like mkDeferredApps that return lists
-  testListShouldFail =
-    name: expr:
-    let
-      # Force evaluation of the list and all derivation paths within
-      forcedList = builtins.tryEval (
-        builtins.deepSeq (map (d: d.drvPath) expr) (map (d: d.drvPath) expr)
-      );
-    in
-    mkCheck name (!forcedList.success);
-
   # Helper to verify mkCheck itself works (meta-test)
   # This validates that our test infrastructure is sound using tryEval
   # to verify both that true passes and false fails at evaluation time
@@ -337,7 +325,6 @@ in
     mkBuildCheck
     mkLauncherCheck
     testShouldFail
-    testListShouldFail
     mkCheckValidator
     # Closure testing
     mkClosureCheck

@@ -39,7 +39,7 @@ These are in `tests/`:
 | `module.nix` | NixOS module |
 | `home-manager.nix` | Home Manager module |
 | `nested.nix` | attribute paths like `python313Packages.numpy` |
-| `error.nix` | expected failures |
+| `error.nix` | the texts of errors |
 | `compat.nix` | `default.nix` |
 | `cli-mode.nix` | `cliOnly`, `cliPackages` and `cliApps` |
 | `wrapper.nix` | launcher scripts with fake `nix` commands and with a real Nix, and shellcheck |
@@ -92,12 +92,23 @@ They are in `tests/lib.nix`.
 | Helper | Use it for |
 | --- | --- |
 | `mkCheck` | conditions that need no build, such as option values |
+| `mkChecks` | several of them, each with a name for the error |
+| `mkLauncherCheck` | commands, script variables and desktop entries of launchers |
 | `mkBuildCheck` | files, commands and scripts in a built launcher |
 | `mkClosureCheck` | the size and the content of a closure |
-| `testShouldFail`, `testListShouldFail` | arguments that must stop the evaluation |
+| `testShouldFail` | arguments that must stop the evaluation. `error.nix` also checks the text of the error |
 
 ```nix
 mkCheck "name" (someCondition == true)
+
+mkLauncherCheck "name" [
+  {
+    args.pname = "hello";
+    commands = [ "hello" ];
+    script = [ ''GC_ROOT="0"'' ];
+    entry = [ "Name=Hello" ];
+  }
+]
 
 mkBuildCheck "name" derivation ''
   test -f "$drvPath/libexec/deferred-foo" || exit 1

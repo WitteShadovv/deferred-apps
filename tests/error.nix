@@ -1,60 +1,62 @@
-# Error case validation tests
+# Error tests
 #
-# Tests that verify proper error handling for invalid inputs.
-# These tests use testShouldFail to verify that expressions throw errors.
+# What the errors of mkDeferredApp say. Nix code cannot read the text of an error, so
+# this runs Nix. See app-set-error-texts for the errors of the modules.
 #
-{ helpers }:
+{ pkgs, self }:
 
-let
-  inherit (helpers) deferredAppsLib testShouldFail;
-in
 {
-  # ===========================================================================
-  # PNAME VALIDATION ERRORS
-  # ===========================================================================
+  error-texts = pkgs.runCommand "check-error-texts" { nativeBuildInputs = [ pkgs.nix ]; } ''
+    export HOME="$PWD" NIX_STATE_DIR="$PWD/state" NIX_LOG_DIR="$PWD/log" NIX_CONF_DIR="$PWD"
+    cat > eval.nix <<'EOF'
+    argsFor:
+    let
+      pkgs = import ${self.inputs.nixpkgs} {
+        system = "${pkgs.stdenv.hostPlatform.system}";
+        config = { };
+      };
+      inherit (import ${self}/package.nix { inherit pkgs; inherit (pkgs) lib; }) mkDeferredApp;
+    in
+    (mkDeferredApp (argsFor pkgs)).drvPath
+    EOF
 
-  # Test: Verify empty pname throws error
-  error-empty-pname = testShouldFail "error-empty-pname" (
-    deferredAppsLib.mkDeferredApp { pname = ""; }
-  );
-
-  # Test: Verify pname with slash throws error
-  error-pname-slash = testShouldFail "error-pname-slash" (
-    deferredAppsLib.mkDeferredApp { pname = "foo/bar"; }
-  );
-
-  # Test: Verify pname with space throws error
-  error-pname-space = testShouldFail "error-pname-space" (
-    deferredAppsLib.mkDeferredApp { pname = "foo bar"; }
-  );
-
-  # Test: Verify pname starting with dot throws error
-  error-pname-dot = testShouldFail "error-pname-dot" (
-    deferredAppsLib.mkDeferredApp { pname = ".hidden"; }
-  );
-
-  # Test: Verify pname starting with dash throws error
-  error-pname-dash = testShouldFail "error-pname-dash" (
-    deferredAppsLib.mkDeferredApp { pname = "-invalid"; }
-  );
-
-  # ===========================================================================
-  # PACKAGE EXISTENCE ERRORS
-  # ===========================================================================
-
-  # Test: Verify nonexistent package throws error
-  error-nonexistent-package = testShouldFail "error-nonexistent-package" (
-    deferredAppsLib.mkDeferredApp { pname = "this-package-definitely-does-not-exist-12345"; }
-  );
-
-  # The launcher of a set of packages could never download anything
-  error-package-set = testShouldFail "error-package-set" (
-    deferredAppsLib.mkDeferredApp { pname = "kdePackages"; }
-  );
-  error-package-set-exe = testShouldFail "error-package-set-exe" (
-    deferredAppsLib.mkDeferredApp {
-      pname = "kdePackages";
-      exe = "kate";
+    # Usage: stops_with <arguments of mkDeferredApp> <text of the error>
+    stops_with() {
+      if nix-instantiate --eval --strict -E "import ./eval.nix (pkgs: { $1 })" > out 2> error; then
+        echo "FAIL: no error for: $1"
+        exit 1
+      fi
+      grep -qF -- "$2" error || { echo "FAIL: no '$2' for '$1' in:"; cat error; exit 1; }
     }
-  );
+    nix-instantiate --eval --strict -E 'import ./eval.nix (pkgs: { pname = "hello"; })'
+
+    # Names
+    stops_with 'pname = "";' "pname cannot be empty"
+    stops_with 'pname = "foo/bar";' "pname cannot contain '/'"
+    stops_with 'pname = "foo bar";' "pname cannot contain spaces"
+    stops_with 'pname = ".hidden";' "pname cannot start with '.'"
+    stops_with 'pname = "-invalid";' "pname segment cannot start with '-'"
+    stops_with 'pname = "python313Packages.-invalid";' "pname segment cannot start with '-'"
+    stops_with 'pname = "python313Packages..numpy";' "pname segment cannot be empty"
+    stops_with 'pname = "python313Packages.numpy.";' "pname cannot end with '.'"
+    stops_with 'pname = "hello"; desktopId = "../evil";' "desktopId must be a file name"
+
+    # Not a package
+    for name in does-not-exist-12345 python313Packages.doesNotExist12345 doesNotExist12345.some; do
+      stops_with "pname = \"$name\";" "Package '$name' not found in nixpkgs"
+    done
+    stops_with 'pname = "kdePackages";' "'kdePackages' in nixpkgs is not a package"
+    stops_with 'pname = "kdePackages"; exe = "kate";' "'kdePackages' in nixpkgs is not a package"
+
+    # Name or package
+    stops_with 'pname = "hello"; package = pkgs.hello;' "Cannot provide both 'pname' and 'package'"
+    # The launcher looks the app up by its name
+    stops_with 'pname = "hello"; pnameOverride = "cowsay";' "'pnameOverride' only works with 'package'"
+    # Nix only knows the store path of a content-addressed package after the build. Before,
+    # it has a placeholder like this one.
+    stops_with 'package = let
+        out = pkgs.hello // { outPath = "/1flkvin5jk3wlymgxdq1g3dv2vygywaza3kz397acjrph065fxj8"; };
+      in out // { inherit out; };' "'hello' is content-addressed"
+    touch $out
+  '';
 }

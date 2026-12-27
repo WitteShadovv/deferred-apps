@@ -15,7 +15,6 @@ let
     mkBuildCheck
     mkCheck
     mkClosureCheck
-    testShouldFail
     ;
   inherit (deferredAppsLib) mkDeferredApp;
 
@@ -478,11 +477,6 @@ in
       && lib.hasInfix "application/vnd.oasis.opendocument.spreadsheet" libreoffice.filesItem.text
       && lib.hasInfix "/deferred-libreoffice %U\n" libreoffice.filesItem.text
     );
-
-  output-desktop-id-invalid = testShouldFail "output-desktop-id-invalid" (mkDeferredApp {
-    pname = "hello";
-    desktopId = "../evil";
-  });
 
   # Values that would give an invalid entry fail at evaluation
   output-desktop-values-invalid =

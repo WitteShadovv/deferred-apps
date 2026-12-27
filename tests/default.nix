@@ -66,7 +66,7 @@ let
   };
   homeManagerTests = import ./home-manager.nix { inherit pkgs lib helpers; };
   nestedTests = import ./nested.nix { inherit pkgs helpers; };
-  errorTests = import ./error.nix { inherit helpers; };
+  errorTests = import ./error.nix { inherit pkgs self; };
   compatTests = import ./compat.nix { inherit pkgs; };
   cliModeTests = import ./cli-mode.nix { inherit helpers pkgs; };
   wrapperTests = import ./wrapper.nix { inherit pkgs lib helpers; };
