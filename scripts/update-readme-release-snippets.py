@@ -78,7 +78,6 @@ def main() -> int:
     parser.add_argument(
         "--tarball", required=True, help="Path to release source tarball"
     )
-    parser.add_argument("--readme", help="README path", default=None)
     parser.add_argument(
         "--check",
         action="store_true",
@@ -88,9 +87,7 @@ def main() -> int:
 
     scripts_dir = pathlib.Path(__file__).resolve().parent
     repo_root = scripts_dir.parent
-    readme_path = (
-        pathlib.Path(args.readme).resolve() if args.readme else repo_root / "README.md"
-    )
+    readme_path = repo_root / "README.md"
     tarball_path = pathlib.Path(args.tarball).resolve()
 
     tag = normalize_tag(args.version)

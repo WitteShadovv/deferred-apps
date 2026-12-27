@@ -7,13 +7,10 @@ script_dir=$(dirname "$(readlink -f "$0")")
 source "$script_dir/release-metadata.sh"
 
 usage() {
-  printf 'Usage: %s --version <version> [--ref <git-ref>] [--output <path>] [--readme <path>] [--check]\n' "$0" >&2
+  printf 'Usage: %s --version <version> [--check]\n' "$0" >&2
 }
 
 version=''
-ref='HEAD'
-output=''
-readme=''
 check_only='0'
 
 while [[ $# -gt 0 ]]; do
@@ -24,30 +21,6 @@ while [[ $# -gt 0 ]]; do
         exit 1
       }
       version="$2"
-      shift 2
-      ;;
-    --ref)
-      [[ $# -ge 2 ]] || {
-        usage
-        exit 1
-      }
-      ref="$2"
-      shift 2
-      ;;
-    --output)
-      [[ $# -ge 2 ]] || {
-        usage
-        exit 1
-      }
-      output="$2"
-      shift 2
-      ;;
-    --readme)
-      [[ $# -ge 2 ]] || {
-        usage
-        exit 1
-      }
-      readme="$2"
       shift 2
       ;;
     --check)
@@ -80,7 +53,7 @@ if [[ "$check_only" != '1' ]] && git rev-parse --quiet --verify "refs/tags/$tag"
 fi
 
 # The hash is that of the commit, without the files that do not count for it
-if [[ "$check_only" != '1' && "$ref" == 'HEAD' ]]; then
+if [[ "$check_only" != '1' ]]; then
   changes=$(git -C "$repo_root" status --porcelain -- \
     . ':(exclude)README.md' ':(exclude)CHANGELOG.md' ':(exclude)changelog.d')
   if [[ -n "$changes" ]]; then
@@ -91,22 +64,13 @@ fi
 
 # The documentation is edited by hand, see CONTRIBUTING.md. A candidate is not the release.
 if [[ "$tag" != *-* ]] &&
-  git grep -nE "${tag//./\\.}[^.]{0,40}not released yet" "$ref" -- >&2; then
+  git grep -nE "${tag//./\\.}[^.]{0,40}not released yet" HEAD -- >&2; then
   printf 'These places say that %s is not released yet. Edit them first.\n' "$tag" >&2
   exit 1
 fi
 
-tarball_args=(--version "$version" --ref "$ref")
-if [[ -n "$output" ]]; then
-  tarball_args+=(--output "$output")
-fi
-
-tarball_path=$("$scripts_dir/create-release-source-tarball.sh" "${tarball_args[@]}")
-
+tarball_path=$("$scripts_dir/create-release-source-tarball.sh" --version "$version")
 update_args=(--version "$version" --tarball "$tarball_path")
-if [[ -n "$readme" ]]; then
-  update_args+=(--readme "$readme")
-fi
 
 if [[ "$check_only" != '1' ]]; then
   # First, because it changes nothing if there is nothing to release
