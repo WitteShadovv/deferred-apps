@@ -303,6 +303,10 @@ class Command(unittest.TestCase):
         done = self.run_search("--limit", "0", "vlc")
         self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
 
+    def test_usage(self):
+        # The command works without --json
+        self.assertIn("search [--json]", self.run_search("--help").stdout)
+
     def run_search(self, *arguments, **environment):
         with tempfile.TemporaryDirectory() as home:
             env = {

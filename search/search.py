@@ -3,7 +3,7 @@
 Only reads index.json and the state files of accepted apps. Never calls Nix and
 never uses the network.
 
-    deferred-apps search --json [--limit N] [--] WORDS...
+    deferred-apps search [--json] [--limit N] [--] WORDS...
 """
 
 import json
@@ -356,7 +356,7 @@ def ready_attributes():
 
 
 def main(arguments):
-    usage = "usage: deferred-apps search --json [--limit N] [--] WORDS..."
+    usage = "usage: deferred-apps search [--json] [--limit N] [--] WORDS..."
     limit, words, as_json = DEFAULT_LIMIT, [], False
     arguments = list(arguments)
     while arguments:
