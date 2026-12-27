@@ -3,7 +3,7 @@
 Only reads index.json and the state files of accepted apps. Never calls Nix and
 never uses the network.
 
-    deferred-apps search --json [--limit N] [--] WORDS...
+    deferred-apps search [--json] [--limit N] [--] WORDS...
 """
 
 import json
@@ -64,6 +64,9 @@ STOPWORDS = frozenset(
         "zum",
     ]
 )
+
+# Said right after a name, as in "zoomapp"
+ENDINGS = ("app", "apps", "download", "program", "programm")
 
 _index = None
 _types = None
@@ -126,7 +129,21 @@ def stem(word):
     return word
 
 
-def matches(word, vocabulary):
+def is_start(start, rest, purposes, names):
+    """Does a word of the query mean `start`, a word of the index that it begins with?
+
+    `purposes` are the words that say what apps are for, as in "musikprogramm". A short
+    part of a name says nothing, because WireGuard is not Wire. It is fine if the rest
+    says what the app is, as in "zoomapp" or "kodiplayer".
+    """
+    if len(start) < 4:
+        return False
+    if len(start) >= 7 or start in purposes:
+        return True
+    return start in names and (rest in ENDINGS or rest in purposes)
+
+
+def matches(word, vocabulary, purposes, names):
     """Which words of the index match a word of the query, and how well."""
     found = {}
     base = stem(word)
@@ -136,8 +153,8 @@ def matches(word, vocabulary):
         elif other.startswith(word):
             found[other] = PREFIX
         elif (
-            len(other) >= 4
-            and word.startswith(other)
+            word.startswith(other)
+            and is_start(other, word[len(other) :], purposes, names)
             or len(base) >= 4
             and other.startswith(base)
         ):
@@ -174,7 +191,14 @@ def prepared(index):
     if _prepared is None or _prepared[0] is not index:
         fields = {attribute: prepare(entry) for attribute, entry in index.items()}
         parts = [part for words in fields.values() for part in words.values()]
-        _prepared = index, fields, {word for part in parts for word in part}
+        purposes = {
+            word
+            for words in fields.values()
+            for word in words["generic"] + words["keywords"]
+        }
+        names = {word for words in fields.values() for word in words["name"]}
+        vocabulary = {word for part in parts for word in part}
+        _prepared = index, fields, vocabulary, purposes, names
     return _prepared[1:]
 
 
@@ -213,8 +237,10 @@ def rank(words, index, ready=frozenset()):
         # Nothing to search for: what can start at once, then by name
         return sorted(index, key=lambda a: (a not in ready, fold(index[a]["name"]), a))
 
-    fields, vocabulary = prepared(index)
-    found = {word: matches(word, vocabulary) for word in query}
+    fields, *known = prepared(index)
+    found = {word: matches(word, *known) for word in query}
+    # A word that no app has does not change what the others mean: "zen browser"
+    asked, query = query, [word for word in query if found[word]] or query
 
     # A query like "browser" names a kind of app. Then it does not matter which of
     # them have the word in their name.
@@ -236,9 +262,13 @@ def rank(words, index, ready=frozenset()):
             )
             score += best
             hits += best > 0
-        whole = whole_query(query, attribute, index[attribute], parts, is_kind)
+        # All words for a name such as "free tube", where "tube" alone is unknown
+        whole = whole_query(asked, attribute, index[attribute], parts, is_kind)
+        if len(asked) > len(query) >= len(asked) / 2:
+            part = whole_query(query, attribute, index[attribute], parts, is_kind)
+            whole = max(whole, part)
         # At least half of the words, and a missing word costs more than its points
-        if not whole and hits * 2 < len(query):
+        if hits * 2 < len(asked) and not whole:
             continue
         scores[attribute] = score / len(query) * (hits / len(query)) ** 2 + whole
     least = CUTOFF * min(GOOD, max(scores.values(), default=0))
@@ -345,7 +375,7 @@ def ready_attributes():
 
 
 def main(arguments):
-    usage = "usage: deferred-apps search --json [--limit N] [--] WORDS..."
+    usage = "usage: deferred-apps search [--json] [--limit N] [--] WORDS..."
     limit, words, as_json = DEFAULT_LIMIT, [], False
     arguments = list(arguments)
     while arguments:
@@ -378,12 +408,12 @@ def main(arguments):
         answer = {"version": 1, "query": query, "blocked": blocked, "results": results}
         print(json.dumps(answer))
     else:
-        if not results:
+        if not results and limit:
             print(
                 f"No app found. The list has {len(load_index())} apps. Try other words.",
                 file=sys.stderr,
             )
-        elif blocked:
+        elif results and blocked:
             print(
                 "flatnix does not let picked apps start yet. Pick one to see the setting.",
                 file=sys.stderr,

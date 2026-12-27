@@ -46,4 +46,15 @@ in
   error-nonexistent-package = testShouldFail "error-nonexistent-package" (
     deferredAppsLib.mkDeferredApp { pname = "this-package-definitely-does-not-exist-12345"; }
   );
+
+  # The launcher of a set of packages could never download anything
+  error-package-set = testShouldFail "error-package-set" (
+    deferredAppsLib.mkDeferredApp { pname = "kdePackages"; }
+  );
+  error-package-set-exe = testShouldFail "error-package-set-exe" (
+    deferredAppsLib.mkDeferredApp {
+      pname = "kdePackages";
+      exe = "kate";
+    }
+  );
 }

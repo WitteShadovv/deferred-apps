@@ -193,6 +193,77 @@ class Ranking(unittest.TestCase):
         # but the name of one app does not hide the similar ones
         self.assertIn("librewolf", first("firefox", limit=100))
 
+    def test_unknown_words_do_not_change_the_others(self):
+        # DB Browser for SQLite and Video Downloader came first
+        self.assertEqual(first("zen browser"), first("browser"))
+        self.assertEqual(first("kostenloser videoplayer"), first("videoplayer"))
+        # Reaper is not a reader
+        self.assertEqual(first("zzzz reader"), first("reader"))
+        # but one known word of three is not enough
+        self.assertEqual(first("qqqq zzzz browser"), [])
+
+    def test_a_name_in_two_words(self):
+        # "tube" alone is not in the index
+        for words, attribute in {
+            "free tube": "freetube",
+            "libre wolf": "librewolf",
+            "file zilla": "filezilla",
+            "open ttd": "openttd",
+        }.items():
+            with self.subTest(words):
+                self.assertEqual(first(words)[0], attribute)
+
+    def test_every_attribute_finds_its_app(self):
+        for attribute in search.load_index():
+            with self.subTest(attribute):
+                self.assertEqual(first(attribute)[0], attribute)
+
+    def test_other_programs_of_the_same_vendor(self):
+        for words, attribute in {
+            "adobe photoshop": "gimp",
+            "adobe illustrator": "inkscape",
+            "adobe indesign": "scribus",
+            "adobe premiere": "kdePackages.kdenlive",
+            "adobe audition": "audacity",
+            "adobe reader": "evince",
+        }.items():
+            with self.subTest(words):
+                self.assertEqual(first(words)[0], attribute)
+
+    def test_start_of_a_word(self):
+        self.assertIn("strawberry", first("musikprogramm", limit=100))
+        self.assertEqual(first("spotifyapp"), ["spotify"])
+        self.assertEqual(first("zoomapp"), ["zoom-us"])
+        self.assertEqual(first("signalapp")[0], "signal-desktop")
+        self.assertEqual(first("signalmessenger")[0], "signal-desktop")
+        self.assertEqual(first("kodiplayer"), ["kodi"])
+        # A part of the name of Wire, or of a description, says nothing
+        self.assertEqual(first("wireguard"), [])
+        self.assertEqual(first("powershell"), [])
+
+    def test_common_words(self):
+        for words, attributes in {
+            "zeichenprogramm": ["drawing", "krita"],
+            "schreibprogramm": ["abiword", "libreoffice"],
+            "vokabeltrainer": ["anki"],
+            "pdf bearbeiten": ["pdfarranger"],
+            "noten schreiben": ["musescore"],
+            "dateien verschlüsseln": ["kdePackages.kleopatra", "veracrypt"],
+            "private browser": ["tor-browser", "librewolf"],
+            "sicherer browser": ["tor-browser", "librewolf"],
+            "adobe reader": ["evince", "kdePackages.okular"],
+            "7zip": ["kdePackages.ark", "file-roller"],
+            "winrar": ["kdePackages.ark", "file-roller"],
+            "skype": ["signal-desktop", "zoom-us"],
+            "premiere": ["kdePackages.kdenlive", "shotcut"],
+            "onenote": ["joplin-desktop", "xournalpp"],
+            "itunes": ["rhythmbox", "strawberry"],
+        }.items():
+            with self.subTest(words):
+                self.assertEqual(set(attributes) - set(first(words)), set())
+                self.assertIn(first(words)[0], attributes)
+        self.assertNotIn("audacity", first("pdf bearbeiten"))
+
     def test_prefix_typo_accent_case(self):
         self.assertEqual(first("spot")[0], "spotify")
         self.assertEqual(first("spotfiy")[0], "spotify")
@@ -260,6 +331,14 @@ class Command(unittest.TestCase):
         self.assertIn("No app found", done.stderr)
         self.assertEqual(self.run_search("--json", "qqqqzzzz").stderr, "")
 
+    def test_limit_of_zero(self):
+        done = self.run_search("--limit", "0", "vlc")
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+
+    def test_usage(self):
+        # The command works without --json
+        self.assertIn("search [--json]", self.run_search("--help").stdout)
+
     def run_search(self, *arguments, **environment):
         with tempfile.TemporaryDirectory() as home:
             env = {
@@ -318,6 +397,21 @@ class Command(unittest.TestCase):
         )
         self.assertNotIn("Traceback", done.stderr)
         self.assertEqual(done.returncode, 0)
+
+    def test_full_disk(self):
+        program = os.path.join(os.path.dirname(HERE), "main.py")
+        # The second one is larger than the buffer of Python
+        for arguments in (["search", "vlc"], ["search", "--json", "--limit", "100"]):
+            with open("/dev/full", "w") as full:
+                done = subprocess.run(
+                    [sys.executable, program, *arguments],
+                    check=False,
+                    stdout=full,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+            self.assertEqual(done.stderr, "deferred-apps: No space left on device\n")
+            self.assertEqual(done.returncode, 1)
 
     def test_speed(self):
         def cpu():

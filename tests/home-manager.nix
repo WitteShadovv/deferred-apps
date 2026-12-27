@@ -303,6 +303,34 @@ in
       touch $out
     '';
 
+  # Test: the user has a notify-send of their own. Home Manager fails if two packages of
+  # the same priority have the same file.
+  hm-real-own-notify-send =
+    let
+      eval = import "${homeManagerSource}/modules" {
+        inherit pkgs;
+        configuration = {
+          imports = [ ../modules/home-manager.nix ];
+          home = {
+            username = "testuser";
+            homeDirectory = "/home/testuser";
+            stateVersion = "25.11";
+            packages = [ (pkgs.writeShellScriptBin "notify-send" "echo own") ];
+          };
+          manual.manpages.enable = false;
+          programs.man.enable = false;
+          programs.deferredApps = {
+            enable = true;
+            packages = [ pkgs.hello ];
+          };
+        };
+      };
+    in
+    pkgs.runCommand "check-hm-real-own-notify-send" { } ''
+      [ "$(${eval.config.home.path}/bin/notify-send)" = own ] || { echo "FAIL: not the one of the user"; exit 1; }
+      touch $out
+    '';
+
   # Test: warnings reach a real Home Manager
   hm-updates-warning =
     let

@@ -227,6 +227,29 @@ class StateTest(unittest.TestCase):
         self.window.escape()
         self.actions.close.assert_called_once_with()
 
+    def test_arrows_go_from_one_list_to_the_other(self):
+        for number in (7, 9):
+            self.apps[number]["state"] = "ready"
+        self.list()
+        rows, (here, others) = self.window.page.rows, self.window.page.lists
+        down, up = gui.Gtk.DirectionType.DOWN, gui.Gtk.DirectionType.UP
+        rows["app9"].grab_focus()
+        self.assertTrue(here.emit("keynav-failed", down))
+        self.assertIs(self.window.get_focus(), rows["app0"])
+        self.assertTrue(others.emit("keynav-failed", up))
+        self.assertIs(self.window.get_focus(), rows["app9"])
+        self.assertTrue(here.emit("keynav-failed", up))
+        self.assertIsInstance(self.window.get_focus(), gui.Gtk.Text)
+
+    def test_typing_in_the_list_leaves_no_dead_focus(self):
+        self.list()
+        self.window.page.rows["app3"].grab_focus()
+        self.window.page.entry.set_text("app 3")
+        self.wait(lambda: len(self.window.page.shown) == 1)
+        self.assertIsInstance(self.window.get_focus(), gui.Gtk.Text)
+        # What was typed is not selected, or the next letter would replace it
+        self.assertFalse(self.window.page.entry.get_selection_bounds())
+
     def test_list_that_cannot_be_read(self):
         for error in (OSError("gone"), KeyError("name")):
             with (
@@ -588,6 +611,19 @@ class StateTest(unittest.TestCase):
 
     # Screen readers
 
+    def test_a_row_is_read_out_with_its_status(self):
+        self.list()
+        row = self.window.page.rows["app3"]
+        # GTK ignores the name of a widget that has this relation
+        self.assertFalse(
+            gui.Gtk.test_accessible_has_relation(
+                row, gui.Gtk.AccessibleRelation.LABELLED_BY
+            )
+        )
+        self.assertTrue(
+            gui.Gtk.test_accessible_has_property(row, gui.Gtk.AccessibleProperty.LABEL)
+        )
+
     def test_the_question_is_read_out_with_its_notes(self):
         card = self.card()
         self.window.announce = mock.Mock()
@@ -623,20 +659,37 @@ class StateTest(unittest.TestCase):
 class KeyTest(test_open.Case):
     """Real keys, from the X server."""
 
+    def focus(self):
+        """Give the window the keyboard.
+
+        X refuses this while the window is not on the screen yet, and the window of the
+        test before can still be there. So look again until it has worked.
+        """
+
+        def xdotool(*arguments):
+            command = ["xdotool", *arguments]
+            done = subprocess.run(command, check=False, capture_output=True, text=True)
+            return done.stdout.split()
+
+        end = time.monotonic() + 30
+        while time.monotonic() < end:
+            window = xdotool("search", "--onlyvisible", "--name", "Get Apps")[-1:]
+            if window and xdotool("getwindowfocus", "-f") == window:
+                return
+            if window:
+                xdotool("windowfocus", *window)
+            else:
+                time.sleep(0.05)
+        raise AssertionError("the window did not get the keyboard")
+
     def keys(self, *steps):
         """Press these in another thread: a delay, then arguments for xdotool."""
 
         def press():
-            command = ["xdotool", "search", "--sync", "--onlyvisible"]
-            window = subprocess.run(
-                [*command, "--name", "Get Apps"],
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout.split()[-1]
-            subprocess.run(["xdotool", "windowfocus", "--sync", window], check=True)
+            self.focus()
             for delay, *arguments in steps:
                 time.sleep(delay)
+                self.focus()
                 subprocess.run(["xdotool", *arguments], check=False)
 
         thread = threading.Thread(target=press)

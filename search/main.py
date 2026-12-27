@@ -5,6 +5,7 @@
 desktop files, the D-Bus service and the plugins call it directly.
 """
 
+import errno
 import os
 import sys
 
@@ -77,4 +78,11 @@ if __name__ == "__main__":
         # The reader has gone, for example `| head`
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         status = 0
+    except OSError as error:
+        if error.errno not in (errno.ENOSPC, errno.EDQUOT):
+            raise
+        if sys.stdout:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        print(f"deferred-apps: {error.strerror}", file=sys.stderr)
+        status = 1
     sys.exit(status)

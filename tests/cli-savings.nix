@@ -372,6 +372,12 @@ in
       '';
 
   cli-savings-empty = mkSavingsCheck "cli-savings-empty" ''
+    # A home directory that was copied from another computer
+    ln -sfn /nix/store/${lib.fixedWidthString 32 "0" "2"}-home-manager-generation \
+      "$HOME/.local/state/home-manager/gcroots/current-home"
+    run
+    expect 0
+
     rm -r "$HOME"
     run
     expect 1

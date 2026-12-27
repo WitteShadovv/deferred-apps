@@ -2358,7 +2358,9 @@ def installed_roots():
     )
     roots = ["/run/current-system", f"{state_home}/home-manager/gcroots/current-home"]
     roots += [path for _, path in installed_profiles()]
-    found = {store_root(os.path.realpath(path)) for path in roots}
+    # Nix refuses all paths if one is gone, for example after a home directory was copied
+    # to another computer
+    found = {store_root(os.path.realpath(p)) for p in roots if os.path.exists(p)}
     return sorted(found - {None})
 
 

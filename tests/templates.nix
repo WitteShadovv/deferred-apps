@@ -1,7 +1,8 @@
 # Flake template and example tests
 #
-# Evaluates the files in ./templates and ./examples with this version of the
-# modules. Home Manager is not an input of this flake, so it is replaced by a stub.
+# Evaluates the files in ./templates and ./examples, and snippets of docs/options.md, with
+# this version of the modules. Home Manager is not an input of this flake, so it is
+# replaced by a stub.
 # scripts/check-templates.sh runs `nix flake init` and the real Home Manager.
 #
 {
@@ -75,6 +76,24 @@ let
     }).config.environment.systemPackages;
 
   evalExample = module: wrapperNames (examplePackages module);
+
+  # The parts of docs/options.md that only set options of the module. Left out are the
+  # ones with a file of the user, such as ./gimp.svg.
+  snippets =
+    lib.filter (text: lib.hasPrefix "programs.deferredApps" text && !lib.hasInfix "./" text)
+      (
+        map (part: lib.head (lib.splitString "```" part)) (
+          lib.tail (lib.splitString "```nix\n" (builtins.readFile ../docs/options.md))
+        )
+      );
+  evalSnippet =
+    text:
+    builtins.deepSeq (wrapperNames
+      (helpers.evalModule {
+        imports = [ (builtins.toFile "snippet.nix" "{ pkgs, ... }: {\n${text}\n}") ];
+        programs.deferredApps.enable = true;
+      }).config.environment.systemPackages
+    ) true;
 in
 {
   template-nixos = mkCheck "template-nixos" (
@@ -152,5 +171,9 @@ in
       "deferred-discord"
       "deferred-spotify"
     ]
+  );
+
+  docs-options-snippets = mkCheck "docs-options-snippets" (
+    lib.length snippets > 5 && lib.all evalSnippet snippets
   );
 }

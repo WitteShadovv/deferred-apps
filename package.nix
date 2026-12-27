@@ -164,6 +164,18 @@ let
     in
     if pkg == null then throw (notFoundMessage pname) else pkg;
 
+  # The launcher of a set could never download anything
+  refuseSet =
+    pname: pkg:
+    if pkg == null || lib.isDerivation pkg then
+      pkg
+    else
+      throw ''
+        deferred-apps: '${pname}' in nixpkgs is not a package. It may be a set of packages.
+        The name of a package in a set has a dot, for example "kdePackages.kate".
+        If one of your overlays replaces '${pname}', set the 'package' of the app.
+        In the modules, this is an option of extraApps.<name>.'';
+
   notFoundMessage =
     pname:
     let
@@ -879,7 +891,10 @@ let
       # Get metadata from nixpkgs lookup
       pnameExe = if exe != null then plainName exe else getMainProgram validatedPname;
       pnamePackage =
-        if flakeRef == "nixpkgs" then getPackage validatedPname else findPackage validatedPname;
+        if flakeRef == "nixpkgs" then
+          refuseSet validatedPname (getPackage validatedPname)
+        else
+          findPackage validatedPname;
       pnameDescription =
         if description != null then
           description

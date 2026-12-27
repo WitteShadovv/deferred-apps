@@ -432,6 +432,8 @@ class Row(Adw.ActionRow):
         self.status = Gtk.Label(css_classes=["caption", "numeric"])
         self.add_suffix(self.status)
         self.connect("activated", lambda _: pick(self.attribute))
+        # Otherwise screen readers only get the title, and not the name from show()
+        self.reset_relation(Gtk.AccessibleRelation.LABELLED_BY)
         self.narrow = None
 
     def show(self, app, narrow):
@@ -536,11 +538,16 @@ class SearchPage(Adw.NavigationPage):
         return False
 
     def leave_list(self, rows, direction):
-        """Up in the first row of all goes back to the field."""
-        first = next((r for r in self.lists if r.get_visible()), None)
-        if direction == Gtk.DirectionType.UP and rows is first:
+        """The arrow keys go from one list to the other, and up to the field."""
+        lists = [r for r in self.lists if r.get_visible()]
+        place = lists.index(rows)
+        if direction == Gtk.DirectionType.UP and place == 0:
             self.entry.grab_focus()
             return True
+        if direction == Gtk.DirectionType.UP:
+            return lists[place - 1].child_focus(direction)
+        if direction == Gtk.DirectionType.DOWN and place + 1 < len(lists):
+            return lists[place + 1].child_focus(direction)
         return False
 
     def pick_first(self):
@@ -586,6 +593,10 @@ class SearchPage(Adw.NavigationPage):
             self.more()
             self.more = None
         self.shown = apps
+        focus = self.window.get_focus()
+        if focus is not None and focus.is_ancestor(self.scroll):
+            # Somebody has typed on in the list. No key would work without the row.
+            self.entry.get_delegate().grab_focus_without_selecting()
         for rows in self.lists:
             rows.remove_all()
         files = [] if words else self.window.files
