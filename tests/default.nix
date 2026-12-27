@@ -49,74 +49,23 @@ let
       ;
   };
 
-  # Import all test modules
-  internalTests = import ./internal.nix { inherit pkgs lib helpers; };
-  libraryTests = import ./library.nix { inherit pkgs lib helpers; };
-  packageModeTests = import ./package-mode.nix { inherit pkgs lib helpers; };
-  batchTests = import ./batch.nix { inherit pkgs helpers; };
-  collisionTests = import ./collision.nix { inherit pkgs lib helpers; };
-  moduleTests = import ./module.nix {
-    inherit
-      pkgs
-      lib
-      self
-      helpers
-      ;
-  };
-  homeManagerTests = import ./home-manager.nix { inherit pkgs lib helpers; };
-  nestedTests = import ./nested.nix { inherit pkgs helpers; };
-  errorTests = import ./error.nix { inherit pkgs self; };
-  cliModeTests = import ./cli-mode.nix { inherit helpers pkgs; };
-  wrapperTests = import ./wrapper { inherit pkgs lib helpers; };
-  wrapperOutputTests = import ./wrapper-output.nix { inherit pkgs lib helpers; };
-  appSetTests = import ./app-set.nix {
-    inherit
-      pkgs
-      lib
-      self
-      helpers
-      ;
-  };
-  cliTests = import ./cli.nix { inherit pkgs helpers; };
-  cliSavingsTests = import ./cli-savings.nix {
-    inherit
-      pkgs
-      self
-      system
-      helpers
-      ;
-  };
-  cliRescueTests = import ./cli-rescue.nix {
-    inherit
-      pkgs
-      lib
-      self
-      helpers
-      ;
-  };
-  flatnixTests = import ./flatnix-recipe.nix { inherit pkgs lib helpers; };
-  systemFetchTests = import ./system-fetch.nix { inherit pkgs lib helpers; };
-  keepCompressedTests = import ./keep-compressed.nix { inherit pkgs lib helpers; };
-  keepRecipesTests = import ./keep-recipes.nix {
-    inherit
-      pkgs
-      lib
-      self
-      helpers
-      ;
-  };
-  deferredPathsTests = import ./deferred-paths.nix { inherit pkgs lib helpers; };
-  searchTests = import ./search.nix { inherit pkgs lib helpers; };
-  openWithTests = import ./open-with.nix { inherit pkgs lib helpers; };
-  templateTests = import ./templates.nix {
-    inherit
-      pkgs
-      lib
-      self
-      system
-      helpers
-      ;
-  };
+  # Gives each file the arguments that it names
+  load =
+    file:
+    let
+      tests = import file;
+    in
+    tests (
+      builtins.intersectAttrs (builtins.functionArgs tests) {
+        inherit
+          pkgs
+          lib
+          self
+          system
+          helpers
+          ;
+      }
+    );
 
   # The checks that run a real Nix, also with the newest one and with Lix: launchers and
   # the command read what Nix prints
@@ -141,35 +90,38 @@ let
         inherit (pkgs.nixVersions) latest;
         inherit (pkgs.lixPackageSets.latest) lix;
       };
-
-  # Meta test for infrastructure validation
 in
-{
-  meta-test-infrastructure = helpers.mkCheckValidator "test-infrastructure";
-}
-# Combine all test modules
-// internalTests
-// libraryTests
-// packageModeTests
-// batchTests
-// collisionTests
-// moduleTests
-// homeManagerTests
-// nestedTests
-// errorTests
-// cliModeTests
-// wrapperTests
-// wrapperOutputTests
-// appSetTests
-// cliTests
-// otherNixTests
-// cliSavingsTests
-// cliRescueTests
-// flatnixTests
-// systemFetchTests
-// deferredPathsTests
-// keepCompressedTests
-// searchTests
-// openWithTests
-// keepRecipesTests
-// templateTests
+# The same name in two files is an error
+lib.foldl' lib.attrsets.unionOfDisjoint
+  {
+    meta-test-infrastructure = helpers.mkCheckValidator "test-infrastructure";
+  }
+  (
+    [ otherNixTests ]
+    ++ map load [
+      ./internal.nix
+      ./library.nix
+      ./package-mode.nix
+      ./batch.nix
+      ./collision.nix
+      ./module.nix
+      ./home-manager.nix
+      ./nested.nix
+      ./error.nix
+      ./cli-mode.nix
+      ./wrapper
+      ./wrapper-output.nix
+      ./app-set.nix
+      ./cli.nix
+      ./cli-savings.nix
+      ./cli-rescue.nix
+      ./flatnix-recipe.nix
+      ./system-fetch.nix
+      ./deferred-paths.nix
+      ./keep-compressed.nix
+      ./search.nix
+      ./open-with.nix
+      ./keep-recipes.nix
+      ./templates.nix
+    ]
+  )
