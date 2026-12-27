@@ -76,21 +76,6 @@ let
   # ===========================================================================
   # The launchers of this configuration
   # ===========================================================================
-  # Computed from programs.deferredApps only. `security.flatnix.exclude` depends
-  # on it, and the list of installed packages depends on that option.
-  defaultLaunchers =
-    let
-      fromPackage = cli: package: {
-        name = getPnameFromPackage package;
-        inherit cli;
-      };
-      fromName = cli: name: { inherit name cli; };
-    in
-    map (fromName false) (lib.filter (name: !(cfg.extraApps ? ${name})) cfg.apps)
-    ++ map (fromPackage false) cfg.packages
-    ++ map (fromPackage true) cfg.cliPackages
-    ++ map (fromName true) cfg.cliApps
-    ++ lib.mapAttrsToList (name: opts: fromName (opts.cliOnly == true) name) cfg.extraApps;
 
   isIgnored = name: lib.elem name cfg.flatnix.ignore;
   # Should the launcher of this app ask before it uses the sandbox?
@@ -363,7 +348,9 @@ in
     launchers = lib.mkOption {
       type = lib.types.listOf lib.types.raw;
       internal = true;
-      default = defaultLaunchers;
+      default = [ ];
+      # Set in shared.nix. `security.flatnix.exclude` depends on it, and the list of
+      # installed packages depends on that option.
       description = ''
         Name of every launcher, and whether it has no desktop entry (`cli`). Must
         not depend on installed packages.
