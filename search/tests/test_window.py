@@ -454,7 +454,9 @@ class StateTest(unittest.TestCase):
 
     def test_error(self):
         card = self.card()
-        card.error("There is no connection.", "the \x1b[31mlog\x1b[0m\nline 2")
+        card.error(
+            "There is no connection.", "\x1b]0;TITLE\x07the \x1b[31mlog\x1b[0m\nline 2"
+        )
         self.assertIn("There is no connection.", self.texts())
         self.assertNotIn("…", self.texts())
         self.press(card, "Try Again")

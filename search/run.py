@@ -629,7 +629,8 @@ def find_nixpkgs():
 # Running Nix
 # ----------------------------------------------------------------------------
 
-ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+# The same as in cli/deferred-apps.py. It also covers the title of a window.
+ANSI_RE = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)?|.)")
 NETWORK_RE = re.compile(
     r"Could(?: not|n't) (?:resolve|connect)|Failed to connect|Network is unreachable"
     r"|Temporary failure in name resolution|Timeout was reached|Connection timed out"

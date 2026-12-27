@@ -757,7 +757,7 @@ class OpenTest(Case):
         for character in "\x1b\x07\u202e":
             self.assertNotIn(character, self.errors)
             self.assertNotIn(character, "".join(self.texts("error")))
-        self.assertIn("red\nsecond", self.errors)
+        self.assertIn("\nred\nsecond", self.errors)
 
     # Picking twice
 

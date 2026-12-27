@@ -1085,6 +1085,12 @@ class Errors(Case):
             os.path.exists(self.path("home/.local/state/deferred-apps/get/accepted"))
         )
 
+    def test_no_commands_for_the_terminal_in_the_log(self):
+        text = "\x1b]0;TITLE\x07\x1b[31;1merror:\x1b[0m broken"
+        self.answer("download", log(action="msg", level=0, msg=text))
+        events = self.assert_error("failed")
+        self.assertEqual(events[-1]["details"], "error: broken")
+
     def test_download_that_claims_success(self):
         self.answer("download", status=0)
         self.assert_error("failed")
