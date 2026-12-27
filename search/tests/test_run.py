@@ -693,8 +693,10 @@ class Expiry(Case):
         self.assertEqual(
             [e["text"] for e in events if e["event"] == "progress"],
             [
-                "There is not enough free space on the disk."
-                " Starting the version that is already here"
+                (
+                    "There is not enough free space on the disk."
+                    " Starting the version that is already here"
+                )
             ],
         )
 
@@ -725,8 +727,10 @@ class Expiry(Case):
             ("error: Package 'x' is marked as insecure, refusing.", "insecure"),
             ("error: 'viewer' has been removed as it is broken", "missing"),
             (
-                "warning: cannot write: No space left on device\n"
-                "error: Package 'x' is marked as insecure, refusing.",
+                (
+                    "warning: cannot write: No space left on device\n"
+                    "error: Package 'x' is marked as insecure, refusing."
+                ),
                 "insecure",
             ),
         ):
