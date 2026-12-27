@@ -635,6 +635,16 @@ class Expiry(Case):
         self.assertEqual(self.run_app("viewer")[0], 0)
         self.assertEqual(self.read("started"), "viewer 1\n")
 
+    def test_new_nixpkgs_and_a_cache_that_breaks_off(self):
+        self.accept()
+        self.forget_calls()
+        self.new_nixpkgs("b")
+        self.app(version="2")
+        error = "error: unable to download 'x.narinfo': HTTP error 503"
+        self.scenario["dry"] = {"lines": [error], "status": 1}
+        self.assertEqual(self.run_app("viewer")[0], 0)
+        self.assertEqual(self.read("started"), "viewer 1\n")
+
     def accept_the_new_version_while(self, before):
         """Version 1 is accepted and on disk, the question was about version 2."""
         self.accept()
@@ -925,7 +935,7 @@ class Errors(Case):
             (("error: unable to download 'x': Could not resolve hostname",), "offline"),
             (("error: writing to file: No space left on device",), "disk"),
             (("error: Cannot build 'x'. Reason: builder failed",), "failed"),
-            (("error: unable to download 'x': HTTP error 500",), "failed"),
+            (("error: unable to download 'x': HTTP error 500",), "interrupted"),
         ):
             with self.subTest(lines=lines):
                 self.answer("download", *lines)

@@ -628,6 +628,7 @@ NETWORK_RE = re.compile(
 INTERRUPTED_RE = re.compile(
     r"unable to download '|\(curl error: |Connection reset by peer"
 )
+INTERRUPTED = "interrupted", "The download was interrupted. Please try again."
 DISK_RE = re.compile(r"No space left on device|Disk quota exceeded|disk is full")
 DAEMON_RE = re.compile(
     r"cannot connect to socket|not allowed to connect|cannot open connection to remote"
@@ -745,9 +746,7 @@ def explain(messages, what):
     if NETWORK_RE.search(errors):
         return Failure("offline", "There is no connection to the server.", messages)
     if INTERRUPTED_RE.search(errors):
-        return Failure(
-            "failed", "The download was interrupted. Please try again.", messages
-        )
+        return Failure(*INTERRUPTED, messages)
     return Failure("failed", what, messages)
 
 
@@ -1571,7 +1570,7 @@ def run(attribute, accept, report, began=None, files=()):
     except Failure as failure:
         # The version from before nixpkgs changed is better than nothing
         if (
-            failure.code in ("offline", "uncached")
+            failure.code in ("offline", "interrupted", "uncached")
             and before is not None
             and is_here(before, box)
         ):
