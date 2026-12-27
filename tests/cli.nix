@@ -281,7 +281,7 @@ in
         ];
       }
       ''
-        pyflakes ${cli}/bin/deferred-apps
+        pyflakes ${cli}/libexec/deferred-apps/*.py
         completion=${cli}/share/bash-completion/completions/deferred-apps
         shellcheck "$completion"
         zsh -n ${cli}/share/zsh/site-functions/_deferred-apps
@@ -473,6 +473,47 @@ in
     grep -q "cannot connect" stderr || fail "error of Nix is hidden"
   '';
 
+  # Each file of the command loads by itself with the Python of the command. Most of them
+  # are only loaded when a command needs them, which would hide a missing module.
+  cli-imports = mkCliCheck "cli-imports" { } ''
+    cat > imports.py <<'PY'
+    import importlib, os, runpy, sys
+    directory, name = sys.argv[1:]
+    assert name not in sys.stdlib_module_names, "the standard library has this name too"
+    # Puts the directory into the search path
+    program = runpy.run_path(f"{directory}/deferred-apps.py")
+    for other in [other for other in sys.modules if other in os.environ["NAMES"].split()]:
+        del sys.modules[other]
+    if name == "deferred-apps":
+        # The commands that build_parser names
+        program["build_parser"].__globals__["load"] = lambda module, function: getattr(
+            importlib.import_module(module), function
+        )
+        program["build_parser"]()
+    else:
+        assert importlib.import_module(name).__file__ == f"{directory}/{name}.py"
+    PY
+    program=${cli}/libexec/deferred-apps
+    read -r interpreter _ < ${cli}/bin/deferred-apps
+    NAMES=$(basename -s .py "$program"/*.py)
+    export NAMES
+    [ "$(wc -w <<< "$NAMES")" -gt 5 ] || fail "found too few files"
+    for name in $NAMES; do
+      "''${interpreter#\#!}" -IB imports.py "$program" "$name" 2> stderr || fail "$name"
+    done
+
+    # Files of others with these names are not loaded
+    mkdir foreign
+    for name in $NAMES argparse json; do
+      echo 'raise SystemExit("foreign code")' > "foreign/$name.py"
+    done
+    cd foreign
+    for arguments in __names status "size alpha" "doctor alpha" savings; do
+      PYTHONPATH=$PWD deferred-apps $arguments > ../stdout 2> ../stderr || true
+      ! grep -q "foreign code" ../stderr || fail "$arguments loads foreign code"
+    done
+  '';
+
   # A question must not hide a part of itself with the name of a package
   cli-question =
     mkCliCheck "cli-question"
@@ -484,14 +525,12 @@ in
       }
       ''
         cat > ask.py <<'EOF'
-        import importlib.machinery, sys, types
-        loader = importlib.machinery.SourceFileLoader("cli", sys.argv[1])
-        cli = types.ModuleType("cli")
-        sys.modules["cli"] = cli
-        loader.exec_module(cli)
-        cli.confirm("Replace tool\x1b]0;evil\x07\x1b[2K\r?", "no terminal")
+        import sys
+        sys.path.insert(0, sys.argv[1])
+        import common
+        common.confirm("Replace tool\x1b]0;evil\x07\x1b[2K\r?", "no terminal")
         EOF
-        echo n | script -qec "python3 -B ask.py ${cli}/bin/deferred-apps" /dev/null > stdout
+        echo n | script -qec "python3 -B ask.py ${cli}/libexec/deferred-apps" /dev/null > stdout
         grep -qF 'Replace tool\r? [y/N]' stdout || fail "no question"
         ! grep -q $'\x1b' stdout || fail "escape sequences reach the terminal"
       '';
@@ -570,17 +609,20 @@ in
   # The folders of programs.deferredApps.paths, with a fake systemctl
   cli-folders = mkCliCheck "cli-folders" { } ''
     mkdir -p bin system mounted roots
-    sed -e "s|^FOLDERS_FILE = .*|FOLDERS_FILE = '$PWD/system/paths.json'|" \
+    cp -r ${cli}/libexec/deferred-apps program
+    chmod -R u+w program
+    sed -i -e "s|^FOLDERS_FILE = .*|FOLDERS_FILE = '$PWD/system/paths.json'|" \
         -e "s|^FOLDERS_MOUNTED_DIR = .*|FOLDERS_MOUNTED_DIR = '$PWD/mounted'|" \
         -e "s|^FOLDERS_ROOT_DIR = .*|FOLDERS_ROOT_DIR = '$PWD/roots'|" \
-        ${cli}/bin/deferred-apps > bin/deferred-apps
-    [ "$(grep -c "^FOLDERS_.*$PWD/" bin/deferred-apps)" = 3 ] || fail "paths of the test"
+        program/folders.py
+    [ "$(grep -c "^FOLDERS_.*$PWD/" program/folders.py)" = 3 ] || fail "paths of the test"
+    ln -s ../program/deferred-apps.py bin/deferred-apps
     cat > fakes/systemctl <<FAKE
     #!$BASH
     echo "systemctl \$*" >> "$CALLS"
     cat "$PWD/units"
     FAKE
-    chmod +x bin/deferred-apps fakes/systemctl
+    chmod +x fakes/systemctl
     export PATH="$PWD/bin:$PATH"
     units() { printf 'ActiveState=%s\n\nActiveState=%s\n' "$1" "$2" > units; }
     mounted() { mkdir -p "mounted/$1"; ln -sfn "$2" "mounted/$1/root"; }
@@ -1662,7 +1704,7 @@ in
         codes=$(grep -rhoP '_deferred_CODE="\K[a-z-]+' ${../wrappers} | sort -u)
         [ "$(wc -w <<< "$codes")" -gt 20 ] || fail "found too few reasons"
         for code in $codes; do
-          grep -q "^    \"$code\": " ${cli}/bin/deferred-apps || fail "unknown reason: $code"
+          grep -q "^    \"$code\": " ${cli}/libexec/deferred-apps/doctor.py || fail "unknown reason: $code"
         done
 
         FAKE_NO_DAEMON=1 run doctor alpha

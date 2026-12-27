@@ -336,11 +336,9 @@ in
       ''
         export HOME="$PWD" NIX_STATE_DIR="$PWD/state" NIX_REMOTE=dummy://
         cat > names.py <<'EOF'
-        import importlib.machinery, subprocess, sys, types
-        loader = importlib.machinery.SourceFileLoader("cli", sys.argv[1])
-        cli = types.ModuleType("cli")
-        sys.modules["cli"] = cli
-        loader.exec_module(cli)
+        import subprocess, sys
+        sys.path.insert(0, sys.argv[1])
+        import savings
 
         PACKAGES = """{
           lib = import ${pkgs.path + "/lib"};
@@ -362,12 +360,12 @@ in
                     stdout=subprocess.PIPE, encoding="utf-8")
 
         names = ["good", "other", "set", "function", "text", "removed", "kate", "missing"]
-        apps = [cli.InstalledApp(name, "", set()) for name in names]
-        cli.look_up_attributes(FakeNix(), apps)
+        apps = [savings.InstalledApp(name, "", set()) for name in names]
+        savings.look_up_attributes(FakeNix(), apps)
         found = {app.name: (app.attr, app.unfree) for app in apps if app.attr}
         assert found == {"good": ("good", True), "kate": ("kdePackages.kate", False)}, found
         EOF
-        python3 -B names.py ${cli}/bin/deferred-apps
+        python3 -B names.py ${cli}/libexec/deferred-apps
         touch "$out"
       '';
 

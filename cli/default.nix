@@ -27,27 +27,48 @@ runCommand "deferred-apps-cli"
     };
   }
   ''
-    # -I: ignore PYTHONPATH and the like, the command must not run foreign code
-    install -Dm755 ${./deferred-apps.py} "$out/bin/deferred-apps"
-    substituteInPlace "$out/bin/deferred-apps" \
-      --replace-fail '#!/usr/bin/env python3' '#!${python3Minimal}/bin/python3 -I' \
-      --replace-fail 'STORE_DIR = "/nix/store"' 'STORE_DIR = "${builtins.storeDir}"' \
-      --replace-fail 'RESCUE_DIR = os.path.dirname(os.path.abspath(__file__))' \
-        "RESCUE_DIR = \"$out/libexec/deferred-apps\""
-    ${lib.optionalString (search != null) ''
-      substituteInPlace "$out/bin/deferred-apps" \
-        --replace-fail 'SEARCH = ""' 'SEARCH = "${search}/libexec/deferred-apps-search/main.py"'
-    ''}
-
-    # For `rescue`, also when the configuration does not have the module
-    install -Dm644 ${./rescue.nix} "$out/libexec/deferred-apps/rescue.nix"
-    install -Dm644 ${../package.nix} "$out/libexec/deferred-apps/source/package.nix"
-    cp -r ${../wrappers} "$out/libexec/deferred-apps/source/wrappers"
-    # Only what package.nix reads
-    mkdir "$out/libexec/deferred-apps/source/lib"
+    program="$out/libexec/deferred-apps"
+    install -Dm755 ${./deferred-apps.py} "$program/deferred-apps.py"
     ${lib.concatMapStrings
       (name: ''
-        install -m644 ${../lib + "/${name}"} "$out/libexec/deferred-apps/source/lib/${name}"
+        install -m644 ${./. + "/${name}"} "$program/${name}"
+      '')
+      [
+        "commands.py"
+        "common.py"
+        "doctor.py"
+        "folders.py"
+        "nix.py"
+        "rescue.py"
+        "savings.py"
+        "state.py"
+      ]
+    }
+    # -I: ignore PYTHONPATH and the like, the command must not run foreign code
+    # -B: write no compiled files, root could put them into the store
+    substituteInPlace "$program/deferred-apps.py" \
+      --replace-fail '#!/usr/bin/env python3' '#!${python3Minimal}/bin/python3 -IB'
+    substituteInPlace "$program/common.py" \
+      --replace-fail 'STORE_DIR = "/nix/store"' 'STORE_DIR = "${builtins.storeDir}"'
+    substituteInPlace "$program/rescue.py" \
+      --replace-fail 'RESCUE_DIR = os.path.dirname(os.path.abspath(__file__))' \
+        "RESCUE_DIR = \"$program\""
+    ${lib.optionalString (search != null) ''
+      substituteInPlace "$program/deferred-apps.py" \
+        --replace-fail 'SEARCH = ""' 'SEARCH = "${search}/libexec/deferred-apps-search/main.py"'
+    ''}
+    mkdir "$out/bin"
+    ln -s "$program/deferred-apps.py" "$out/bin/deferred-apps"
+
+    # For `rescue`, also when the configuration does not have the module
+    install -Dm644 ${./rescue.nix} "$program/rescue.nix"
+    install -Dm644 ${../package.nix} "$program/source/package.nix"
+    cp -r ${../wrappers} "$program/source/wrappers"
+    # Only what package.nix reads
+    mkdir "$program/source/lib"
+    ${lib.concatMapStrings
+      (name: ''
+        install -m644 ${../lib + "/${name}"} "$program/source/lib/${name}"
       '')
       [
         "read-script.nix"
