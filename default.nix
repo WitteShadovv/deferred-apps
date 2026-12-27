@@ -49,7 +49,7 @@
       };
     in
     {
-      # Expose the same interface as the flake
+      # The modules, overlays and library of the flake, and the deferred-apps command
       nixosModules = {
         deferredApps = ./modules/nixos.nix;
         default = ./modules/nixos.nix;

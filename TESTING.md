@@ -35,12 +35,12 @@ These are in `tests/`:
 | `library.nix` | `mkDeferredApp` with `pname` |
 | `package-mode.nix` | `mkDeferredApp` with `package` |
 | `batch.nix` | functions that take a list |
-| `collision.nix` | two apps with the same command |
-| `module.nix` | NixOS module |
-| `home-manager.nix` | Home Manager module |
+| `collision.nix` | two apps with the same command, name or desktop entry |
+| `module.nix` | NixOS module, and the launchers of both modules |
+| `home-manager.nix` | what is different in the Home Manager module |
 | `nested.nix` | attribute paths like `python313Packages.numpy` |
 | `error.nix` | the texts of errors |
-| `cli-mode.nix` | `cliOnly`, `cliPackages` and `cliApps` |
+| `cli-mode.nix` | launchers with `cliOnly` |
 | `wrapper.nix` | launcher scripts with fake `nix` commands and with a real Nix, and shellcheck |
 | `wrapper-output.nix` | manifest, desktop entry, icon and commands of a launcher |
 | `app-set.nix` | how the modules combine the app lists, `extraApps` and global settings |
@@ -50,6 +50,8 @@ These are in `tests/`:
 | `system-fetch.nix` | the fetch service and the warning for confined SELinux logins |
 | `deferred-paths.nix` | folders that download themselves |
 | `keep-compressed.nix` | compressed copies |
+| `keep-recipes.nix` | where the modules keep the `.drv` files of `keepDrv` |
+| `open-with.nix` | launchers under "Open with" |
 | `search.nix` | the app search with its own tests in `search/tests/`, and its option. Its window opens on a virtual display |
 | `templates.nix` | templates, examples and snippets of `docs/options.md` |
 | `flatnix-recipe.nix` | flatnix integration, with a stub of flatnix |

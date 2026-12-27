@@ -45,7 +45,7 @@ lint-changelog:
 lint-versions:
     git grep -hoE 'github:WitteShadovv/deferred-apps/v[0-9][0-9A-Za-z.-]*' | sort | uniq -c | awk '{ print } END { exit NR != 1 }'
 
-# Build one check, for example `just test lib-basic-pname`
+# Build one check, for example `just test lib-basic`
 test name:
     nix build --print-build-logs --no-link .#checks.{{ system }}.{{ name }}
 
