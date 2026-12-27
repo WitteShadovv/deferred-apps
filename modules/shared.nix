@@ -674,8 +674,8 @@ let
     ++ lib.optional (cfg.iconTheme.enable && hasDesktopApps) cfg.iconTheme.package
     ++ [
       # Required for notifications. Another notify-send of the user wins. Home Manager
-      # would fail with both.
-      (lib.setPrio (lib.meta.defaultPriority + 1) pkgs.libnotify)
+      # would fail with two of the same priority. Launchers have 10.
+      (lib.setPrio 9 pkgs.libnotify)
     ];
 
   # ===========================================================================
