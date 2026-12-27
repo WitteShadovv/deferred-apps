@@ -13,8 +13,11 @@ on:
       - "modules/flatnix.nix"
       - "modules/nixos.nix"
       - "modules/system-fetch.nix"
+      - "search/default.nix"
+      - "search/entries.py"
       - "search/run.py"
       - "search/sandbox.py"
+      - "search/search.py"
       - "tests/selinux/**"
   pull_request:
     paths: *paths
