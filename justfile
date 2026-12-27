@@ -72,6 +72,21 @@ examples-version version: && lint-versions
       && git grep -lE '{{ example }}' \
       | xargs sed -i -E "s|{{ example }}|github:WitteShadovv/deferred-apps/$tag|g"
 
+# Update the lists of apps in lib/ and search/ from nixpkgs (downloads several GB)
+update-data:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    directory=$(mktemp -d)
+    trap 'rm -r "$directory"' EXIT
+    # The index of update-app-ids.py, once for all scripts
+    index=$(grep -o 'https://[^"]*index-x86_64-linux' scripts/update-app-ids.py)
+    python3 -c 'import sys, urllib.request as r; r.urlretrieve(*sys.argv[1:])' "$index" "$directory/files"
+    ./scripts/update-app-ids.py "$directory"
+    ./scripts/update-desktop-entries.py "$directory"
+    # Reads what the first two have written
+    ./scripts/update-shared-names.py
+    ./scripts/update-search-ids.py "$directory"
+
 # Rehearse a release in a throwaway repository
 release-smoke:
     ./scripts/smoke-test-release-tooling.sh

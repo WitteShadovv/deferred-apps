@@ -56,7 +56,7 @@ GitHub reads `dependabot.yml` and the schedules from `main`. It disables schedul
 
 ## Releases
 
-1. Name the new version [in the examples](#version-in-the-examples) with `just examples-version v0.4.0`. Run `./scripts/update-app-ids.py`, which adds the IDs of new apps to `lib/app-ids.json`. Run `./scripts/update-desktop-entries.py`, which updates the menu entries in `lib/desktop-entries.json` and downloads several GB for that. Run `./scripts/update-shared-names.py` after these two, which updates the names that several packages share. Run `./scripts/update-search-ids.py`, which updates the Flathub IDs in `search/index.json`. Merge all of it into `development`.
+1. Name the new version [in the examples](#version-in-the-examples) with `just examples-version v0.4.0`. Run `just update-data`, which updates the lists of apps in `lib/` and `search/index.json` and downloads several GB for that. Look at the changes. Merge all of it into `development`.
 2. Run the `Prepare release` workflow with the version, for example `0.4.0`. It opens a pull request against `development`. This updates the tarball version and hash in `README.md` and moves the changelog fragments into `CHANGELOG.md`.
 3. Approve its CI run, review it and merge it. Merge `development` into your local `main` with `git merge --no-ff development`. Do not push `main` yet.
 4. Tag that commit and push only the tag: `git tag v0.4.0 && git push origin v0.4.0`. The `Release` workflow runs all of CI, checks the hash and the changelog and publishes the release.
